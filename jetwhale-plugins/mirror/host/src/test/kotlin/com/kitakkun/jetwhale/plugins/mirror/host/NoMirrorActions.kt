@@ -23,7 +23,7 @@ internal object NoMirrorActions : MirrorActions {
 
     override fun sleep() = Unit
 
-    override fun turnXrViewWithDrag(dragFrom: Offset, dragTo: Offset) = Unit
+    override fun turnXrViewWithDrag(dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset) = Unit
 
     override fun recenterXrView() = Unit
 

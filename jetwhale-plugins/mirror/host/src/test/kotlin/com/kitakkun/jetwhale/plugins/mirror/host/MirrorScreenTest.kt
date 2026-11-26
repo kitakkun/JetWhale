@@ -43,6 +43,7 @@ class MirrorScreenTest {
                         MirrorScreen(
                             devices = listOf(emulator),
                             capabilities = DeviceCapabilities(inputRefusal = null, buttons = listOf(DeviceButton.Home), recording = true, screenPower = false),
+                            hasXrViewControls = false,
                             missingTools = emptyList(),
                             selectedId = emulator.id,
                             state = MirrorState.Streaming,

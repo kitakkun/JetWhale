@@ -30,7 +30,7 @@ internal class TurnXrViewCommand(
         if (right !in -MAX_RIGHT_DEGREES..MAX_RIGHT_DEGREES) throw JetWhaleMcpArgumentException("rightDegrees must be from -$MAX_RIGHT_DEGREES to $MAX_RIGHT_DEGREES (got $right)")
         if (up !in -MAX_UP_DEGREES..MAX_UP_DEGREES) throw JetWhaleMcpArgumentException("upDegrees must be from -$MAX_UP_DEGREES to $MAX_UP_DEGREES (got $up)")
         return markingAiOperationOn(MirrorUiTarget.XrLookAroundButton) {
-            val xrViewController = xrViewControllerOf(deviceOperation { mirror.resolve(arguments[deviceId]) })
+            val xrViewController = requireXrViewController(deviceOperation { mirror.resolve(arguments[deviceId]) })
             deviceOperation { xrViewController.turnView(rightDegrees = right.toDouble(), upDegrees = up.toDouble()) }
             delay(XR_VIEW_SETTLE_TIME)
             okJson()
