@@ -82,20 +82,20 @@ class DeviceToolbarTest {
                 }
             }
         }
-        val lookAround = "Look around: drag the screen to turn the view"
-        val recenter = "Recenter the view"
-        val passthrough = "Passthrough off: show the room"
-        listOf("All apps", lookAround, recenter, passthrough).forEach { label -> assertEquals(listOf(label), contentDescriptionOf(label)) }
+        val lookAroundLabel = "Look around: drag the screen to turn the view"
+        val recenterLabel = "Recenter the view"
+        val passthroughLabel = "Passthrough off: show the room"
+        listOf("All apps", lookAroundLabel, recenterLabel, passthroughLabel).forEach { label -> assertEquals(listOf(label), contentDescriptionOf(label)) }
 
         mapOf(
-            MirrorUiTarget.XrLookAroundButton to lookAround,
-            MirrorUiTarget.XrRecenterButton to recenter,
-            MirrorUiTarget.XrPassthroughButton to passthrough,
+            MirrorUiTarget.XrLookAroundButton to lookAroundLabel,
+            MirrorUiTarget.XrRecenterButton to recenterLabel,
+            MirrorUiTarget.XrPassthroughButton to passthroughLabel,
         ).forEach { (target, ringedLabel) ->
             operatedUiTargets = setOf(target)
             mainClock.advanceTimeByFrame()
 
-            assertEquals(listOf(ringedLabel), listOf(lookAround, recenter, passthrough).filter { isControlRinged(it) }, "while $target is operated")
+            assertEquals(listOf(ringedLabel), listOf(lookAroundLabel, recenterLabel, passthroughLabel).filter { isControlRinged(it) }, "while $target is operated")
         }
     }
 

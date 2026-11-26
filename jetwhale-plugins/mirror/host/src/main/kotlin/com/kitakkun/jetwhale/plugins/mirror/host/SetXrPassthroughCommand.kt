@@ -19,10 +19,10 @@ internal class SetXrPassthroughCommand(
     private val on by boolean("true to show the room, false to show the virtual environment.")
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): String = markingAiOperationOn(MirrorUiTarget.XrPassthroughButton) {
-        val xrView = xrViewControllerOf(deviceOperation { mirror.resolve(arguments[deviceId]) })
+        val xrViewController = xrViewControllerOf(deviceOperation { mirror.resolve(arguments[deviceId]) })
         val passthrough = deviceOperation {
-            xrView.setPassthrough(arguments[on])
-            xrView.isPassthroughOn()
+            xrViewController.setPassthrough(arguments[on])
+            xrViewController.isPassthroughOn()
         }
         buildJsonObject { put("passthrough", passthrough) }.toString()
     }
