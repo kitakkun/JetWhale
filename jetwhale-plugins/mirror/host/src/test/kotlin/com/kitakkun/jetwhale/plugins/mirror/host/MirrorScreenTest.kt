@@ -48,6 +48,7 @@ class MirrorScreenTest {
                             state = MirrorState.Streaming,
                             notices = IgnoredNotices,
                             screenPower = null,
+                            xrPassthrough = null,
                             recordingSinceMillis = null,
                             surface = remember(::MirrorSurface),
                             actions = NoMirrorActions,
