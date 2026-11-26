@@ -95,7 +95,7 @@ internal fun DeviceToolbar(
             ButtonGroup(pane.capabilities.buttons.filter(NAVIGATION_AND_POWER_BUTTONS::contains), actions)
             VolumeGroup(pane.device.kind, pane.capabilities, actions)
             ScreenPowerButton(pane.screenPower, actions)
-            if (pane.device.kind == DeviceKind.AndroidXrEmulator && pane.capabilities.inputRefusal == null) {
+            if (pane.hasXrViewControls) {
                 XrViewGroup(pane.xrPassthrough, lookingAround, actions, onToggleLookingAround)
             }
             Row(
