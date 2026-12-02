@@ -149,12 +149,12 @@ private val usersView: JsonObject = Json.parseToJsonElement(
 private val previewCatalog = TopicCatalog(
     namespace = "com.example.shop",
     bundle = null,
-    requests = listOf(
+    requestTopics = listOf(
         RequestTopic("users/list", description = "Every user", destructive = false, payloadSchema = null, replySchema = null),
         RequestTopic("user/resetPassword", description = null, destructive = true, payloadSchema = null, replySchema = null),
     ),
-    receivedEvents = emptyList(),
-    sentEvents = emptyList(),
+    receivedEventTopics = emptyList(),
+    sentEventTopics = emptyList(),
 )
 
 private object PreviewTopicClient : TopicClient {

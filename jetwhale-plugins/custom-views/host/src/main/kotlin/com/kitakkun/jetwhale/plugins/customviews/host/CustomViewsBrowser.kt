@@ -74,7 +74,7 @@ internal class CustomViewsBrowser(
     val jsonComponents: Map<String, JsonObject> get() = definitions.components.associate { it.id to it.definition }
 
     /** Event topics the app sent without declaring them. */
-    val undeclaredTopics: Set<String> get() = keptTopics.topics.filter { kept -> !kept.declared && catalog?.sentEvents?.none { it.topic == kept.topic } != false }.map(KeptTopic::topic).toSet()
+    val undeclaredTopics: Set<String> get() = keptTopics.topics.filter { kept -> !kept.declared && catalog?.sentEventTopics?.none { it.topic == kept.topic } != false }.map(KeptTopic::topic).toSet()
 
     fun select(selection: Selection?) {
         Snapshot.withMutableSnapshot { this.selection = selection }
@@ -118,13 +118,13 @@ internal class CustomViewsBrowser(
 
     @Synchronized
     fun onTopicEvent(event: TopicEvent) {
-        val declared = catalog?.sentEvents?.any { it.topic == event.topic } == true
+        val declared = catalog?.sentEventTopics?.any { it.topic == event.topic } == true
         keptTopics.record(event.topic, event.payload, declared = declared, readTopics = runtimes.values.flatMapTo(mutableSetOf(), ViewRuntime::readTopics))
         runtimes.values.forEach { it.onEvent(event.topic) }
     }
 
     fun checker(jsonComponents: Map<String, JsonObject>): DefinitionChecker = DefinitionChecker(
-        catalog = catalog ?: TopicCatalog(namespace = "", bundle = null, requests = emptyList(), receivedEvents = emptyList(), sentEvents = emptyList()),
+        catalog = catalog ?: TopicCatalog(namespace = "", bundle = null, requestTopics = emptyList(), receivedEventTopics = emptyList(), sentEventTopics = emptyList()),
         jsonComponents = jsonComponents,
         undeclaredTopics = undeclaredTopics,
     )
@@ -207,8 +207,8 @@ internal class CustomViewsBrowser(
     suspend fun send(topic: String, payload: JsonElement, confirmedDestructive: Boolean): TopicReply? {
         val catalog = catalog
         return when {
-            catalog?.requests?.any { it.topic == topic } == true -> client.request(topic, payload, confirmedDestructive)
-            catalog?.receivedEvents?.any { it.topic == topic } == true -> if (client.sendEvent(topic, payload)) null else TopicReply(payload = null, error = "'$topic' could not be sent")
+            catalog?.requestTopics?.any { it.topic == topic } == true -> client.request(topic, payload, confirmedDestructive)
+            catalog?.receivedEventTopics?.any { it.topic == topic } == true -> if (client.sendEvent(topic, payload)) null else TopicReply(payload = null, error = "'$topic' could not be sent")
             else -> TopicReply(payload = null, error = "the app offers no request or event '$topic'")
         }
     }

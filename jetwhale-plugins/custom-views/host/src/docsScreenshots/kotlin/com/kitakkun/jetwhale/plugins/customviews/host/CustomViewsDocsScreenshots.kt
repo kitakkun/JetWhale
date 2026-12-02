@@ -73,12 +73,12 @@ class CustomViewsDocsScreenshots {
 private val CATALOG = TopicCatalog(
     namespace = "com.example.shop",
     bundle = null,
-    requests = listOf(
+    requestTopics = listOf(
         RequestTopic("orders/list", description = "The shop's orders", destructive = false, payloadSchema = null, replySchema = null),
         RequestTopic("order/cancel", description = "Cancels an order", destructive = true, payloadSchema = null, replySchema = null),
     ),
-    receivedEvents = emptyList(),
-    sentEvents = emptyList(),
+    receivedEventTopics = emptyList(),
+    sentEventTopics = emptyList(),
 )
 
 private object OrdersClient : TopicClient {

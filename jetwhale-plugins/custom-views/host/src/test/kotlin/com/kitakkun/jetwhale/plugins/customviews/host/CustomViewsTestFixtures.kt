@@ -23,7 +23,7 @@ internal fun json(text: String): JsonObject = Json.parseToJsonElement(text).json
 internal val shopCatalog = TopicCatalog(
     namespace = "com.example.shop",
     bundle = null,
-    requests = listOf(
+    requestTopics = listOf(
         RequestTopic(
             topic = "users/list",
             description = "Every user",
@@ -39,8 +39,8 @@ internal val shopCatalog = TopicCatalog(
             replySchema = null,
         ),
     ),
-    receivedEvents = listOf(EventTopic(topic = "log/setLevel", description = null, payloadSchema = null)),
-    sentEvents = listOf(EventTopic(topic = "users/changed", description = null, payloadSchema = null)),
+    receivedEventTopics = listOf(EventTopic(topic = "log/setLevel", description = null, payloadSchema = null)),
+    sentEventTopics = listOf(EventTopic(topic = "users/changed", description = null, payloadSchema = null)),
 )
 
 /** Answers requests from [replies] by topic, and records every request and event sent. */
