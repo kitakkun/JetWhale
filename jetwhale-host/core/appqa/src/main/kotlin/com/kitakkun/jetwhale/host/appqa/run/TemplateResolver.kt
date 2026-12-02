@@ -36,11 +36,15 @@ class TemplateResolver(
 
     fun containsSecret(value: String): Boolean = resolvedSecrets.any { it.isNotEmpty() && it in value }
 
+    /**
+     * Fills in the references in [text], innermost first, so a reference can name another. A filled-in
+     * value is taken as written: a `${...}` inside it, such as one in a captured text, is not a reference.
+     */
     fun resolve(text: TemplatedText, scope: ResolutionScope): String {
         var result = text.template
         while (true) {
-            val reference = INNERMOST_REFERENCE_PATTERN.find(result) ?: return result
-            result = result.replaceRange(reference.range, valueOf(reference.groupValues[1], scope))
+            val reference = INNERMOST_REFERENCE_PATTERN.find(result) ?: return result.replace(FILLED_IN_DOLLAR_PLACEHOLDER, '$')
+            result = result.replaceRange(reference.range, valueOf(reference.groupValues[1], scope).replace('$', FILLED_IN_DOLLAR_PLACEHOLDER))
         }
     }
 
@@ -96,3 +100,6 @@ data class ResolutionScope(
         val Scenario = ResolutionScope(args = emptyMap(), paramKinds = emptyMap())
     }
 }
+
+/** Stands in for a `$` of a filled-in value while the rest of a template is resolved; a private-use character. */
+private const val FILLED_IN_DOLLAR_PLACEHOLDER = '\uE000'

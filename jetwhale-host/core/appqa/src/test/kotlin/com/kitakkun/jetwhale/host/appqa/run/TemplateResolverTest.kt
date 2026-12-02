@@ -27,4 +27,22 @@ class TemplateResolverTest {
 
         assertEquals("alice@example.com", resolver.resolve(TemplatedText("\${accounts.alice.email}"), ResolutionScope.Scenario))
     }
+
+    @Test
+    fun `a captured value is used as written, even when it reads like a reference`() {
+        val resolver = TemplateResolver(environmentVariables = mapOf("API_TOKEN" to "s3cr3t"), accounts = emptyMap())
+        resolver.capture("echo", "\${vars.echo}", fromSecret = false)
+        resolver.capture("label", "\${env.API_TOKEN}", fromSecret = false)
+
+        assertEquals("\${vars.echo}", resolver.resolve(TemplatedText("\${vars.echo}"), ResolutionScope.Scenario))
+        assertEquals("typed \${env.API_TOKEN}", resolver.resolve(TemplatedText("typed \${vars.label}"), ResolutionScope.Scenario))
+    }
+
+    @Test
+    fun `a reference can still name another, innermost first`() {
+        val resolver = TemplateResolver(environmentVariables = emptyMap(), accounts = mapOf("alice" to mapOf("email" to TemplatedText("alice@example.com"))))
+        resolver.capture("who", "alice", fromSecret = false)
+
+        assertEquals("alice@example.com", resolver.resolve(TemplatedText("\${accounts.\${vars.who}.email}"), ResolutionScope.Scenario))
+    }
 }
