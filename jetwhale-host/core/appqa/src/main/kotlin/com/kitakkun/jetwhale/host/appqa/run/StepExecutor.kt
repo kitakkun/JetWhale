@@ -66,7 +66,7 @@ class StepExecutor(
 ) {
     suspend fun runStep(step: ScenarioStep, index: Int, binding: StepBinding, scope: ResolutionScope, evidenceDirectory: Path): StepResult {
         val timeWindow = openTimeWindow(step, binding, scope, evidenceDirectory)
-        val progress = runPhases(step, timeWindow, ConditionEvaluator(binding = binding, operationRunner = operationRunner, resolver = resolver, plan = plan), binding)
+        val progress = runPhases(step, timeWindow, ConditionEvaluator(binding = binding, stepActor = step.on, operationRunner = operationRunner, resolver = resolver, plan = plan), binding)
         return StepResult(
             record = StepRecord(
                 index = index,

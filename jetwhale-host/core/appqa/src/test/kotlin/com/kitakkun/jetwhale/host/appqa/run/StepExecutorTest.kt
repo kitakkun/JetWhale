@@ -1,15 +1,24 @@
 package com.kitakkun.jetwhale.host.appqa.run
 
 import com.kitakkun.jetwhale.host.appqa.config.EvidenceSettings
+import com.kitakkun.jetwhale.host.appqa.config.MaskingRules
+import com.kitakkun.jetwhale.host.appqa.config.OpDefinition
+import com.kitakkun.jetwhale.host.appqa.config.OpImplementation
 import com.kitakkun.jetwhale.host.appqa.record.StepOutcome
 import com.kitakkun.jetwhale.host.appqa.record.StopReason
+import com.kitakkun.jetwhale.host.appqa.scenario.Condition
 import com.kitakkun.jetwhale.host.appqa.scenario.HttpRequestTemplate
+import com.kitakkun.jetwhale.host.appqa.scenario.OpCall
+import com.kitakkun.jetwhale.host.appqa.scenario.OutputCheck
+import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioPlanRenderer
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioStep
 import com.kitakkun.jetwhale.host.appqa.scenario.StepAction
 import com.kitakkun.jetwhale.host.appqa.scenario.TemplatedText
 import com.kitakkun.jetwhale.host.appqa.target.CollectedEvidence
+import com.kitakkun.jetwhale.host.appqa.target.TargetResult
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
@@ -42,6 +51,38 @@ class StepExecutorTest {
 
         assertEquals(StepOutcome.Stopped, result.record.outcome)
         assertEquals(StopReason.ActionRefused, result.record.stop?.reason)
+    }
+
+    @Test
+    fun `an op that calls a tool, checked as an expectation, calls it on the step's actor`() = runBlocking<Unit> {
+        val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
+        val stepExecutor = stepExecutorWithOps(runDirectory, mapOf("itemCount" to OpDefinition(description = null, params = emptyMap(), implementation = OpImplementation.Tool(tool = "com.example.app.itemCount", arguments = JsonObject(emptyMap())), timeoutMillis = null)))
+        val expectation = Condition.Op(OpCall(op = "itemCount", args = emptyMap()), OutputCheck(path = "/count", equalTo = JsonPrimitive(2), contains = null, exists = null))
+        val step = ScenarioStep(on = ACTOR, action = null, until = null, expectations = listOf(expectation), captures = emptyList(), timeoutMillis = 1_000, note = null)
+
+        val result = stepExecutor.runStep(step, index = 0, binding = StepBinding(mapOf(ACTOR to ItemCountTarget())) { it }, scope = ResolutionScope.Scenario, evidenceDirectory = runDirectory.resolve("evidence"))
+
+        assertEquals(StepOutcome.Passed, result.record.outcome, result.record.failures.toString())
+    }
+
+    private fun stepExecutorWithOps(runDirectory: Path, ops: Map<String, OpDefinition>): StepExecutor {
+        val resolver = TemplateResolver(environmentVariables = emptyMap(), accounts = emptyMap())
+        val masker = EvidenceMasker(MaskingRules(headers = emptySet(), jsonFields = emptySet(), jsonPointers = emptyList(), patterns = emptyList()), resolver::resolvedSecrets)
+        val guard = EnvironmentGuard(allowedHosts = null, enabled = false)
+        return StepExecutor(
+            operationRunner = OperationRunner(ops = ops, services = ExternalServices(runDirectory.toFile()), resolver = resolver, masker = masker, guard = guard, commandsAllowed = false, defaultTimeoutMillis = 1_000),
+            resolver = resolver,
+            masker = masker,
+            plan = ScenarioPlanRenderer(includesActorNames = false),
+            guard = guard,
+            evidenceSettings = EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()),
+            defaultTimeoutMillis = 1_000,
+            runDirectory = runDirectory,
+        )
+    }
+
+    private class ItemCountTarget : FakeScenarioTarget() {
+        override suspend fun callTool(tool: String, arguments: JsonObject): TargetResult = if (tool == "com.example.app.itemCount") TargetResult.Done(JsonObject(mapOf("count" to JsonPrimitive(2)))) else super.callTool(tool, arguments)
     }
 
     private class UiTreeEvidenceTarget : FakeScenarioTarget() {

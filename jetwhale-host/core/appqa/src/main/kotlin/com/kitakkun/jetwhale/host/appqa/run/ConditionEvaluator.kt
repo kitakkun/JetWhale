@@ -67,9 +67,12 @@ class StepTimeWindow(
 /**
  * Checks one condition: a node on an actor's screen, a request the actor's app made, an op's or a
  * tool's output, or a plugin's evidence.
+ *
+ * @param stepActor The actor the step runs on, where an op that calls a tool runs.
  */
 class ConditionEvaluator(
     private val binding: StepBinding,
+    private val stepActor: String,
     private val operationRunner: OperationRunner,
     private val resolver: TemplateResolver,
     private val plan: ScenarioPlanRenderer,
@@ -83,7 +86,7 @@ class ConditionEvaluator(
         }
 
         is Condition.Op -> {
-            val outcome = operationRunner.runOp(condition.call, timeWindow.scope, target = null)
+            val outcome = operationRunner.runOp(condition.call, timeWindow.scope, target = binding.targetOf(stepActor))
             timeWindow.recordOperation(outcome.record)
             outcome.blockedReason?.let { ConditionVerdict.Unavailable(it) } ?: condition.check.verdictOn(outcome.output, timeWindow.scope)
         }
