@@ -158,8 +158,8 @@ class RenderScenarioReportCommand(private val runService: AppQaRunService) : Hos
     override val name: String = "jetwhale.renderScenarioReport"
     override val group: McpHostToolGroup = McpHostToolGroup.APP_QA
     override val description: String =
-        "App QA: finishes a run's report from its run directory — computes diff coverage when a diff is given, folds in evaluation.json and judgment.json when present, writes report.md and report/ (HTML), and marks a finished run done; a run still going keeps going and gets a progress report. " +
-            "Returns {verdict, markdown, html}. The verdict is computed, never taken from the evaluator or judge."
+        "App QA: finishes a run's report from its run directory — computes diff coverage when a diff is given, folds in evaluation.json and judgment.json when present, writes report.md, and marks a finished run done; a run still going keeps going and gets a progress report. " +
+            "Returns {verdict, markdown}. The verdict is computed, never taken from the evaluator or judge."
 
     private val runDirectory by string("Absolute path to the run directory.")
     private val diff by stringOrNull("Absolute path to a unified diff (git diff output) of the change under test, for coverage.")
@@ -170,7 +170,6 @@ class RenderScenarioReportCommand(private val runService: AppQaRunService) : Hos
         return buildJsonObject {
             put("verdict", writtenReport.record.overallVerdict().label)
             put("markdown", writtenReport.markdownFile.toString())
-            writtenReport.htmlFile?.let { put("html", it.toString()) }
         }.toString()
     }
 }
@@ -212,7 +211,7 @@ private fun ItemRecord.toSummaryJson(): JsonObject = buildJsonObject {
             "stop",
             buildJsonObject {
                 put("step", index)
-                put("reason", stop.reason.name)
+                put("reason", stop.reason.wireName)
                 put("message", stop.message)
                 put("candidates", JsonArray(stop.candidates.map(::JsonPrimitive)))
             },

@@ -82,7 +82,7 @@ class MarkdownReport(private val labels: Map<String, String>) {
         appendLine()
         blocked.forEach { item ->
             val stop = item.attempts.lastOrNull()?.steps?.lastOrNull()?.stop
-            val reason = item.blockedReason ?: stop?.let { "${it.reason.name}: ${it.message}" } ?: item.outcome.name.lowercase()
+            val reason = item.blockedReason ?: stop?.let { "${it.reason.wireName}: ${it.message}" } ?: item.outcome.name.lowercase()
             appendLine("- `${item.qualifiedId}` ${item.outcome.name.lowercase()}: ${escape(reason)}")
             stop?.candidates?.take(MAX_CANDIDATES_SHOWN)?.forEach { appendLine("  - candidate: ${escape(it)}") }
         }

@@ -135,18 +135,18 @@ data class StopRecord(
 )
 
 @Serializable
-enum class StopReason {
+enum class StopReason(val wireName: String) {
     @SerialName("not-found")
-    NotFound,
+    NotFound("not-found"),
 
     @SerialName("ambiguous")
-    Ambiguous,
+    Ambiguous("ambiguous"),
 
     @SerialName("action-refused")
-    ActionRefused,
+    ActionRefused("action-refused"),
 
     @SerialName("until-timeout")
-    UntilTimeout,
+    UntilTimeout("until-timeout"),
 }
 
 /** An op, HTTP request or command the run made on a server or service, masked. */
