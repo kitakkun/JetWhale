@@ -52,7 +52,7 @@ class ScenarioRunFactory(
                 commandsAllowed = request.commandsAllowed,
                 runDirectory = runDirectory,
             ),
-            itemRunner = itemRunnerFor(config, parts.resolver, parts.services, parts.operations),
+            itemRunner = itemRunnerFor(config, parts.resolver, parts.services, parts.operations, runDirectory),
             runDirectory = runDirectory,
             itemIds = request.itemIds,
             declaredCapabilities = (config.capabilities + request.declaredCapabilities).toSet(),
@@ -74,7 +74,7 @@ class ScenarioRunFactory(
         )
     }
 
-    private fun itemRunnerFor(config: AppQaConfig, resolver: TemplateResolver, services: ExternalServices, operations: OperationRunner): ItemRunner {
+    private fun itemRunnerFor(config: AppQaConfig, resolver: TemplateResolver, services: ExternalServices, operations: OperationRunner, runDirectory: Path): ItemRunner {
         val steps = StepExecutor(
             operationRunner = operations,
             resolver = resolver,
@@ -83,6 +83,7 @@ class ScenarioRunFactory(
             guard = EnvironmentGuard(config.allowedHosts, config.features.environmentGuard),
             evidenceSettings = config.evidence,
             defaultTimeoutMillis = config.stepTimeoutMillis,
+            runDirectory = runDirectory,
         )
         return ItemRunner(
             stepExecutor = steps,

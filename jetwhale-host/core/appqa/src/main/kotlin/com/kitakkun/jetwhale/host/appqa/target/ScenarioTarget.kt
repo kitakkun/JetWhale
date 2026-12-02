@@ -95,7 +95,7 @@ data class ObservedRequest(
  * @property providerId The plugin that provided it.
  * @property providerVersion That plugin's version, so a later reader knows what produced the entry.
  * @property json Set for a JSON entry, which a step's expectation can check.
- * @property file Set for an entry written to a file, relative to the run directory's evidence.
+ * @property file Set for an entry written to a file: where it is, under the output directory the target was given.
  */
 data class CollectedEvidence(
     val providerId: String,

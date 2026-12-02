@@ -22,6 +22,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.invariantSeparatorsPathString
 
 /**
  * @property blockedReason Set when the environment, not the app, kept the step from running.
@@ -49,6 +50,8 @@ class StepBinding(
 /**
  * Runs one step: its action, then its wait, then its expectations, polled until they hold or the
  * step's time runs out. Whether the item passes rests on the expectations alone.
+ *
+ * @param runDirectory The run's directory, which the evidence paths in the record are relative to.
  */
 class StepExecutor(
     private val operationRunner: OperationRunner,
@@ -58,6 +61,7 @@ class StepExecutor(
     private val guard: EnvironmentGuard,
     private val evidenceSettings: EvidenceSettings,
     private val defaultTimeoutMillis: Long,
+    private val runDirectory: Path,
 ) {
     suspend fun runStep(step: ScenarioStep, index: Int, binding: StepBinding, scope: ResolutionScope, evidenceDirectory: Path): StepResult {
         val timeWindow = openTimeWindow(step, binding, scope, evidenceDirectory)
@@ -197,7 +201,7 @@ class StepExecutor(
             title = title,
             description = description,
             mediaType = mediaType,
-            path = written?.toString(),
+            path = written?.let { runDirectory.relativize(it).invariantSeparatorsPathString },
             json = null,
             text = null,
         )
