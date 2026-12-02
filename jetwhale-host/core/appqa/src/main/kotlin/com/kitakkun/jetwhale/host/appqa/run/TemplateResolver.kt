@@ -24,6 +24,7 @@ class TemplateResolver(
 ) {
     private val secretValues = mutableSetOf<String>()
     private val capturedVariables = mutableMapOf<String, String>()
+    private val accountFieldReferencesBeingResolved = mutableSetOf<String>()
 
     /** Every secret value resolved so far, longest first so a masked value never leaves a tail. */
     val resolvedSecrets: List<String> get() = secretValues.sortedByDescending(String::length)
@@ -73,7 +74,13 @@ class TemplateResolver(
 
     private fun accountField(account: String, field: String, scope: ResolutionScope): String {
         val template = accounts[account]?.get(field) ?: throw UnresolvedReferenceException("account '$account' has no field '$field'")
-        return resolve(template, scope).also { if (it.isNotEmpty()) secretValues += it }
+        val accountFieldReference = "$account.$field"
+        if (!accountFieldReferencesBeingResolved.add(accountFieldReference)) throw UnresolvedReferenceException("account field '$accountFieldReference' refers back to itself")
+        try {
+            return resolve(template, scope).also { if (it.isNotEmpty()) secretValues += it }
+        } finally {
+            accountFieldReferencesBeingResolved.remove(accountFieldReference)
+        }
     }
 }
 
