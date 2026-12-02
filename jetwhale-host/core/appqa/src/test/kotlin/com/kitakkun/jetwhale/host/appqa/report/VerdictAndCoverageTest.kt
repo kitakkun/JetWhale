@@ -78,6 +78,29 @@ class VerdictAndCoverageTest {
         assertEquals(listOf(HunkCoverage("docs/guide.md:1-3", "excluded by 'docs/**'")), section.excluded)
     }
 
+    @Test
+    fun `a file the change deletes counts its old lines as a hunk to cover, on the platform its path maps to`() {
+        val diffCoverage = DiffCoverage(exclusions = emptyList(), platformRules = PLATFORM_RULES)
+        val deletedPath = "lib/src/iosMain/kotlin/Legacy.kt"
+        val hunks = parseUnifiedDiff("diff --git a/$deletedPath b/$deletedPath\ndeleted file mode 100644\n--- a/$deletedPath\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-a\n-b\n-c")
+        val citingScenario = scenario("legacy" to deletedPath)
+
+        val coverageWithoutCitingItem = diffCoverage.coverageOf(hunks, emptyList(), emptyList(), diffBase = null)
+        val coverageVerifiedOnAndroid = diffCoverage.coverageOf(hunks, listOf(itemRecord("legacy", ItemOutcome.Passed, platforms = listOf("android"))), listOf(citingScenario), diffBase = null)
+        val coverageVerifiedOnIos = diffCoverage.coverageOf(hunks, listOf(itemRecord("legacy", ItemOutcome.Passed, platforms = listOf("ios"))), listOf(citingScenario), diffBase = null)
+
+        assertEquals(listOf(HunkCoverage("$deletedPath:1-3", "the change deletes this file, and no item cites its old lines")), coverageWithoutCitingItem.uncovered)
+        assertEquals(listOf("$deletedPath:1-3"), coverageVerifiedOnAndroid.uncovered.map(HunkCoverage::hunk))
+        assertEquals(listOf("$deletedPath:1-3"), coverageVerifiedOnIos.covered.map(HunkCoverage::hunk))
+    }
+
+    @Test
+    fun `a changed line that starts like a file header stays part of its hunk`() {
+        val diff = "--- a/db/notes.sql\n+++ b/db/notes.sql\n@@ -1,2 +1,2 @@\n--- old note\n+++ new note\n select 1;\n@@ -10 +10 @@\n-a\n+b"
+
+        assertEquals(listOf("db/notes.sql:1-2", "db/notes.sql:10-10"), parseUnifiedDiff(diff).map(DiffHunk::label))
+    }
+
     private fun diffOf(vararg paths: String) = paths.joinToString("\n") { path -> "--- a/$path\n+++ b/$path\n@@ -0,0 +1,3 @@\n+a\n+b\n+c" }
 
     private fun scenario(vararg itemSourcePaths: Pair<String, String>) = Scenario(

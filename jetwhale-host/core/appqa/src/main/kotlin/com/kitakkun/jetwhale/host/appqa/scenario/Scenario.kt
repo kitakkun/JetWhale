@@ -93,7 +93,7 @@ data class ScenarioItem(
 
 /** Where an item's expectation came from. */
 sealed interface ScenarioSource {
-    /** Lines of a file on the new side of the diff. */
+    /** Lines of a file on the new side of the diff; for a file the change deletes, on the old side. */
     data class DiffHunk(val path: String, val lines: IntRange) : ScenarioSource
 
     /** A spec section, as `file#section`. */

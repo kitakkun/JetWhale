@@ -161,7 +161,7 @@ class ScenarioReader(private val vocabulary: ProjectVocabulary) {
     private fun JsonDocumentReader.readDiffHunk(text: String, at: String): ScenarioSource.DiffHunk? {
         val match = DIFF_HUNK_PATTERN.matchEntire(text)
         if (match == null) {
-            addError(at, "a diff source is 'path:first-last' (or 'path:line') on the new side of the diff, e.g. 'app/src/Order.kt:40-58'")
+            addError(at, "a diff source is 'path:first-last' (or 'path:line') on the new side of the diff, or the old side for a file the change deletes, e.g. 'app/src/Order.kt:40-58'")
             return null
         }
         val first = match.groupValues[2].toInt()

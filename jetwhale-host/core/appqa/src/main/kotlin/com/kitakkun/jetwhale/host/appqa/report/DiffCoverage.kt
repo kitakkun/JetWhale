@@ -9,46 +9,70 @@ import com.kitakkun.jetwhale.host.appqa.scenario.Scenario
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioSource
 import com.kitakkun.jetwhale.host.appqa.scenario.TestCitation
 
-/** A hunk on the new side of a unified diff. */
-data class DiffHunk(val path: String, val lines: IntRange) {
+/**
+ * A hunk of a unified diff, located by the lines it changes on the new side. A file the change deletes
+ * has no new side, so its hunks are located by the deleted path and their old-side lines.
+ */
+data class DiffHunk(val path: String, val lines: IntRange, val isFileDeleted: Boolean) {
     val label: String get() = "$path:${lines.first}-${lines.last}"
 }
 
 /** Reads the hunks of a unified diff, as `git diff` writes it. */
-fun parseUnifiedDiff(diffText: String): List<DiffHunk> {
-    var path: String? = null
-    return diffText.lineSequence().mapNotNull { line ->
-        when {
-            line.startsWith("+++ ") -> {
-                path = line.removePrefix("+++ ").removePrefix("b/").takeUnless { it == "/dev/null" }
-                null
-            }
+fun parseUnifiedDiff(diffText: String): List<DiffHunk> = UnifiedDiffReader().apply { diffText.lineSequence().forEach(::readLine) }.hunks
 
-            line.startsWith("@@") -> {
-                val match = HUNK_HEADER.find(line)
-                val currentPath = path
-                if (match == null || currentPath == null) {
-                    null
-                } else {
-                    val start = match.groupValues[1].toInt()
-                    // git omits a count of 1; a hunk that only removes lines has count 0 and starts
-                    // at the line before the removal, which stands in for it.
-                    val count = match.groupValues[2].ifEmpty { "1" }.toInt()
-                    DiffHunk(currentPath, start..(start + maxOf(count, 1) - 1))
+/** Reads a unified diff line by line, keeping the file it is in and how much of the current hunk is left. */
+private class UnifiedDiffReader {
+    val hunks = mutableListOf<DiffHunk>()
+    private var oldPath: String? = null
+    private var newPath: String? = null
+    private var oldLinesLeft = 0
+    private var newLinesLeft = 0
+
+    fun readLine(line: String) {
+        when {
+            // A line inside a hunk is content, even one that starts like a file header.
+            oldLinesLeft > 0 || newLinesLeft > 0 -> when (line.firstOrNull()) {
+                '-' -> oldLinesLeft--
+
+                '+' -> newLinesLeft--
+
+                '\\' -> Unit
+
+                else -> {
+                    oldLinesLeft--
+                    newLinesLeft--
                 }
             }
 
-            else -> null
+            line.startsWith("--- ") -> oldPath = line.removePrefix("--- ").removePrefix("a/").takeUnless { it == "/dev/null" }
+
+            line.startsWith("+++ ") -> newPath = line.removePrefix("+++ ").removePrefix("b/").takeUnless { it == "/dev/null" }
+
+            line.startsWith("@@") -> HUNK_HEADER.find(line)?.let(::startHunk)
         }
-    }.toList()
+    }
+
+    private fun startHunk(header: MatchResult) {
+        // git omits a count of 1.
+        val oldStart = header.groupValues[1].toInt()
+        oldLinesLeft = header.groupValues[2].ifEmpty { "1" }.toInt()
+        val newStart = header.groupValues[3].toInt()
+        newLinesLeft = header.groupValues[4].ifEmpty { "1" }.toInt()
+        // A hunk that only removes lines has a new count of 0 and a new start at the line before
+        // the removal; that line stands in for the hunk.
+        hunks += newPath?.let { DiffHunk(it, newStart..(newStart + maxOf(newLinesLeft, 1) - 1), isFileDeleted = false) }
+            ?: oldPath?.let { DiffHunk(it, oldStart..(oldStart + maxOf(oldLinesLeft, 1) - 1), isFileDeleted = true) }
+            ?: return
+    }
 }
 
-private val HUNK_HEADER = Regex("^@@ -\\d+(?:,\\d+)? \\+(\\d+)(?:,(\\d+))? @@")
+private val HUNK_HEADER = Regex("^@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@")
 
 /**
  * Decides, hunk by hunk, whether the run verified the change: a hunk is covered when an item that
  * cites it reached a verdict on a platform the hunk's code runs on. Hunks the config's path rules
- * exclude, and those an existing unit test covers, are listed apart with the rule or the test.
+ * exclude, and those an existing unit test covers, are listed apart with the rule or the test. A
+ * deleted file's hunks count like any other: removing code changes behavior too.
  */
 class DiffCoverage(
     private val exclusions: List<String>,
@@ -81,7 +105,7 @@ class DiffCoverage(
         val verifying = citing.filter { it.outcome in VERDICT_OUTCOMES && ("*" in platforms || it.platforms.any(platforms::contains)) }
         return when {
             verifying.isNotEmpty() -> HunkVerdict(HunkKind.Covered, verifying.joinToString(transform = ItemRecord::qualifiedId))
-            citing.isEmpty() -> HunkVerdict(HunkKind.Uncovered, "no item cites it")
+            citing.isEmpty() -> HunkVerdict(HunkKind.Uncovered, if (hunk.isFileDeleted) "the change deletes this file, and no item cites its old lines" else "no item cites it")
             else -> HunkVerdict(HunkKind.Uncovered, "cited by ${citing.joinToString { "${it.qualifiedId} (${it.outcome.name.lowercase()}${it.platforms.takeIf(List<String>::isNotEmpty)?.joinToString(prefix = " on ").orEmpty()})" }}, none verified it" + if ("*" in platforms) "" else " on ${platforms.joinToString()}")
         }
     }
