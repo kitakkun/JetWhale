@@ -141,6 +141,7 @@ internal val BUILT_IN_COMPONENTS: List<ComponentSpec> = listOf(
         optional("label", PropType.Text, "A label above it.")
         optional("placeholder", PropType.Text, "Shown while it is empty.")
         optional("enabled", PropType.Bool, "Editable only while true; true by default.")
+        optional("onChange", PropType.Action, "Runs after the value changes.")
     },
     component("Checkbox", "A labeled checkbox.", itemsPropName = null, fillsSpace = false) {
         required("value", PropType.LocalTarget, "The local boolean it shows and writes.")

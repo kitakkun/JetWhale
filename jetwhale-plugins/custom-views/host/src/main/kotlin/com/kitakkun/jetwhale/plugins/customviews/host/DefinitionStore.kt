@@ -6,7 +6,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import com.kitakkun.jetwhale.host.sdk.JetWhalePluginStorage
 import com.kitakkun.jetwhale.host.sdk.get
+import com.kitakkun.jetwhale.host.sdk.getFlow
 import com.kitakkun.jetwhale.host.sdk.put
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -67,17 +69,21 @@ internal class DefinitionStore(
     private val namespace: String,
     private val clock: Clock,
 ) {
-    private val definitionsMutex = Mutex()
-
     var definitions: NamespaceDefinitions by mutableStateOf(NamespaceDefinitions(views = emptyList(), components = emptyList()))
         private set
 
     private val definitionsKey get() = "definitions/$namespace"
 
     suspend fun loadDefinitions() = definitionsMutex.withLock {
-        val loaded = storage.get<NamespaceDefinitions>(definitionsKey) ?: NamespaceDefinitions(views = emptyList(), components = emptyList())
+        val loaded = readStoredDefinitions()
         Snapshot.withMutableSnapshot { definitions = loaded }
     }
+
+    suspend fun loadDefinitionsAsTheyChange() {
+        storage.getFlow<NamespaceDefinitions>(definitionsKey).distinctUntilChanged().collect { loadDefinitions() }
+    }
+
+    private suspend fun readStoredDefinitions(): NamespaceDefinitions = storage.get<NamespaceDefinitions>(definitionsKey) ?: NamespaceDefinitions(views = emptyList(), components = emptyList())
 
     /** Saves [definition] as written or imported here. A definition the app carries becomes a local copy that takes precedence. */
     suspend fun saveLocally(kind: DefinitionKind, id: String, definition: JsonObject, imported: Boolean) = updateDefinition(kind, id) { existing ->
@@ -143,18 +149,23 @@ internal class DefinitionStore(
 
     /** Applies [change] to the definition [id] of [kind] (null when absent) and saves the result; a null result removes it. */
     private suspend fun updateDefinition(kind: DefinitionKind, id: String, change: (StoredDefinition?) -> StoredDefinition?) = definitionsMutex.withLock {
-        val current = definitions
+        val current = readStoredDefinitions()
         val list = if (kind == DefinitionKind.VIEW) current.views else current.components
         val existing = list.firstOrNull { it.id == id }
         val changed = change(existing)
-        if (changed == existing) return@withLock
         val updatedList = when {
             changed == null -> list.filterNot { it.id == id }
             existing == null -> list + changed
             else -> list.map { if (it.id == id) changed else it }
         }
         val updated = if (kind == DefinitionKind.VIEW) current.copy(views = updatedList) else current.copy(components = updatedList)
-        storage.put(definitionsKey, updated)
+        if (updated != current) storage.put(definitionsKey, updated)
         Snapshot.withMutableSnapshot { definitions = updated }
+    }
+
+    private companion object {
+        // The host gives every session of a plugin the same storage, so the stores of two sessions
+        // of one app read and write the same key.
+        val definitionsMutex = Mutex()
     }
 }

@@ -190,8 +190,6 @@ internal class ViewRuntime(
         coroutineScope.launch {
             combine(snapshotFlow { rootScope.resolveDeep(source["payload"] ?: JsonObject(emptyMap())) }.distinctUntilChanged(), sourceRefreshCount, refreshCount) { payload, _, _ -> payload }
                 .collectLatest { payload ->
-                    // A refresh keeps the last value on screen until the new one arrives; only the
-                    // first load shows as loading.
                     if (requestDataValues[name] !is DataValue.Loaded) Snapshot.withMutableSnapshot { requestDataValues[name] = DataValue.Loading }
                     val dataValue = try {
                         val reply = client.request(topic, payload, confirmedDestructive = false)
@@ -207,7 +205,7 @@ internal class ViewRuntime(
     @OptIn(FlowPreview::class)
     private fun saveLocalValuesAsTheyChange() {
         coroutineScope.launch {
-            snapshotFlow { StoredLocalValues(view = viewLocals.toMap(), instances = instanceLocalsByPointer.mapValues { (_, values) -> values.toMap() }) }
+            snapshotFlow { StoredLocalValues(view = viewLocals.toMap(), instances = storedInstanceLocals + instanceLocalsByPointer.mapValues { (_, values) -> values.toMap() }) }
                 .distinctUntilChanged()
                 .drop(1)
                 .debounce(LOCAL_VALUES_SAVE_DEBOUNCE_MILLIS)
@@ -245,7 +243,7 @@ internal class ViewRuntime(
             val kept = keptTopics[topic]
             val historySize = (source["keep"] as? JsonPrimitive)?.intOrNull
             return when {
-                historySize != null -> DataValue.Loaded(JsonArray(kept?.history.orEmpty()))
+                historySize != null -> DataValue.Loaded(JsonArray(kept?.history.orEmpty().takeLast(historySize.coerceAtLeast(0))))
                 kept?.latest != null -> DataValue.Loaded(kept.latest)
                 else -> DataValue.Waiting(topic)
             }
@@ -253,9 +251,14 @@ internal class ViewRuntime(
         return requestDataValues[name] ?: DataValue.Loading
     }
 
-    /** The local values of the component instance at [pointer], created from [declared] and what was saved. */
-    fun instanceLocals(pointer: String, declared: JsonObject): SnapshotStateMap<String, JsonElement> = instanceLocalsByPointer.getOrPut(pointer) {
-        mutableStateMapOf<String, JsonElement>().apply { putAll(declared.mapValues { (name, initial) -> storedInstanceLocals[pointer]?.get(name) ?: initial }) }
+    /**
+     * The local values of the component instance at [pointer]. A local in [declared] that the
+     * instance does not have yet starts from what was saved, or else from its initial value.
+     */
+    fun instanceLocals(pointer: String, declared: JsonObject): SnapshotStateMap<String, JsonElement> {
+        val locals = instanceLocalsByPointer.getOrPut(pointer) { mutableStateMapOf() }
+        declared.forEach { (name, initial) -> if (name !in locals) locals[name] = storedInstanceLocals[pointer]?.get(name) ?: initial }
+        return locals
     }
 
     fun reportProblem(at: String, message: String) {

@@ -105,11 +105,13 @@ internal class DefinitionChecker(
                 checkKeys(sourceObject, at, setOf("request", "payload", "refreshOn"))
                 val topic = checkTopicName(request, "$at/request") ?: return
                 val requestTopic = catalog.requestTopics.firstOrNull { it.topic == topic }
-                if (requestTopic == null) addUnknownTopicError(at = "$at/request", topic = topic, expected = "a request the app answers", known = catalog.requestTopics.map(RequestTopic::topic))
-                sourceObject["payload"]?.let { payload ->
-                    checkPaths(payload, "$at/payload", Scope(dataSchemas = null, localNames = localNames, params = null, item = null))
-                    checkPayloadAgainstSchema(payload, requestTopic?.payloadSchema, "$at/payload")
+                when {
+                    requestTopic == null -> addUnknownTopicError(at = "$at/request", topic = topic, expected = "a request the app answers", known = catalog.requestTopics.map(RequestTopic::topic))
+                    requestTopic.destructive -> addError("$at/request", "'$topic' is destructive, so it is not a data source; a view sends it from an action ({\"send\": \"$topic\"}), where the user confirms it")
                 }
+                val payload = sourceObject["payload"]
+                payload?.let { checkPaths(it, "$at/payload", Scope(dataSchemas = null, localNames = localNames, params = null, item = null)) }
+                checkPayloadAgainstSchema(payload ?: JsonObject(emptyMap()), requestTopic?.payloadSchema, "$at/payload")
                 sourceObject["refreshOn"]?.let { refreshOn ->
                     val topics = refreshOn as? JsonArray ?: return@let addError("$at/refreshOn", "refreshOn is an array of event topics")
                     topics.forEachIndexed { index, element -> checkTopicName(element, "$at/refreshOn/$index")?.let { checkSentEvent(it, "$at/refreshOn/$index") } }
@@ -280,10 +282,9 @@ internal class DefinitionChecker(
             catalog.sentEventTopics.any { it.topic == topic } -> addError("$at/send", "'$topic' is an event the app sends; a view can send only requests and events the app receives")
             else -> addUnknownTopicError(at = "$at/send", topic = topic, expected = "a request or an event the app receives", known = catalog.requestTopics.map(RequestTopic::topic) + catalog.receivedEventTopics.map(EventTopic::topic))
         }
-        action["payload"]?.let { payload ->
-            checkPaths(payload, "$at/payload", scope)
-            checkPayloadAgainstSchema(payload, requestTopic?.payloadSchema ?: receivedEventTopic?.payloadSchema, "$at/payload")
-        }
+        val payload = action["payload"]
+        payload?.let { checkPaths(it, "$at/payload", scope) }
+        checkPayloadAgainstSchema(payload ?: JsonObject(emptyMap()), requestTopic?.payloadSchema ?: receivedEventTopic?.payloadSchema, "$at/payload")
         action["replyInto"]?.let { replyInto ->
             val name = (replyInto as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
             when {
@@ -397,8 +398,8 @@ internal class DefinitionChecker(
             when (step) {
                 is PathStep.Field -> {
                     val properties = node["properties"] as? JsonObject
-                    // Unlike JSON Schema's default, an object without additionalProperties is read
-                    // as closed: the agent describes a class by its properties alone and sets
+                    // Unlike JSON Schema's default, an object without additionalProperties is
+                    // closed: the agent describes a class by its properties alone and sets
                     // additionalProperties only for a map.
                     if (properties != null && step.name !in properties && node["additionalProperties"] == null) {
                         return "there is no field '${step.name}'" + (closestTo(step.name, properties.keys)?.let { "; did you mean '$it'?" } ?: "; the fields are ${properties.keys.joinToString()}")

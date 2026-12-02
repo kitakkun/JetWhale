@@ -9,6 +9,7 @@ import com.kitakkun.jetwhale.plugins.customviews.protocol.TopicCatalog
 import com.kitakkun.jetwhale.plugins.customviews.protocol.TopicEvent
 import com.kitakkun.jetwhale.plugins.customviews.protocol.TopicReply
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -92,6 +93,7 @@ internal class CustomViewsBrowser(
         val store = store ?: DefinitionStore(storage, catalog.namespace, clock).also {
             it.loadDefinitions()
             Snapshot.withMutableSnapshot { store = it }
+            scope.launch { it.loadDefinitionsAsTheyChange() }
         }
         if (catalog.bundle != lastAppBundle) {
             lastAppBundle = catalog.bundle
@@ -137,7 +139,7 @@ internal class CustomViewsBrowser(
         if (check.errors.isNotEmpty() || store == null) return SaveResult(saved = false, check = check)
         val id = (view["id"] as JsonPrimitive).content
         store.saveLocally(DefinitionKind.VIEW, id, view, imported = false)
-        closeRuntime(id)
+        closeRuntimeIfDefinitionDiffers(id, view)
         updateHistorySizes()
         Snapshot.withMutableSnapshot { selection = Selection.View(id) }
         return SaveResult(saved = true, check = check)
@@ -229,8 +231,16 @@ internal class CustomViewsBrowser(
         if (format != BUNDLE_FORMAT) return refusedImport("this is not a bundle of format $BUNDLE_FORMAT")
         val namespace = (bundle["namespace"] as? JsonPrimitive)?.contentOrNull
         if (namespace != catalog?.namespace) return refusedImport("the bundle is for the namespace '$namespace', and this app's is '${catalog?.namespace}'")
-        val views = (bundle["views"] as? JsonArray)?.map { it as? JsonObject ?: return refusedImport("views holds view objects") }.orEmpty()
-        val components = (bundle["components"] as? JsonArray)?.map { it as? JsonObject ?: return refusedImport("components holds component objects") }.orEmpty()
+        val views = when (val field = bundle["views"]) {
+            null -> emptyList()
+            is JsonArray -> field.map { it as? JsonObject ?: return refusedImport("views holds view objects") }
+            else -> return refusedImport("views is ${field.jsonTypeName()}; it is an array of view objects")
+        }
+        val components = when (val field = bundle["components"]) {
+            null -> emptyList()
+            is JsonArray -> field.map { it as? JsonObject ?: return refusedImport("components holds component objects") }
+            else -> return refusedImport("components is ${field.jsonTypeName()}; it is an array of component objects")
+        }
         val componentsAfter = jsonComponents + components.mapNotNull { component -> (component["component"] as? JsonPrimitive)?.contentOrNull?.let { it to component } }
         val checker = checker(componentsAfter)
         val checkResults = views.associate { view -> "view ${(view["id"] as? JsonPrimitive)?.contentOrNull}" to checker.checkView(view) } +
@@ -247,7 +257,7 @@ internal class CustomViewsBrowser(
             val id = (view["id"] as JsonPrimitive).content
             (if (definitions.view(id) != null) replaced else added) += "view $id"
             store.saveLocally(DefinitionKind.VIEW, id, view, imported = true)
-            closeRuntime(id)
+            closeRuntimeIfDefinitionDiffers(id, view)
         }
         updateHistorySizes()
         return ImportResult(imported = true, replaced = replaced, added = added, checkResults = checkResults, refusal = null)
@@ -275,6 +285,11 @@ internal class CustomViewsBrowser(
     @Synchronized
     private fun closeRuntime(id: String) {
         runtimes.remove(id)?.close()
+    }
+
+    @Synchronized
+    private fun closeRuntimeIfDefinitionDiffers(id: String, definition: JsonObject) {
+        if (runtimes[id]?.definition != definition) runtimes.remove(id)?.close()
     }
 
     private fun refusedImport(reason: String) = ImportResult(imported = false, replaced = emptyList(), added = emptyList(), checkResults = emptyMap(), refusal = reason)

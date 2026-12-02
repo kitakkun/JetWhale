@@ -14,7 +14,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -98,6 +100,63 @@ class CustomViewsBrowserTest {
         assertTrue(broken.checkResults.getValue("view b").errors.isNotEmpty())
         assertNull(browser.definitions.view("a"))
         assertEquals("the bundle is for the namespace 'com.example.other', and this app's is 'com.example.shop'", foreign.refusal)
+    }
+
+    @Test
+    fun `a bundle field that is not an array refuses the import, and an omitted one counts as empty`() = runTest {
+        val browser = loadedBrowser(FakeTopicClient(shopCatalog, replies = emptyMap()))
+
+        val refused = browser.importBundle(json("""{"format": 1, "namespace": "com.example.shop", "views": {"id": "v", "root": {"type": "Divider"}}}"""))
+        val withoutComponents = browser.importBundle(json("""{"format": 1, "namespace": "com.example.shop", "views": [{"id": "v", "root": {"type": "Divider"}}]}"""))
+
+        assertEquals("views is an object; it is an array of view objects", refused.refusal)
+        assertEquals(listOf("view v"), withoutComponents.added)
+    }
+
+    @Test
+    fun `saving or importing a view unchanged keeps its open runtime working, and a change replaces it`() = runTest {
+        val client = FakeTopicClient(shopCatalog, replies = mapOf("users/list" to TopicReply(users, error = null)))
+        val browser = loadedBrowser(client)
+        browser.putView(usersView)
+        val runtime = checkNotNull(browser.openViewRuntime("users"))
+        advanceUntilIdle()
+
+        browser.putView(usersView)
+        browser.importBundle(browser.exportBundle())
+        runtime.refresh()
+        advanceUntilIdle()
+
+        assertSame(runtime, browser.openViewRuntime("users"))
+        assertEquals(2, client.requests.size)
+
+        browser.putView(JsonObject(usersView + ("title" to JsonPrimitive("All users"))))
+
+        assertNotSame(runtime, browser.openViewRuntime("users"))
+    }
+
+    @Test
+    fun `a view saved in one session of an app shows in another session of it`() = runTest {
+        val storage = InMemoryPluginStorage()
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler))
+        val first = CustomViewsBrowser(FakeTopicClient(shopCatalog, replies = emptyMap()), storage, scope, FixedClock(0)).apply { loadCatalog() }
+        val second = CustomViewsBrowser(FakeTopicClient(shopCatalog, replies = emptyMap()), storage, scope, FixedClock(0)).apply { loadCatalog() }
+
+        first.putView(usersView)
+        advanceUntilIdle()
+
+        assertEquals(usersView, second.definitions.view("users")?.definition)
+    }
+
+    @Test
+    fun `a view reading a topic's history gets only as many entries as it keeps`() = runTest {
+        val browser = loadedBrowser(FakeTopicClient(shopCatalog, replies = emptyMap()))
+        browser.putView(json("""{"id": "recent", "data": {"changes": {"event": "users/changed", "keep": 2}}, "root": {"type": "CodeBlock", "value": "${'$'}data.changes"}}"""))
+        browser.putView(json("""{"id": "all", "data": {"changes": {"event": "users/changed", "keep": 5}}, "root": {"type": "CodeBlock", "value": "${'$'}data.changes"}}"""))
+
+        listOf("a", "b", "c").forEach { browser.recordTopicEventAndRefreshViews(TopicEvent("users/changed", JsonPrimitive(it))) }
+
+        assertEquals(DataValue.Loaded(JsonArray(listOf(JsonPrimitive("b"), JsonPrimitive("c")))), browser.openViewRuntime("recent")?.dataValue("changes"))
+        assertEquals(DataValue.Loaded(JsonArray(listOf(JsonPrimitive("a"), JsonPrimitive("b"), JsonPrimitive("c")))), browser.openViewRuntime("all")?.dataValue("changes"))
     }
 
     @Test

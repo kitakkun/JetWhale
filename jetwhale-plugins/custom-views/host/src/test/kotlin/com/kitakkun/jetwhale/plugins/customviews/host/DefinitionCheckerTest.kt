@@ -129,6 +129,54 @@ class DefinitionCheckerTest {
     }
 
     @Test
+    fun `an omitted payload is checked as the empty object that is sent`() {
+        val result = checker.checkView(
+            json(
+                """
+                {"id": "v", "data": {"reset": {"request": "user/resetPassword"}},
+                 "root": {"type": "Button", "label": "Reset", "onClick": {"send": "user/resetPassword"}}}
+                """,
+            ),
+        )
+
+        assertEquals(
+            listOf("/data/reset/payload", "/root/onClick/payload"),
+            result.errors.filter { it.message == "the payload needs 'userId'" }.map(CheckProblem::at),
+        )
+    }
+
+    @Test
+    fun `a destructive request is not a data source but an action the user confirms`() {
+        val result = checker.checkView(
+            json(
+                """
+                {"id": "v", "data": {"reset": {"request": "user/resetPassword", "payload": {"userId": "u1"}}},
+                 "root": {"type": "Divider"}}
+                """,
+            ),
+        )
+
+        assertEquals(
+            listOf(CheckProblem("/data/reset/request", "'user/resetPassword' is destructive, so it is not a data source; a view sends it from an action ({\"send\": \"user/resetPassword\"}), where the user confirms it")),
+            result.errors,
+        )
+    }
+
+    @Test
+    fun `a text field runs an action when its value changes`() {
+        val result = checker.checkView(
+            json(
+                """
+                {"id": "v", "local": {"query": "", "edited": false},
+                 "root": {"type": "TextField", "value": "${'$'}local.query", "onChange": {"set": "edited", "value": true}}}
+                """,
+            ),
+        )
+
+        assertEquals(emptyList(), result.errors)
+    }
+
+    @Test
     fun `an undeclared event and a component from a plugin this host lacks are warnings, not errors`() {
         val result = checker.checkView(
             json(
