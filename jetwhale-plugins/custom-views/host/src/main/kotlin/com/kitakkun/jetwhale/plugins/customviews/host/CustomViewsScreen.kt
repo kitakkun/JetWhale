@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -261,7 +262,9 @@ private fun LiveView(runtime: ViewRuntime, renderer: ComponentRenderer) {
         if (runtime.actionErrors.isNotEmpty()) {
             JwBanner(text = runtime.actionErrors.last(), tone = JwTone.Error, actions = { JwButton(text = "Dismiss", onClick = runtime::clearActionErrors, style = JwButtonStyle.Text) })
         }
-        renderer.Node(runtime.definition["root"], runtime.rootScope, "/root", Modifier.weight(1f).fillMaxWidth().padding(JwSpacing.medium))
+        key(runtime) {
+            renderer.Node(runtime.definition["root"], runtime.rootScope, "/root", Modifier.weight(1f).fillMaxWidth().padding(JwSpacing.medium))
+        }
     }
     runtime.confirmation?.let { pending ->
         JwDialog(

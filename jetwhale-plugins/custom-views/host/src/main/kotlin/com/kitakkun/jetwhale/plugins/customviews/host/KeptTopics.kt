@@ -89,7 +89,7 @@ internal class KeptTopics(
             if (evictLeastRecentUnreadLatest(readTopics, except = topic)) continue
             if (evictOldestHistoryPayload()) continue
             val current = entries.getValue(topic)
-            replace(current, current.copy(latest = null, history = current.history.filterNot { it === keptPayload }, droppedPayloadCount = current.droppedPayloadCount + 1))
+            replace(current, current.copy(latest = entry.latest, history = current.history.filterNot { it === keptPayload }, droppedPayloadCount = current.droppedPayloadCount + 1))
             break
         }
     }

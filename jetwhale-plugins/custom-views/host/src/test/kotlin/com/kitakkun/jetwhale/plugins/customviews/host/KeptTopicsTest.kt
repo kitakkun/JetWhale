@@ -20,6 +20,18 @@ class KeptTopicsTest {
     }
 
     @Test
+    fun `a payload that does not fit the total budget leaves the topic's previous value in place`() {
+        val keptTopics = KeptTopics(maxPayloadChars = 100, maxTopics = 10, maxTotalChars = 30)
+        keptTopics.recordPayload("small", text("x"), declared = true, readTopics = setOf("small", "large"))
+        keptTopics.recordPayload("large", text("y".repeat(25)), declared = true, readTopics = setOf("small", "large"))
+
+        keptTopics.recordPayload("small", text("xxxx"), declared = true, readTopics = setOf("small", "large"))
+
+        assertEquals(text("x"), keptTopics["small"]?.latest)
+        assertEquals(1, keptTopics["small"]?.droppedPayloadCount)
+    }
+
+    @Test
     fun `a payload over the size cap is dropped and counted`() {
         val keptTopics = KeptTopics(maxPayloadChars = 5, maxTopics = 10, maxTotalChars = 1_000)
 

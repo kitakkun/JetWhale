@@ -428,12 +428,17 @@ internal class ComponentRenderer(
     @Composable
     private fun RowScope.Children(props: NodeProps, name: String) {
         (props.node[name] as? JsonArray).orEmpty().forEachIndexed { index, child ->
-            Node(child, props.scope, "${props.at}/$name/$index", if (fillsSpace(child) || stretchesAcrossRow(child)) Modifier.weight(1f) else Modifier)
+            Node(child, props.scope, "${props.at}/$name/$index", if (fillsSpace(child) || stretchesAcrossRow(child, expandingComponentNames = emptySet())) Modifier.weight(1f) else Modifier)
         }
     }
 
     /** A text field takes the row's spare width rather than all of it, so the controls beside it stay in view. */
-    private fun stretchesAcrossRow(node: JsonElement): Boolean = ((node as? JsonObject)?.get("type") as? JsonPrimitive)?.contentOrNull == "TextField"
+    private fun stretchesAcrossRow(node: JsonElement?, expandingComponentNames: Set<String>): Boolean {
+        val type = ((node as? JsonObject)?.get("type") as? JsonPrimitive)?.contentOrNull ?: return false
+        if (type == "TextField") return true
+        val component = jsonComponents[type] ?: return false
+        return type !in expandingComponentNames && stretchesAcrossRow(component["root"], expandingComponentNames + type)
+    }
 
     @Composable
     private fun Tabs(props: NodeProps) {
