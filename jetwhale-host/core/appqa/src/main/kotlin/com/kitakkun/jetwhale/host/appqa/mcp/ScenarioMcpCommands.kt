@@ -13,6 +13,7 @@ import com.kitakkun.jetwhale.host.appqa.record.StepRecord
 import com.kitakkun.jetwhale.host.appqa.report.overallVerdict
 import com.kitakkun.jetwhale.host.appqa.run.LoadedScenario
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioPlanRenderer
+import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioReader
 import com.kitakkun.jetwhale.host.mcp.HostMcpCommand
 import com.kitakkun.jetwhale.host.mcp.JetWhaleMcpTool
 import com.kitakkun.jetwhale.host.model.McpHostToolGroup
@@ -40,19 +41,30 @@ class ValidateScenarioCommand : HostMcpCommand() {
     override val name: String = "jetwhale.validateScenario"
     override val group: McpHostToolGroup = McpHostToolGroup.APP_QA
     override val description: String =
-        "App QA: checks a scenario file (or a directory of them) and the project's .jetwhale/app-qa/config.json without running anything. " +
+        "App QA: checks a scenario file (or a directory of them), or a scenario given inline, and the project's .jetwhale/app-qa/config.json without running anything. " +
             "Returns {valid, errors, warnings, plan}: every problem with its file and a JSON Pointer, and the scenario rendered as one sentence per step. " +
             "Pass revisionOf (a previous run directory) to also check that a revision changes only how items are reached, never their expect, source or given."
 
-    private val scenario by string("Absolute path to a scenario .json file, or a directory of them, inside a project's .jetwhale/app-qa.")
+    private val path by stringOrNull("Absolute path to a scenario .json file, or a directory of them, inside a project's .jetwhale/app-qa. Give this or scenario.")
+    private val scenario by jsonObjectOrNull("A scenario as JSON, checked on its own without a file: its ids are not checked against the project's scenarios. Give this with project, or give path.")
+    private val project by stringOrNull("Absolute path to the project, or any path inside it; needed with an inline scenario.")
     private val revisionOf by stringOrNull("Absolute path to the run directory whose scenario this revises.")
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): String {
-        val path = Path.of(arguments[scenario])
-        val project = AppQaProject.containing(path) ?: throw JetWhaleMcpArgumentException("no .jetwhale/app-qa directory contains $path")
-        val configReading = project.readConfig()
+        val inlineScenario = arguments[scenario]
+        val pathText = arguments[path]
+        if ((inlineScenario == null) == (pathText == null)) throw JetWhaleMcpArgumentException("give either 'path' or 'scenario'")
+        if (inlineScenario != null && arguments[revisionOf] != null) throw JetWhaleMcpArgumentException("'revisionOf' checks a scenario file; give it with 'path'")
+        val anchorPath = pathText ?: arguments[project] ?: throw JetWhaleMcpArgumentException("an inline 'scenario' needs 'project'")
+        val appQaProject = AppQaProject.containing(Path.of(anchorPath)) ?: throw JetWhaleMcpArgumentException("no .jetwhale/app-qa directory contains $anchorPath")
+        val configReading = appQaProject.readConfig()
         val config = configReading.config ?: return problemsJson(configReading.problems, emptyList(), plan = null)
-        val readings = project.readScenarios(path, config)
+        if (inlineScenario != null) {
+            val reading = ScenarioReader(appQaProject.vocabularyOf(config)).read(inlineScenario)
+            val plan = reading.value?.let { ScenarioPlanRenderer(includesActorNames = it.actors.size > 1).renderScenario(it) }
+            return problemsJson(reading.errors.map { FileProblem(INLINE_SCENARIO_FILE_NAME, it) }, reading.warnings.map { FileProblem(INLINE_SCENARIO_FILE_NAME, it) }, plan)
+        }
+        val readings = appQaProject.readScenarios(listOf(Path.of(anchorPath)), config)
         val revisionProblems = arguments[revisionOf]?.let { previousRunPath -> revisionProblemsOf(readings.scenarios.map(LoadedScenario::path), Path.of(previousRunPath)) }.orEmpty()
         val plan = readings.scenarios.joinToString("\n") { ScenarioPlanRenderer(includesActorNames = it.scenario.actors.size > 1).renderScenario(it.scenario) }
         return problemsJson(readings.problems + revisionProblems, readings.warnings, plan)
@@ -97,14 +109,14 @@ class RunScenarioCommand(
             "follow it with jetwhale.getScenarioRun. The run writes run.json and its evidence under the project's .jetwhale/app-qa/runs/<runId>/. " +
             "Commands in the project's config run only when the \"Run project commands\" permission is granted."
 
-    private val scenario by string("Absolute path to a scenario .json file, or a directory of them.")
+    private val paths by stringList("Absolute paths to scenario .json files or directories of them, all in one project; run together as one run.")
     private val items by stringListOrNull("Item ids to run, plain or 'scenario/item'. Runs every item if omitted.")
     private val revisionOf by stringOrNull("The run directory this is a revision of; the revision is checked first.")
     private val capabilities by stringListOrNull("Capabilities this environment offers beyond the detected ones, e.g. 'platform:android'.")
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): String {
         val request = RunRequest(
-            scenarioPath = Path.of(arguments[scenario]),
+            scenarioPaths = arguments[paths].map(Path::of),
             itemIds = arguments[items]?.toSet(),
             previousRunDirectory = arguments[revisionOf]?.let(Path::of),
             declaredCapabilities = arguments[capabilities].orEmpty().toSet(),
@@ -175,6 +187,9 @@ class RenderScenarioReportCommand(private val runService: AppQaRunService) : Hos
 }
 
 private const val MAX_WAIT_SECONDS = 120
+
+/** The file name a problem in an inline scenario reports. */
+private const val INLINE_SCENARIO_FILE_NAME = "<inline scenario>"
 
 private fun problemsJson(errors: List<FileProblem>, warnings: List<FileProblem>, plan: String?): String = buildJsonObject {
     put("valid", errors.isEmpty())

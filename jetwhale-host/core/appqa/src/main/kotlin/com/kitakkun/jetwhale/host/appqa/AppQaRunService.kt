@@ -45,7 +45,7 @@ import kotlin.io.path.isRegularFile
 /**
  * What a caller asks to run.
  *
- * @property scenarioPath A scenario file, or a directory of them, inside a project's `.jetwhale/app-qa`.
+ * @property scenarioPaths Scenario files or directories of them, all inside one project's `.jetwhale/app-qa`.
  * @property itemIds Item ids to run, plain or `scenario/item`; null for all.
  * @property previousRunDirectory The run directory a supervisor's revision follows; the revision is checked
  *   against the scenario that run used.
@@ -53,7 +53,7 @@ import kotlin.io.path.isRegularFile
  * @property commandsAllowed Whether the run may execute the config's commands.
  */
 data class RunRequest(
-    val scenarioPath: Path,
+    val scenarioPaths: List<Path>,
     val itemIds: Set<String>?,
     val previousRunDirectory: Path?,
     val declaredCapabilities: Set<String>,
@@ -88,11 +88,15 @@ class AppQaRunService(
         field = MutableStateFlow(emptyList())
 
     fun startRun(request: RunRequest): RunStart {
-        val project = AppQaProject.containing(request.scenarioPath)
-            ?: return RunStart.Refused(listOf(problem(request.scenarioPath, "no .jetwhale/app-qa directory contains this path")))
+        val firstPath = request.scenarioPaths.firstOrNull() ?: return RunStart.Refused(listOf(problem(Path.of(""), "no scenario path was given")))
+        val project = AppQaProject.containing(firstPath)
+            ?: return RunStart.Refused(listOf(problem(firstPath, "no .jetwhale/app-qa directory contains this path")))
+        request.scenarioPaths.firstOrNull { AppQaProject.containing(it)?.projectDirectory != project.projectDirectory }?.let { other ->
+            return RunStart.Refused(listOf(problem(other, "is not in the same project as $firstPath")))
+        }
         val configReading = project.readConfig()
         val config = configReading.config ?: return RunStart.Refused(configReading.problems)
-        val readings = project.readScenarios(request.scenarioPath, config)
+        val readings = project.readScenarios(request.scenarioPaths, config)
         if (readings.problems.isNotEmpty()) return RunStart.Refused(readings.problems)
         val revisionProblems = request.previousRunDirectory?.let { revisionProblemsOf(readings.scenarios, it) }.orEmpty()
         if (revisionProblems.isNotEmpty()) return RunStart.Refused(revisionProblems)

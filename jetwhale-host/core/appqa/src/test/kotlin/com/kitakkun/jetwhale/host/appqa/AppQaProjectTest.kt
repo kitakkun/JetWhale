@@ -21,7 +21,7 @@ class AppQaProjectTest {
 
         assertEquals(emptyList(), copies.problems)
         assertEquals(listOf("orders"), copies.scenarios.map { it.scenario.id })
-        assertTrue(project.readScenarios(copiesDirectory, config).problems.any { it.problem.message.contains("ids are unique across the project's scenarios") })
+        assertTrue(project.readScenarios(listOf(copiesDirectory), config).problems.any { it.problem.message.contains("ids are unique across the project's scenarios") })
     }
 
     @Test
@@ -32,10 +32,62 @@ class AppQaProjectTest {
         Files.writeString(scenariosDirectory.resolve("orders-copy.json"), SCENARIO_JSON.replace("cancel-order", "cancel-order-again"))
         val config = assertNotNull(project.readConfig().config)
 
-        val readings = project.readScenarios(scenariosDirectory, config)
+        val readings = project.readScenarios(listOf(scenariosDirectory), config)
 
         assertTrue(readings.problems.any { it.problem.message.startsWith("scenario id 'orders' is also used in") }, readings.problems.toString())
         assertEquals(emptyList(), readings.scenarios)
+    }
+
+    @Test
+    fun `several paths read as one set of scenarios`() {
+        val project = AppQaProject(Files.createTempDirectory("jetwhale-app-qa-project-test"))
+        val workDirectory = Files.createDirectories(project.appQaDirectory.resolve("work"))
+        Files.writeString(workDirectory.resolve("labels.json"), SCENARIO_JSON.replace("\"orders\"", "\"labels\"").replace("cancel-order", "new-label"))
+        Files.writeString(Files.createDirectories(project.scenariosDirectory).resolve("orders.json"), SCENARIO_JSON)
+        val config = assertNotNull(project.readConfig().config)
+
+        val readings = project.readScenarios(listOf(workDirectory, project.scenariosDirectory), config)
+
+        assertEquals(emptyList(), readings.problems)
+        assertEquals(listOf("labels", "orders"), readings.scenarios.map { it.scenario.id })
+    }
+
+    @Test
+    fun `an item id used in two of the paths is refused`() {
+        val project = AppQaProject(Files.createTempDirectory("jetwhale-app-qa-project-test"))
+        val workFile = Files.writeString(Files.createDirectories(project.appQaDirectory.resolve("work")).resolve("labels.json"), SCENARIO_JSON.replace("\"orders\"", "\"labels\""))
+        val draftFile = Files.writeString(Files.createDirectories(project.appQaDirectory.resolve("drafts")).resolve("orders.json"), SCENARIO_JSON)
+        val config = assertNotNull(project.readConfig().config)
+
+        val readings = project.readScenarios(listOf(workFile, draftFile), config)
+
+        assertTrue(readings.problems.any { it.problem.message.startsWith("item id 'cancel-order' is also used in") }, readings.problems.toString())
+    }
+
+    @Test
+    fun `two scenario files with one name in two paths are refused`() {
+        val project = AppQaProject(Files.createTempDirectory("jetwhale-app-qa-project-test"))
+        val workDirectory = Files.createDirectories(project.appQaDirectory.resolve("work"))
+        Files.writeString(workDirectory.resolve("orders.json"), SCENARIO_JSON.replace("\"orders\"", "\"labels\"").replace("cancel-order", "new-label"))
+        Files.writeString(Files.createDirectories(project.scenariosDirectory).resolve("orders.json"), SCENARIO_JSON)
+        val config = assertNotNull(project.readConfig().config)
+
+        val readings = project.readScenarios(listOf(workDirectory, project.scenariosDirectory), config)
+
+        assertTrue(readings.problems.any { it.problem.message.startsWith("orders.json is also the name of") }, readings.problems.toString())
+    }
+
+    @Test
+    fun `a file that two paths reach is read once`() {
+        val project = AppQaProject(Files.createTempDirectory("jetwhale-app-qa-project-test"))
+        val scenariosDirectory = Files.createDirectories(project.scenariosDirectory)
+        Files.writeString(scenariosDirectory.resolve("orders.json"), SCENARIO_JSON)
+        val config = assertNotNull(project.readConfig().config)
+
+        val readings = project.readScenarios(listOf(scenariosDirectory, scenariosDirectory.resolve("../scenarios/orders.json")), config)
+
+        assertEquals(emptyList(), readings.problems)
+        assertEquals(listOf("orders"), readings.scenarios.map { it.scenario.id })
     }
 
     @Test
@@ -44,7 +96,7 @@ class AppQaProjectTest {
         val configReading = project.readConfig()
         val config = assertNotNull(configReading.config, configReading.problems.toString())
 
-        val readings = project.readScenarios(project.scenariosDirectory, config)
+        val readings = project.readScenarios(listOf(project.scenariosDirectory), config)
 
         assertEquals(emptyList(), readings.problems)
         assertTrue(readings.scenarios.isNotEmpty())

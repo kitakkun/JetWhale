@@ -25,12 +25,12 @@ data class JetWhaleCliOptions(
 )
 
 /**
- * `--app-qa-run <scenario file or directory>` and the options that go with it.
+ * `--app-qa-run <scenario file or directory>`, repeatable, and the options that go with it.
  *
  * @property itemIds `--app-qa-items a,b`: only these items.
  * @property capabilities `--app-qa-capability platform:android`, repeatable.
  */
-data class AppQaRunOptions(val scenarioPath: String, val itemIds: List<String>?, val capabilities: List<String>)
+data class AppQaRunOptions(val scenarioPaths: List<String>, val itemIds: List<String>?, val capabilities: List<String>)
 
 /** `--app-qa-diff <file>` and `--app-qa-diff-base <ref>`: the change coverage is computed against. */
 data class AppQaDiff(val diffFile: String, val diffBase: String?)
@@ -109,7 +109,7 @@ class CommandLineArgumentsParser {
     private fun parseAppQaOption(argument: String, iterator: Iterator<String>, options: JetWhaleCliOptions): JetWhaleCliOptions? = when (argument) {
         "--app-qa-run" -> options.copy(
             headless = true,
-            appQaRunOptions = AppQaRunOptions(scenarioPath = iterator.nextValue(argument), itemIds = options.appQaRunOptions?.itemIds, capabilities = options.appQaRunOptions?.capabilities.orEmpty()),
+            appQaRunOptions = options.appQaRunOptionsOrEmpty().let { it.copy(scenarioPaths = it.scenarioPaths + iterator.nextValue(argument)) },
         )
 
         "--app-qa-items" -> options.copy(appQaRunOptions = options.appQaRunOptionsOrEmpty().copy(itemIds = iterator.nextValue(argument).split(',').map(String::trim)))
@@ -125,7 +125,7 @@ class CommandLineArgumentsParser {
         else -> null
     }
 
-    private fun JetWhaleCliOptions.appQaRunOptionsOrEmpty(): AppQaRunOptions = appQaRunOptions ?: AppQaRunOptions(scenarioPath = "", itemIds = null, capabilities = emptyList())
+    private fun JetWhaleCliOptions.appQaRunOptionsOrEmpty(): AppQaRunOptions = appQaRunOptions ?: AppQaRunOptions(scenarioPaths = emptyList(), itemIds = null, capabilities = emptyList())
 
     private fun Iterator<String>.nextValue(option: String): String {
         if (!hasNext()) error("Expected a value after $option")

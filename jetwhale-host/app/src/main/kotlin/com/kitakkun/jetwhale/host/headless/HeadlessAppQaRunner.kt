@@ -52,11 +52,13 @@ class HeadlessAppQaRunner(
     private val permissionsRepository: McpPermissionsRepository,
 ) {
     suspend fun run(options: AppQaRunOptions, diff: AppQaDiff?): AppQaExitCode {
-        val scenarioPath = Path.of(options.scenarioPath).toAbsolutePath().normalize()
-        if (!Files.exists(scenarioPath)) return refuse("$scenarioPath does not exist; relative paths resolve against ${Path.of("").toAbsolutePath()}")
-        val project = AppQaProject.containing(scenarioPath) ?: return refuse("no .jetwhale/app-qa directory contains $scenarioPath")
+        val scenarioPaths = options.scenarioPaths.map { Path.of(it).toAbsolutePath().normalize() }
+        val firstPath = scenarioPaths.firstOrNull() ?: return refuse("--app-qa-run needs a scenario file or directory")
+        scenarioPaths.firstOrNull { !Files.exists(it) }?.let { return refuse("$it does not exist; relative paths resolve against ${Path.of("").toAbsolutePath()}") }
+        val project = AppQaProject.containing(firstPath) ?: return refuse("no .jetwhale/app-qa directory contains $firstPath")
+        scenarioPaths.firstOrNull { AppQaProject.containing(it)?.projectDirectory != project.projectDirectory }?.let { return refuse("$it is not in the same project as $firstPath") }
         val config = project.readConfig().config ?: return refuse("the config has problems; run jetwhale.validateScenario for the list")
-        val scenarioReadings = project.readScenarios(scenarioPath, config)
+        val scenarioReadings = project.readScenarios(scenarioPaths, config)
         if (scenarioReadings.problems.isNotEmpty()) {
             scenarioReadings.problems.forEach { log("${it.file}${it.problem.at}: ${it.problem.message}") }
             return AppQaExitCode.Refused
@@ -70,7 +72,7 @@ class HeadlessAppQaRunner(
         try {
             if (commandsAllowed) environment.runCommands(config.setup + config.launch) else log("project commands are not permitted; setup and launch are skipped")
             awaitActors(scenarioReadings.scenarios, config)
-            return runScenarios(scenarioPath, options, diff, commandsAllowed)
+            return runScenarios(scenarioPaths, options, diff, commandsAllowed)
         } finally {
             if (commandsAllowed) {
                 try {
@@ -82,8 +84,8 @@ class HeadlessAppQaRunner(
         }
     }
 
-    private suspend fun runScenarios(scenarioPath: Path, options: AppQaRunOptions, diff: AppQaDiff?, commandsAllowed: Boolean): AppQaExitCode {
-        val request = RunRequest(scenarioPath = scenarioPath, itemIds = options.itemIds?.toSet(), previousRunDirectory = null, declaredCapabilities = options.capabilities.toSet(), commandsAllowed = commandsAllowed)
+    private suspend fun runScenarios(scenarioPaths: List<Path>, options: AppQaRunOptions, diff: AppQaDiff?, commandsAllowed: Boolean): AppQaExitCode {
+        val request = RunRequest(scenarioPaths = scenarioPaths, itemIds = options.itemIds?.toSet(), previousRunDirectory = null, declaredCapabilities = options.capabilities.toSet(), commandsAllowed = commandsAllowed)
         val start = runService.startRun(request)
         if (start is RunStart.Refused) {
             start.problems.forEach { log("${it.file}${it.problem.at}: ${it.problem.message}") }

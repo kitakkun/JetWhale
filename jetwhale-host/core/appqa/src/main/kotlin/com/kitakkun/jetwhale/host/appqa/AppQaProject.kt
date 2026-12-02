@@ -83,12 +83,12 @@ class AppQaProject(val projectDirectory: Path) {
     }
 
     /**
-     * Reads the scenarios at [path], a file or a directory of `.json` files, checking each and the
-     * uniqueness of scenario and item ids across the project's committed scenarios.
+     * Reads the scenarios at [paths], each a file or a directory of `.json` files, checking each and the
+     * uniqueness of scenario and item ids across them and the project's committed scenarios.
      */
-    fun readScenarios(path: Path, config: AppQaConfig): ScenarioReadings {
-        val readings = readScenarioFiles(path, config)
-        val problems = readings.problems + duplicateScenarioIdProblems(readings.scenarios) + duplicateItemIdProblems(readings.scenarios)
+    fun readScenarios(paths: List<Path>, config: AppQaConfig): ScenarioReadings {
+        val readings = readScenarioFiles(paths, config)
+        val problems = readings.problems + duplicateFileNameProblems(readings.scenarios) + duplicateScenarioIdProblems(readings.scenarios) + duplicateItemIdProblems(readings.scenarios)
         return ScenarioReadings(readings.scenarios.takeIf { problems.isEmpty() }.orEmpty(), problems, readings.warnings)
     }
 
@@ -97,13 +97,15 @@ class AppQaProject(val projectDirectory: Path) {
      * committed scenarios they were copied from, so they are not checked against the project's.
      */
     fun readScenarioCopies(directory: Path, config: AppQaConfig): ScenarioReadings {
-        val readings = readScenarioFiles(directory, config)
+        val readings = readScenarioFiles(listOf(directory), config)
         return ScenarioReadings(readings.scenarios.takeIf { readings.problems.isEmpty() }.orEmpty(), readings.problems, readings.warnings)
     }
 
-    /** Every scenario at [path] that reads, with the problems of those that do not. */
-    private fun readScenarioFiles(path: Path, config: AppQaConfig): ScenarioReadings {
-        val files = if (path.isDirectory()) Files.list(path).use { stream -> stream.filter { it.extension == "json" }.sorted().toList() } else listOf(path)
+    /** Every scenario at [paths] that reads, with the problems of those that do not; a file two paths reach is read once. */
+    private fun readScenarioFiles(paths: List<Path>, config: AppQaConfig): ScenarioReadings {
+        val files = paths.map { it.toAbsolutePath().normalize() }.flatMap { path ->
+            if (path.isDirectory()) Files.list(path).use { stream -> stream.filter { it.extension == "json" }.sorted().toList() } else listOf(path)
+        }.distinct()
         val reader = ScenarioReader(vocabularyOf(config))
         val problems = mutableListOf<FileProblem>()
         val warnings = mutableListOf<FileProblem>()
@@ -118,6 +120,11 @@ class AppQaProject(val projectDirectory: Path) {
             }
         }
         return ScenarioReadings(loadedScenarios, problems, warnings)
+    }
+
+    /** A run keeps a copy of each scenario under its file name, so two files of one run cannot share a name. */
+    private fun duplicateFileNameProblems(loadedScenarios: List<LoadedScenario>): List<FileProblem> = loadedScenarios.groupBy { it.path.fileName }.filterValues { it.size > 1 }.map { (fileName, sameNamedScenarios) ->
+        FileProblem(sameNamedScenarios.first().path.toString(), DocumentProblem("", "$fileName is also the name of ${sameNamedScenarios.drop(1).joinToString { it.path.toString() }}; a run keeps its scenarios by file name, so rename one"))
     }
 
     private fun duplicateScenarioIdProblems(loadedScenarios: List<LoadedScenario>): List<FileProblem> {
