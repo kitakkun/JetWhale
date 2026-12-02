@@ -35,6 +35,16 @@ class ScenarioRevisionCheckTest {
     }
 
     @Test
+    fun `moving a step to another actor is rejected when its expectations follow the step`() {
+        val originalWithTwoActors = original.replace("{\"items\"", "{\"actors\": {\"alice\": {}, \"bob\": {}}, \"items\"").replace("\"steps\": [{\"do\"", "\"steps\": [{\"on\": \"alice\", \"do\"")
+        val revised = originalWithTwoActors.replace("\"on\": \"alice\"", "\"on\": \"bob\"")
+
+        val problems = check.problemsOf(Json.parseToJsonElement(originalWithTwoActors), Json.parseToJsonElement(revised))
+
+        assertEquals(listOf("/items/0/steps"), problems.map(DocumentProblem::at))
+    }
+
+    @Test
     fun `changing source or given is rejected`() {
         val revised = original.replace("s#1", "s#2").replace("\"home\"", "\"elsewhere\"")
 

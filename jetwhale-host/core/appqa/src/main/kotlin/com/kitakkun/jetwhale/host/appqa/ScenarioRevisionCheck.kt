@@ -1,6 +1,7 @@
 package com.kitakkun.jetwhale.host.appqa
 
 import com.kitakkun.jetwhale.host.appqa.json.DocumentProblem
+import com.kitakkun.jetwhale.host.appqa.scenario.DEFAULT_ACTOR
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -39,7 +40,14 @@ class ScenarioRevisionCheck {
         ((item["id"] as? JsonPrimitive)?.content ?: return@mapIndexedNotNull null) to IndexedItem(index, item)
     }.toMap()
 
-    private fun expectationsOf(item: JsonObject): List<JsonElement> = (item["steps"] as? JsonArray).orEmpty().flatMap { step -> ((step as? JsonObject)?.get("expect") as? JsonArray).orEmpty() }
+    /** Each expectation with the actor it checks spelled out, since one that names none checks its step's actor. */
+    private fun expectationsOf(item: JsonObject): List<JsonElement> = (item["steps"] as? JsonArray).orEmpty().flatMap { element ->
+        val step = element as? JsonObject ?: return@flatMap emptyList()
+        val stepActor = step["on"] ?: JsonPrimitive(DEFAULT_ACTOR)
+        (step["expect"] as? JsonArray).orEmpty().map { expectation ->
+            if (expectation is JsonObject && "on" !in expectation && "op" !in expectation) JsonObject(expectation + ("on" to stepActor)) else expectation
+        }
+    }
 }
 
 private val UNREVISABLE_ITEM_KEYS = listOf("source", "given", "requires", "skip")
