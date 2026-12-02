@@ -35,6 +35,6 @@ class PluginNeeds(private val scenario: Scenario) {
     }
 }
 
-private val SEMANTICS = PluginNeed("com.kitakkun.jetwhale.semantics", "com.kitakkun.jetwhale.semantics.getNodeTree", hostScoped = false)
+internal val SEMANTICS = PluginNeed("com.kitakkun.jetwhale.semantics", "com.kitakkun.jetwhale.semantics.getNodeTree", hostScoped = false)
 private val NETWORK = PluginNeed("com.kitakkun.jetwhale.network", "com.kitakkun.jetwhale.network.listTransactions", hostScoped = false)
 private val MIRROR = PluginNeed("com.kitakkun.jetwhale.mirror", "com.kitakkun.jetwhale.mirror.listDevices", hostScoped = true)

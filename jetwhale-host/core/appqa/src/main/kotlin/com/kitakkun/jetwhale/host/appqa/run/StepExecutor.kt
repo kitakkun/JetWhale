@@ -20,6 +20,7 @@ import com.kitakkun.jetwhale.host.appqa.target.ScenarioTarget
 import com.kitakkun.jetwhale.host.appqa.target.selectNode
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import java.nio.file.Files
 import java.nio.file.Path
@@ -33,6 +34,7 @@ data class StepResult(
     val record: StepRecord,
     val blockedReason: String?,
     val guardViolation: String?,
+    val actionOutput: JsonElement?,
 )
 
 /**
@@ -85,6 +87,7 @@ class StepExecutor(
             ),
             blockedReason = progress.blockedReason,
             guardViolation = guardViolationIn(timeWindow.requestMarks.keys.toList(), binding, timeWindow),
+            actionOutput = timeWindow.actionOutput,
         )
     }
 

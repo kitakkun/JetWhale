@@ -12,12 +12,21 @@ import com.kitakkun.jetwhale.host.appqa.run.ItemRunner
 import com.kitakkun.jetwhale.host.appqa.run.OperationRunner
 import com.kitakkun.jetwhale.host.appqa.run.Preflight
 import com.kitakkun.jetwhale.host.appqa.run.PreflightFixes
+import com.kitakkun.jetwhale.host.appqa.run.ResolutionScope
+import com.kitakkun.jetwhale.host.appqa.run.SEMANTICS
 import com.kitakkun.jetwhale.host.appqa.run.ScenarioRunner
+import com.kitakkun.jetwhale.host.appqa.run.StateOutcome
 import com.kitakkun.jetwhale.host.appqa.run.StateReacher
+import com.kitakkun.jetwhale.host.appqa.run.StepBinding
 import com.kitakkun.jetwhale.host.appqa.run.StepExecutor
+import com.kitakkun.jetwhale.host.appqa.run.StepResult
 import com.kitakkun.jetwhale.host.appqa.run.TemplateResolver
 import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
+import com.kitakkun.jetwhale.host.appqa.scenario.DEFAULT_ACTOR
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioPlanRenderer
+import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioStep
+import com.kitakkun.jetwhale.host.appqa.scenario.StateRef
+import com.kitakkun.jetwhale.host.appqa.scenario.StepAction
 import com.kitakkun.jetwhale.host.appqa.target.AppScenarioTarget
 import com.kitakkun.jetwhale.host.appqa.target.EvidenceCollector
 import com.kitakkun.jetwhale.host.appqa.target.PluginToolCaller
@@ -60,6 +69,48 @@ class ScenarioRunFactory(
         )
     }
 
+    /**
+     * Runs one step, or reaches one state, on the app in [sessionId], outside any run: for exploring,
+     * navigating and setting an app up, and for calling a plugin's tool through the host when the
+     * caller's own connection does not offer it. It turns on, as a run's preflight would, the Semantics
+     * plugin and the plugin of a tool the step calls. The config's one actor that matches the session,
+     * if there is one, gives the device and package that gestures and the built-in states need. Its
+     * evidence goes under the project's `runs/steps/`.
+     */
+    suspend fun runOutsideRunAction(project: AppQaProject, config: AppQaConfig, sessionId: String, commandsAllowed: Boolean, action: OutsideRunAction): OutsideRunResult {
+        val session = debugSessionRepository.debugSessionsFlow.first().firstOrNull { it.id == sessionId && it.isActive }
+            ?: return OutsideRunResult.Refused("no connected session '$sessionId'; jetwhale.listSessions lists them")
+        if (sessionLocks.isHeldByAnotherRun(sessionId, runId = OUTSIDE_RUN_ID)) return OutsideRunResult.Refused("session '$sessionId' is in a run; wait for it to finish")
+        val hostChanges = enablePluginsFor(action, sessionId)
+        val outsideRunActionRunner = OutsideRunActionRunner(session, config, project, commandsAllowed)
+        return when (action) {
+            is OutsideRunAction.Step -> OutsideRunResult.StepDone(hostChanges, outsideRunActionRunner.runStep(action.step))
+            is OutsideRunAction.State -> OutsideRunResult.StateDone(hostChanges, outsideRunActionRunner.reachState(action.ref))
+        }
+    }
+
+    /** Turns on the Semantics plugin and the plugin a `tool` step names when they are off; returns what it turned on. */
+    private suspend fun enablePluginsFor(action: OutsideRunAction, sessionId: String): List<String> {
+        val calledTool = ((action as? OutsideRunAction.Step)?.step?.action as? StepAction.CallTool)?.tool
+        val pluginIdsAndProbeTools = listOfNotNull(SEMANTICS.pluginId to SEMANTICS.probeTool, calledTool?.let { it.substringBeforeLast('.') to it })
+        return pluginIdsAndProbeTools.filterNot { (_, probeTool) -> preflightFixes.isToolOffered(sessionId, probeTool) }
+            .mapNotNull { (pluginId, probeTool) -> preflightFixes.enablePlugin(pluginId = pluginId, sessionId = sessionId, probeTool = probeTool) }
+    }
+
+    /** What a step or state outside any run works with: the app's session, the config's actor that matches it, and its evidence directory. */
+    private inner class OutsideRunActionRunner(session: DebugSession, private val config: AppQaConfig, project: AppQaProject, commandsAllowed: Boolean) {
+        private val parts = RunParts(config, project, commandsAllowed)
+        private val evidenceDirectory: Path = Files.createDirectories(project.runsDirectory.resolve("steps").resolve(System.currentTimeMillis().toString()))
+        private val actorBinding = config.actors.values.singleOrNull { it.matchesSession(session) }
+        private val targets = mapOf(DEFAULT_ACTOR to AppScenarioTarget(session, actorBinding?.deviceSerial, toolCaller, evidenceCollector))
+        private val stepExecutor = stepExecutorFor(config, parts, evidenceDirectory)
+
+        suspend fun runStep(step: ScenarioStep): StepResult = stepExecutor.runStep(step, index = 0, binding = StepBinding(targets) { DEFAULT_ACTOR }, scope = ResolutionScope.Scenario, evidenceDirectory = evidenceDirectory)
+
+        suspend fun reachState(ref: StateRef): StateOutcome = StateReacher(config.states, parts.operations, stepExecutor, parts.resolver, parts.services, parts.commandsAllowed)
+            .reach(ref, targets, actorBinding?.let { mapOf(DEFAULT_ACTOR to it) }.orEmpty(), evidenceDirectory)
+    }
+
     /** What one run's steps, states and preflight share: its secrets, its processes and its ops. */
     private class RunParts(config: AppQaConfig, project: AppQaProject, val commandsAllowed: Boolean) {
         val resolver = TemplateResolver(environmentVariables = System.getenv(), accounts = config.accounts)
@@ -75,17 +126,19 @@ class ScenarioRunFactory(
         )
     }
 
+    private fun stepExecutorFor(config: AppQaConfig, parts: RunParts, runDirectory: Path) = StepExecutor(
+        operationRunner = parts.operations,
+        resolver = parts.resolver,
+        masker = EvidenceMasker(config.masking, parts.resolver::resolvedSecrets),
+        plan = ScenarioPlanRenderer(includesActorNames = true),
+        guard = EnvironmentGuard(config.allowedHosts, config.features.environmentGuard),
+        evidenceSettings = config.evidence,
+        defaultTimeoutMillis = config.stepTimeoutMillis,
+        runDirectory = runDirectory,
+    )
+
     private fun itemRunnerFor(config: AppQaConfig, parts: RunParts, runDirectory: Path): ItemRunner {
-        val steps = StepExecutor(
-            operationRunner = parts.operations,
-            resolver = parts.resolver,
-            masker = EvidenceMasker(config.masking, parts.resolver::resolvedSecrets),
-            plan = ScenarioPlanRenderer(includesActorNames = true),
-            guard = EnvironmentGuard(config.allowedHosts, config.features.environmentGuard),
-            evidenceSettings = config.evidence,
-            defaultTimeoutMillis = config.stepTimeoutMillis,
-            runDirectory = runDirectory,
-        )
+        val steps = stepExecutorFor(config, parts, runDirectory)
         return ItemRunner(
             stepExecutor = steps,
             stateReacher = StateReacher(config.states, parts.operations, steps, parts.resolver, parts.services, parts.commandsAllowed),
@@ -136,3 +189,22 @@ fun ActorBinding.matchesSession(session: DebugSession): Boolean = (appName == nu
     (deviceName == null || session.deviceName == deviceName) &&
     (deviceId == null || session.deviceId == deviceId) &&
     requires.filter { it.startsWith("plugin:") }.all { required -> session.installedPlugins.any { "plugin:${it.pluginId}" == required } }
+
+/** What a caller outside a run asks for: one step, or one state. */
+sealed interface OutsideRunAction {
+    data class Step(val step: ScenarioStep) : OutsideRunAction
+
+    data class State(val ref: StateRef) : OutsideRunAction
+}
+
+/** @property hostChanges What it changed on the host: the plugins it turned on, as `enabled <id>` lines. */
+sealed interface OutsideRunResult {
+    data class StepDone(val hostChanges: List<String>, val stepResult: StepResult) : OutsideRunResult
+
+    data class StateDone(val hostChanges: List<String>, val outcome: StateOutcome) : OutsideRunResult
+
+    data class Refused(val reason: String) : OutsideRunResult
+}
+
+/** The lock holder a step outside any run uses: it waits for a run, but no run waits for it. */
+private const val OUTSIDE_RUN_ID = "outside-run"

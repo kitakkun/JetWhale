@@ -3,17 +3,29 @@ package com.kitakkun.jetwhale.host.appqa.mcp
 import com.kitakkun.jetwhale.host.appqa.AppQaProject
 import com.kitakkun.jetwhale.host.appqa.AppQaRunService
 import com.kitakkun.jetwhale.host.appqa.FileProblem
+import com.kitakkun.jetwhale.host.appqa.OutsideRunAction
+import com.kitakkun.jetwhale.host.appqa.OutsideRunResult
 import com.kitakkun.jetwhale.host.appqa.RunRequest
 import com.kitakkun.jetwhale.host.appqa.RunStart
 import com.kitakkun.jetwhale.host.appqa.ScenarioRevisionCheck
+import com.kitakkun.jetwhale.host.appqa.ScenarioRunFactory
+import com.kitakkun.jetwhale.host.appqa.json.JsonDocumentReader
 import com.kitakkun.jetwhale.host.appqa.record.ItemRecord
 import com.kitakkun.jetwhale.host.appqa.record.PreflightCheckRecord
 import com.kitakkun.jetwhale.host.appqa.record.RunRecord
 import com.kitakkun.jetwhale.host.appqa.record.StepRecord
 import com.kitakkun.jetwhale.host.appqa.report.overallVerdict
 import com.kitakkun.jetwhale.host.appqa.run.LoadedScenario
+import com.kitakkun.jetwhale.host.appqa.run.StepResult
+import com.kitakkun.jetwhale.host.appqa.scenario.DEFAULT_ACTOR
+import com.kitakkun.jetwhale.host.appqa.scenario.ProjectVocabulary
+import com.kitakkun.jetwhale.host.appqa.scenario.SCENARIO_NAMESPACES
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioPlanRenderer
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioReader
+import com.kitakkun.jetwhale.host.appqa.scenario.StateRef
+import com.kitakkun.jetwhale.host.appqa.scenario.StepContext
+import com.kitakkun.jetwhale.host.appqa.scenario.StepSyntax
+import com.kitakkun.jetwhale.host.appqa.scenario.TemplatedText
 import com.kitakkun.jetwhale.host.mcp.HostMcpCommand
 import com.kitakkun.jetwhale.host.mcp.JetWhaleMcpTool
 import com.kitakkun.jetwhale.host.model.McpHostToolGroup
@@ -28,6 +40,7 @@ import dev.zacsweers.metro.binding
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -231,5 +244,97 @@ private fun ItemRecord.toSummaryJson(): JsonObject = buildJsonObject {
                 put("candidates", JsonArray(stop.candidates.map(::JsonPrimitive)))
             },
         )
+    }
+}
+
+@Inject
+@ContributesIntoSet(AppScope::class, binding = binding<JetWhaleMcpTool>())
+class RunScenarioStepCommand(
+    private val runFactory: ScenarioRunFactory,
+    private val permissionsRepository: McpPermissionsRepository,
+) : HostMcpCommand() {
+    override val name: String = "jetwhale.runScenarioStep"
+    override val group: McpHostToolGroup = McpHostToolGroup.APP_QA
+    override val description: String =
+        "App QA: runs one scenario step, or reaches one named state, on an app right now, outside any run — to explore, navigate or set the app up with the scenario format's selectors. " +
+            "A step's `do` can be {\"tool\": …} to call any plugin tool of that app through the host, even one this connection does not offer. " +
+            "Turns on, as a run's preflight would, the Semantics plugin and the called tool's plugin when they are off and \"Manage plugins\" is allowed; they stay on. " +
+            "The config's one actor that matches the session, if any, gives the device and package that gestures and the built-in states need. " +
+            "A step returns {outcome, failures, stop, blockedReason, guardViolation, output}, where output is what the step's action answered; a state returns {reached, detail, unsupported, guardViolation}. " +
+            "Either adds hostChanges when it turned a plugin on."
+
+    private val project by string("Absolute path to the project, or any path inside it: its config gives the states, ops and accounts.")
+    private val sessionId by string("The app's session, from jetwhale.listSessions.")
+    private val step by jsonObjectOrNull("One scenario step, without 'on'. Give this or state.")
+    private val state by stringOrNull("A state from the config, or a built-in, to reach. Give this or step.")
+    private val args by stringMapOrNull("The state's arguments.")
+
+    override suspend fun execute(arguments: JetWhaleMcpArguments): String {
+        val appQaProject = AppQaProject.containing(Path.of(arguments[project])) ?: throw JetWhaleMcpArgumentException("no .jetwhale/app-qa directory contains ${arguments[project]}")
+        val configReading = appQaProject.readConfig()
+        val config = configReading.config ?: return problemsJson(configReading.problems, emptyList(), plan = null)
+        val action = when (val actionReading = readOutsideRunAction(arguments, appQaProject.vocabularyOf(config))) {
+            is OutsideRunActionReading.Problems -> return problemsJson(actionReading.problems, emptyList(), plan = null)
+            is OutsideRunActionReading.Parsed -> actionReading.action
+        }
+        val commandsAllowed = permissionsRepository.permissionsFlow.value.allows(McpToolPermission.HostGroup(McpHostToolGroup.RUN_PROJECT_COMMANDS), pluginId = null)
+        return when (val result = runFactory.runOutsideRunAction(appQaProject, config, arguments[sessionId], commandsAllowed, action)) {
+            is OutsideRunResult.Refused -> throw JetWhaleMcpArgumentException(result.reason)
+
+            is OutsideRunResult.StateDone -> buildJsonObject {
+                put("reached", result.outcome.record.reached)
+                put("detail", result.outcome.record.detail)
+                result.outcome.unsupportedPlatformReason?.let { put("unsupported", it) }
+                result.outcome.guardViolation?.let { put("guardViolation", it) }
+                putHostChanges(result.hostChanges)
+            }.toString()
+
+            is OutsideRunResult.StepDone -> buildJsonObject {
+                putStepResult(result.stepResult)
+                putHostChanges(result.hostChanges)
+            }.toString()
+        }
+    }
+
+    private fun JsonObjectBuilder.putHostChanges(hostChanges: List<String>) {
+        if (hostChanges.isNotEmpty()) put("hostChanges", JsonArray(hostChanges.map(::JsonPrimitive)))
+    }
+
+    private sealed interface OutsideRunActionReading {
+        data class Parsed(val action: OutsideRunAction) : OutsideRunActionReading
+
+        data class Problems(val problems: List<FileProblem>) : OutsideRunActionReading
+    }
+
+    private fun readOutsideRunAction(arguments: JetWhaleMcpArguments, vocabulary: ProjectVocabulary): OutsideRunActionReading {
+        val stepJson = arguments[step]
+        val stateName = arguments[state]
+        if ((stepJson == null) == (stateName == null)) throw JetWhaleMcpArgumentException("give either 'step' or 'state'")
+        if (stateName != null) {
+            return OutsideRunActionReading.Parsed(OutsideRunAction.State(StateRef(on = DEFAULT_ACTOR, state = stateName, args = arguments[args].orEmpty().mapValues { TemplatedText(it.value) })))
+        }
+        val reader = JsonDocumentReader()
+        val context = StepContext(actors = setOf(DEFAULT_ACTOR), defaultActor = DEFAULT_ACTOR, namespaces = SCENARIO_NAMESPACES, vocabulary = vocabulary)
+        val parsedStep = StepSyntax(reader).readStep(requireNotNull(stepJson), "", context)
+        val problems = reader.collectedErrors.map { FileProblem(INLINE_SCENARIO_FILE_NAME, it) }
+        return if (parsedStep == null || problems.isNotEmpty()) OutsideRunActionReading.Problems(problems) else OutsideRunActionReading.Parsed(OutsideRunAction.Step(parsedStep))
+    }
+
+    private fun JsonObjectBuilder.putStepResult(result: StepResult) {
+        put("outcome", result.record.outcome.name.lowercase())
+        if (result.record.failures.isNotEmpty()) put("failures", JsonArray(result.record.failures.map(::JsonPrimitive)))
+        result.record.stop?.let { stop ->
+            put(
+                "stop",
+                buildJsonObject {
+                    put("reason", stop.reason.wireName)
+                    put("message", stop.message)
+                    put("candidates", JsonArray(stop.candidates.map(::JsonPrimitive)))
+                },
+            )
+        }
+        result.blockedReason?.let { put("blockedReason", it) }
+        result.guardViolation?.let { put("guardViolation", it) }
+        result.actionOutput?.let { put("output", it) }
     }
 }
