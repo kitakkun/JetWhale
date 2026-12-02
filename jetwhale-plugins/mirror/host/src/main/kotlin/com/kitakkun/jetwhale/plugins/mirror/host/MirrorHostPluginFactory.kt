@@ -3,6 +3,9 @@ package com.kitakkun.jetwhale.plugins.mirror.host
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
 import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
+import com.kitakkun.jetwhale.host.sdk.JetWhaleEvidence
+import com.kitakkun.jetwhale.host.sdk.JetWhaleEvidenceProvider
+import com.kitakkun.jetwhale.host.sdk.JetWhaleEvidenceRequest
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPlugin
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPluginFactory
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPluginUi
@@ -144,7 +147,8 @@ private val emulatorScreens: EmulatorScreens by lazy {
 private class MirrorHostPlugin :
     JetWhaleHostPlugin(),
     JetWhaleHostPluginUi,
-    JetWhaleMcpCapablePlugin {
+    JetWhaleMcpCapablePlugin,
+    JetWhaleEvidenceProvider {
 
     init {
         liveInstances.incrementAndGet()
@@ -177,6 +181,27 @@ private class MirrorHostPlugin :
     @Composable
     override fun Content() {
         MirrorScreenRoot(mirror)
+    }
+
+    /**
+     * A screenshot of each device the step ran on, as the step left it. It is written straight to
+     * the run's directory rather than among the user's captures.
+     */
+    override suspend fun provideEvidence(request: JetWhaleEvidenceRequest): List<JetWhaleEvidence> = request.deviceIds.mapNotNull { deviceId ->
+        val png = try {
+            mirror.resolve(deviceId).controller.captureScreenshot()
+        } catch (_: DeviceControlException) {
+            return@mapNotNull null
+        } catch (_: IllegalArgumentException) {
+            return@mapNotNull null
+        }
+        JetWhaleEvidence.FileContent(
+            kind = "screenshot",
+            title = "Screen of $deviceId",
+            description = "What the device showed when the step ended, at the device's own resolution.",
+            file = File(request.outputDirectory, "screenshot-${deviceId.replace(Regex("[^A-Za-z0-9._-]"), "_")}.png").apply { writeBytes(png) },
+            mediaType = "image/png",
+        )
     }
 
     override val mcpCommands: List<JetWhaleMcpCommand> by lazy {
