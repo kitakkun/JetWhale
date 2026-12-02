@@ -82,8 +82,23 @@ gets a warning when it is saved, not an error.
 **What the host keeps.** For every event topic the app sends, the host keeps the **latest**
 payload, so a view opened later still shows the last known value and `readState` can return it. It
 keeps a **history** only for a topic that a view's data source asks for (`"keep": 200`), and only up
-to that many entries. Both are bounded. Payloads over a size cap are dropped, and the drop is reported wherever
-the topic is read, so one noisy topic cannot fill the host's memory.
+to that many entries. Everything kept belongs to the app's session and goes away with it.
+
+Memory is bounded at two levels:
+
+- **Each payload.** A payload over a size cap is dropped.
+- **The session.** It has a total budget across latest values, histories and undeclared catalog
+  entries. The starting figures are 1,000 topics and 32 MB.
+
+When a new payload would go over the budget:
+
+- the host first evicts the latest values of topics no open view reads, the least recently updated
+  first;
+- then it trims the histories that data sources asked for, oldest entries first;
+- an undeclared topic that would go over the topic count is not added at all.
+
+Every drop and eviction is counted, and the count is reported wherever the topic is read. An app
+that sends `item/<id>` with a new id each time therefore costs a bounded amount, not a growing one.
 
 **Topic names** use `/` between parts (`users/list`, `log/added`), like the serial names the other
 plugins' messages use. A topic name never appears inside a binding path (see below), so it can
@@ -228,8 +243,14 @@ depends on a reply, is the sign that the logic belongs in the app's handler.
 
 When a view opens, it sends the `request` data sources and reads the held values of the `event`
 data sources. While a request is in flight, the components bound to it show a loading state; a
-failed request shows its error in place. When the app disconnects, the view keeps its last values,
-marks them as stale, and sends the requests again when the app reconnects.
+failed request shows its error in place.
+
+A view lives in the app's session, like any plugin screen. When the app disconnects, the host ends
+the session and disposes the plugin instance with its open view and the values it held. A reconnect
+is a new session, and opening the view there loads it afresh. What survives is what is saved: the
+definitions and the view's `$local` values (see [Persistence](#persistence-and-carrying-over)).
+Keeping a view up across a disconnect would need an instance outside the app's session, which is
+the host-session work listed under [Later](#later).
 
 ## Components
 
@@ -451,7 +472,8 @@ Out of scope. Whether Debug Actions changes because of this plugin is decided la
 - **Components contributed in Kotlin**, after #446.
 - **Managing definitions with no app connected.** Today an instance needs an app session. With #457
   (`runsInHostSession`), one instance would stay up in the host session to list, export, import and
-  edit definitions.
+  edit definitions. The same instance is where a view could outlive a disconnect, showing its last
+  values until the app is back.
 - **Structured MCP answers**, with #375.
 - **Requests from the app to the host,** such as asking the user to pick something. No use for
   them is known yet.
