@@ -12,7 +12,8 @@ import com.kitakkun.jetwhale.host.appqa.record.StepRecord
  *
  * @param labels The project's label for each finding category.
  */
-class MarkdownReport(private val labels: Map<String, String>) {
+class MarkdownReport(labels: Map<String, String>) {
+    private val findingCategoryText = FindingCategoryText(labels)
 
     fun render(record: RunRecord, evaluation: Evaluation?, judgment: Judgment?, disputes: Disputes?): String = buildString {
         val observations = record.observations()
@@ -94,7 +95,7 @@ class MarkdownReport(private val labels: Map<String, String>) {
     }
 
     private fun StringBuilder.appendFinding(item: ItemRecord, itemEvaluation: ItemEvaluation?, dispute: ItemDispute?) {
-        val categoryText = itemEvaluation?.category?.let(::labeledCategory)
+        val categoryText = itemEvaluation?.category?.let(findingCategoryText::textOf)
             ?: if (item.outcome == ItemOutcome.Flaky) "flaky" else "not yet categorized"
         appendLine("- **${escape(item.title)}** `${item.qualifiedId}` ${item.outcome.name.lowercase()} — $categoryText${itemEvaluation?.severity?.let { ", $it" }.orEmpty()}")
         item.hypothesis?.let { appendLine("  - probes: ${escape(it)}") }
@@ -110,7 +111,7 @@ class MarkdownReport(private val labels: Map<String, String>) {
     }
 
     private fun StringBuilder.appendObservationFinding(observation: RunObservation, category: String, observationEvaluation: ObservationEvaluation) {
-        appendLine("- **${escape(observation.actionSentence)}** `${observation.id}` observed ${occurrenceText(observation.occurrenceCount)} — ${labeledCategory(category)}${observationEvaluation.severity?.let { ", $it" }.orEmpty()}")
+        appendLine("- **${escape(observation.actionSentence)}** `${observation.id}` observed ${occurrenceText(observation.occurrenceCount)} — ${findingCategoryText.textOf(category)}${observationEvaluation.severity?.let { ", $it" }.orEmpty()}")
         appendLine("  - ${observation.observedText}, in ${observation.qualifiedItemIds.joinToString { "`$it`" }}")
         observationEvaluation.summary.takeIf(String::isNotBlank)?.let { appendLine("  - ${escape(it)}") }
         observationEvaluation.basis.takeIf(List<String>::isNotEmpty)?.let { appendLine("  - basis: ${it.joinToString(transform = ::escape)}") }
@@ -126,15 +127,13 @@ class MarkdownReport(private val labels: Map<String, String>) {
             appendLine("- `${observation.id}` `${observation.scenarioId}` action (${escape(observation.actionSentence)}): ${observation.observedText}; ${occurrenceText(observation.occurrenceCount)}, in ${observation.qualifiedItemIds.joinToString { "`$it`" }}")
             observationEvaluations[observation.id]?.let { observationEvaluation ->
                 val category = observationEvaluation.category
-                appendLine(if (category != null) "  - evaluated: ${labeledCategory(category)}, under Findings" else "  - evaluated: no finding — ${escape(observationEvaluation.summary)}")
+                appendLine(if (category != null) "  - evaluated: ${findingCategoryText.textOf(category)}, under Findings" else "  - evaluated: no finding — ${escape(observationEvaluation.summary)}")
             }
         }
         appendLine()
     }
 
     private fun occurrenceText(count: Int): String = if (count == 1) "once" else "$count times"
-
-    private fun labeledCategory(category: String): String = labels[category]?.takeIf { it != category }?.let { "$category ($it)" } ?: category
 
     private fun severityRank(severity: String?): Int = when (severity) {
         "blocker" -> 0
