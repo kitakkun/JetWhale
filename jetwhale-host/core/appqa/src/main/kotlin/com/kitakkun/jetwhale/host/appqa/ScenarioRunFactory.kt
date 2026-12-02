@@ -51,6 +51,7 @@ class ScenarioRunFactory(
                 services = parts.services,
                 commandsAllowed = request.commandsAllowed,
                 runDirectory = runDirectory,
+                runId = runDirectory.fileName.toString(),
             ),
             itemRunner = itemRunnerFor(config, parts, runDirectory),
             runDirectory = runDirectory,

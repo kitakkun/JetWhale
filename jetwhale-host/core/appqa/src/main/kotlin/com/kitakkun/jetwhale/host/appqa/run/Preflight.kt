@@ -48,6 +48,7 @@ class PreflightResult(
  * depend on it; the rest run.
  *
  * @param configText The config as written, to find the environment variables it refers to.
+ * @param runId The run this preflight is for, which [PreflightFixes] counts among the active runs.
  */
 class Preflight(
     private val config: AppQaConfig,
@@ -58,12 +59,14 @@ class Preflight(
     private val services: ExternalServices,
     private val commandsAllowed: Boolean,
     private val runDirectory: Path,
+    private val runId: String,
 ) {
     private val records = mutableListOf<PreflightCheckRecord>()
     private val blockers = mutableListOf<PreflightBlocker>()
     private val startedProcesses = mutableListOf<Process>()
 
     suspend fun runChecks(scenarios: List<LoadedScenario>): PreflightResult {
+        fixes.addActiveRun(runId)
         val bindingResults = withTimeoutOrNull(config.preflight.timeoutMillis) { scenarios.associate { it.scenario.id to checkScenarioActors(it) } }.orEmpty()
         checkProjectOps()
         checkEnvironmentVariables(scenarios)
@@ -83,7 +86,7 @@ class Preflight(
      */
     suspend fun undoFixes(): List<String> {
         startedProcesses.forEach(services::stopBackground)
-        return startedProcesses.map { "a process preflight started (pid ${it.pid()}): stopped" } + fixes.restorePlugins()
+        return startedProcesses.map { "a process preflight started (pid ${it.pid()}): stopped" } + fixes.restorePlugins(runId)
     }
 
     private suspend fun checkScenarioActors(loaded: LoadedScenario): ActorBindingResult {

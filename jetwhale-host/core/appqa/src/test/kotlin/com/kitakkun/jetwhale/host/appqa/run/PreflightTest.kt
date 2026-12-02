@@ -72,6 +72,7 @@ class PreflightTest {
             services = services,
             commandsAllowed = false,
             runDirectory = runDirectory,
+            runId = "run-1",
         )
     }
 
@@ -108,7 +109,9 @@ class PreflightTest {
 
         override suspend fun enablePlugin(pluginId: String, sessionId: String, probeTool: String): String? = null
 
-        override suspend fun restorePlugins(): List<String> = emptyList()
+        override suspend fun addActiveRun(runId: String) = Unit
+
+        override suspend fun restorePlugins(runId: String): List<String> = emptyList()
 
         override suspend fun restoreAdbReverse(deviceSerial: String, services: ExternalServices): String? = null
     }
