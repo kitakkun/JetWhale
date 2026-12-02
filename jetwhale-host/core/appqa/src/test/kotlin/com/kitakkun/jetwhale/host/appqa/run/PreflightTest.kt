@@ -109,6 +109,8 @@ class PreflightTest {
 
         override suspend fun enablePlugin(pluginId: String, sessionId: String, probeTool: String): String? = null
 
+        override suspend fun enablePluginForRun(pluginId: String, sessionId: String, probeTool: String, runId: String): String? = null
+
         override suspend fun addActiveRun(runId: String) = Unit
 
         override suspend fun restorePlugins(runId: String): List<String> = emptyList()

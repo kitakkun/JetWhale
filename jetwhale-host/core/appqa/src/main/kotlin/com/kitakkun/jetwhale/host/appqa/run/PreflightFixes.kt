@@ -19,8 +19,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The one-attempt fixes preflight may apply to the host for a check that failed. Each says what it
- * did, so the record lists it, and what the run changed it puts back at the end. Runs share the host,
- * so a plugin any run turned on stays on until the last active run ends.
+ * did, so the record lists it, and what a run changed it puts back at the end. A run puts back only
+ * what it changed itself; runs share the host, so a plugin a run turned on stays on until the last
+ * active run ends.
  */
 interface PreflightFixes {
     /** Counts [runId] among the active runs, whose ends [restorePlugins] waits for. */
@@ -29,16 +30,19 @@ interface PreflightFixes {
     /** Whether [tool] is offered in [sessionId], which tells whether its plugin is on there. */
     fun isToolOffered(sessionId: String, tool: String): Boolean
 
+    /** Turns [pluginId] on as [enablePlugin] does, but for [runId], which turns it off again when it ends. */
+    suspend fun enablePluginForRun(pluginId: String, sessionId: String, probeTool: String, runId: String): String?
+
     /**
-     * Turns [pluginId] on when it is installed but off and waits for [probeTool] to be offered in
-     * [sessionId]; returns what it did, or null when that cannot help or the "Manage plugins"
-     * permission, which turning a plugin on needs, is not granted.
+     * Turns [pluginId] on, to stay on, when it is installed but off, and waits for [probeTool] to be
+     * offered in [sessionId]. Returns what it did, or null when that cannot help or the "Manage
+     * plugins" permission, which turning a plugin on needs, is not granted.
      */
     suspend fun enablePlugin(pluginId: String, sessionId: String, probeTool: String): String?
 
     /**
-     * Ends [runId]; once no other run is active, turns off every plugin a run turned on. Returns what it
-     * did, or what it left on for a run still going.
+     * Ends [runId] and turns off the plugins it turned on, or, while another run is active, leaves them
+     * for the last run to end. Returns what it did.
      */
     suspend fun restorePlugins(runId: String): List<String>
 
@@ -58,7 +62,8 @@ class HostPreflightFixes(
 ) : PreflightFixes {
     private val mutex = Mutex()
     private val activeRunIds = mutableSetOf<String>()
-    private val pluginIdsEnabledByRuns = mutableSetOf<String>()
+    private val pluginIdsEnabledByRunId = mutableMapOf<String, MutableSet<String>>()
+    private val pluginIdsLeftEnabledByEndedRuns = mutableSetOf<String>()
 
     override suspend fun addActiveRun(runId: String) {
         mutex.withLock { activeRunIds += runId }
@@ -66,12 +71,17 @@ class HostPreflightFixes(
 
     override fun isToolOffered(sessionId: String, tool: String): Boolean = toolCaller.isToolOffered(sessionId, tool)
 
-    override suspend fun enablePlugin(pluginId: String, sessionId: String, probeTool: String): String? {
+    override suspend fun enablePluginForRun(pluginId: String, sessionId: String, probeTool: String, runId: String): String? = enablePluginAndWaitForProbeTool(pluginId = pluginId, sessionId = sessionId, probeTool = probeTool, runId = runId)
+
+    override suspend fun enablePlugin(pluginId: String, sessionId: String, probeTool: String): String? = enablePluginAndWaitForProbeTool(pluginId = pluginId, sessionId = sessionId, probeTool = probeTool, runId = null)
+
+    /** @param runId The run that turns the plugin off again when it ends; null to leave it on. */
+    private suspend fun enablePluginAndWaitForProbeTool(pluginId: String, sessionId: String, probeTool: String, runId: String?): String? {
         if (pluginId !in pluginFactoryRepository.loadedPlugins || enabledPluginsRepository.isPluginEnabled(pluginId)) return null
         if (!permissionsRepository.permissionsFlow.value.allows(McpToolPermission.HostGroup(McpHostToolGroup.MANAGE_PLUGINS), pluginId = null)) return null
         mutex.withLock {
             enabledPluginsRepository.setPluginEnabled(pluginId, enabled = true)
-            pluginIdsEnabledByRuns += pluginId
+            if (runId != null) pluginIdsEnabledByRunId.getOrPut(runId, ::mutableSetOf) += pluginId
         }
         val offered = withTimeoutOrNull(PLUGIN_READY_TIMEOUT_MILLIS) {
             while (!isToolOffered(sessionId, probeTool)) delay(PLUGIN_READY_POLL_MILLIS)
@@ -81,13 +91,20 @@ class HostPreflightFixes(
 
     override suspend fun restorePlugins(runId: String): List<String> = mutex.withLock {
         activeRunIds -= runId
+        val pluginIdsOfRun = pluginIdsEnabledByRunId.remove(runId).orEmpty()
         if (activeRunIds.isNotEmpty()) {
-            return@withLock pluginIdsEnabledByRuns.map { "plugin $it: enabled for app QA, left on while another run goes on" }
+            pluginIdsLeftEnabledByEndedRuns += pluginIdsOfRun
+            return@withLock pluginIdsOfRun.map { "plugin $it: enabled for app QA, left on while another run goes on" }
         }
-        pluginIdsEnabledByRuns.map { pluginId ->
+        val pluginIdsOfEarlierRuns = pluginIdsLeftEnabledByEndedRuns - pluginIdsOfRun
+        pluginIdsLeftEnabledByEndedRuns.clear()
+        pluginIdsOfRun.map { pluginId ->
             enabledPluginsRepository.setPluginEnabled(pluginId, enabled = false)
             "plugin $pluginId: enabled for app QA, disabled again"
-        }.also { pluginIdsEnabledByRuns.clear() }
+        } + pluginIdsOfEarlierRuns.map { pluginId ->
+            enabledPluginsRepository.setPluginEnabled(pluginId, enabled = false)
+            "plugin $pluginId: enabled by an earlier run that ended while this one went on, disabled again"
+        }
     }
 
     override suspend fun restoreAdbReverse(deviceSerial: String, services: ExternalServices): String? {

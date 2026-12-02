@@ -161,6 +161,8 @@ class ScenarioRunFactoryTest {
 
         override suspend fun enablePlugin(pluginId: String, sessionId: String, probeTool: String): String? = null
 
+        override suspend fun enablePluginForRun(pluginId: String, sessionId: String, probeTool: String, runId: String): String? = null
+
         override suspend fun restorePlugins(runId: String): List<String> = emptyList()
 
         override suspend fun restoreAdbReverse(deviceSerial: String, services: ExternalServices): String? = null

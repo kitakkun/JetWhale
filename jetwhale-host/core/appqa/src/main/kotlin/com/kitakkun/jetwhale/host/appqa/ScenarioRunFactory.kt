@@ -73,7 +73,7 @@ class ScenarioRunFactory(
      * Runs one step, or reaches one state, on the app in [sessionId], outside any run: for exploring,
      * navigating and setting an app up, and for calling a plugin's tool through the host when the
      * caller's own connection does not offer it. It turns on, as a run's preflight would, the Semantics
-     * plugin and the plugin of a tool the step calls. The config's one actor that matches the session,
+     * plugin and the plugin of a tool the step calls, and leaves them on: no run turns them off. The config's one actor that matches the session,
      * if there is one, gives the device and package that gestures and the built-in states need. Its
      * evidence goes under the project's `runs/steps/`.
      */
