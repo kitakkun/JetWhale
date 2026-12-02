@@ -26,7 +26,8 @@ class ScenarioReportWriter {
      *   in preflight or running keeps its phase, so its report is a progress report.
      */
     fun write(runDirectory: Path, record: RunRecord, diffText: String?, diffBase: String?): WrittenReport {
-        val config = AppQaProject.containing(runDirectory)?.readConfig()?.config ?: AppQaConfigReader().read(null).value
+        val project = AppQaProject.containing(runDirectory)
+        val config = project?.readConfigCopiedInto(runDirectory)?.config ?: project?.readConfig()?.config ?: AppQaConfigReader().read(null).value
         val coverage = if (diffText != null && config?.features?.coverage != false) {
             DiffCoverage(config?.coverageExclusions.orEmpty(), config?.platformRules.orEmpty()).coverageOf(parseUnifiedDiff(diffText), record.items, scenariosOf(runDirectory, config), diffBase)
         } else {
@@ -52,8 +53,7 @@ class ScenarioReportWriter {
         val project = AppQaProject.containing(runDirectory) ?: return emptyList()
         val scenarioCopiesDirectory = runDirectory.resolve("scenarios")
         if (config == null || !Files.isDirectory(scenarioCopiesDirectory)) return emptyList()
-        val configTheRunUsed = project.readConfigCopiedInto(runDirectory)?.config ?: config
-        return project.readScenarioCopies(scenarioCopiesDirectory, configTheRunUsed).scenarios.map(LoadedScenario::scenario)
+        return project.readScenarioCopies(scenarioCopiesDirectory, config).scenarios.map(LoadedScenario::scenario)
     }
 
     private inline fun <reified T> readAgentFile(runDirectory: Path, fileName: String): T? {
