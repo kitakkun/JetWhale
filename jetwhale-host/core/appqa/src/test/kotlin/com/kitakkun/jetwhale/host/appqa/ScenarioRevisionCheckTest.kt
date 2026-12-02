@@ -45,6 +45,16 @@ class ScenarioRevisionCheckTest {
     }
 
     @Test
+    fun `naming the only actor a step already runs on is allowed, and renaming that actor is rejected`() {
+        val originalWithOneActor = original.replace("{\"items\"", "{\"actors\": {\"alice\": {}}, \"items\"")
+        val revisedNamingTheActor = originalWithOneActor.replace("\"steps\": [{\"do\"", "\"steps\": [{\"on\": \"alice\", \"do\"")
+        val revisedRenamingTheActor = originalWithOneActor.replace("\"alice\"", "\"bob\"")
+
+        assertEquals(emptyList(), check.problemsOf(Json.parseToJsonElement(originalWithOneActor), Json.parseToJsonElement(revisedNamingTheActor)))
+        assertEquals(listOf("/items/0/steps"), check.problemsOf(Json.parseToJsonElement(originalWithOneActor), Json.parseToJsonElement(revisedRenamingTheActor)).map(DocumentProblem::at))
+    }
+
+    @Test
     fun `changing source or given is rejected`() {
         val revised = original.replace("s#1", "s#2").replace("\"home\"", "\"elsewhere\"")
 

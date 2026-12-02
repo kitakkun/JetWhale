@@ -28,22 +28,26 @@ class ScenarioRevisionCheck {
         UNREVISABLE_ITEM_KEYS.filter { original.item[it] != revised.item[it] }.forEach { key ->
             add(DocumentProblem("/items/${revised.index}/$key", "a revision cannot change '$key' of item '$id'"))
         }
-        if (expectationsOf(original.item) != expectationsOf(revised.item)) {
+        if (expectationsOf(original) != expectationsOf(revised)) {
             add(DocumentProblem("/items/${revised.index}/steps", "a revision cannot change, add or remove an 'expect' of item '$id'; report a wrong expectation as disputed instead"))
         }
     }
 
-    private class IndexedItem(val index: Int, val item: JsonObject)
+    /** @property defaultActor The actor a step that names none runs on: the scenario's only actor, else [DEFAULT_ACTOR]. */
+    private class IndexedItem(val index: Int, val item: JsonObject, val defaultActor: JsonPrimitive)
 
-    private fun itemsById(document: JsonElement): Map<String, IndexedItem> = ((document as? JsonObject)?.get("items") as? JsonArray).orEmpty().mapIndexedNotNull { index, element ->
-        val item = element as? JsonObject ?: return@mapIndexedNotNull null
-        ((item["id"] as? JsonPrimitive)?.content ?: return@mapIndexedNotNull null) to IndexedItem(index, item)
-    }.toMap()
+    private fun itemsById(document: JsonElement): Map<String, IndexedItem> {
+        val defaultActor = JsonPrimitive(((document as? JsonObject)?.get("actors") as? JsonObject)?.keys?.singleOrNull() ?: DEFAULT_ACTOR)
+        return ((document as? JsonObject)?.get("items") as? JsonArray).orEmpty().mapIndexedNotNull { index, element ->
+            val item = element as? JsonObject ?: return@mapIndexedNotNull null
+            ((item["id"] as? JsonPrimitive)?.content ?: return@mapIndexedNotNull null) to IndexedItem(index, item, defaultActor)
+        }.toMap()
+    }
 
     /** Each expectation with the actor it checks spelled out, since one that names none checks its step's actor. */
-    private fun expectationsOf(item: JsonObject): List<JsonElement> = (item["steps"] as? JsonArray).orEmpty().flatMap { element ->
+    private fun expectationsOf(indexedItem: IndexedItem): List<JsonElement> = (indexedItem.item["steps"] as? JsonArray).orEmpty().flatMap { element ->
         val step = element as? JsonObject ?: return@flatMap emptyList()
-        val stepActor = step["on"] ?: JsonPrimitive(DEFAULT_ACTOR)
+        val stepActor = step["on"] ?: indexedItem.defaultActor
         (step["expect"] as? JsonArray).orEmpty().map { expectation ->
             if (expectation is JsonObject && "on" !in expectation && "op" !in expectation) JsonObject(expectation + ("on" to stepActor)) else expectation
         }
