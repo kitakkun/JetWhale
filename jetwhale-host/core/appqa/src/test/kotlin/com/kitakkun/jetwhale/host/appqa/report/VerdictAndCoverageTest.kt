@@ -28,6 +28,12 @@ class VerdictAndCoverageTest {
     }
 
     @Test
+    fun `a closed run with an item that never finished is incomplete, not verified`() {
+        assertEquals(OverallVerdict.Incomplete, runRecord(ItemOutcome.Passed, ItemOutcome.Pending).overallVerdict())
+        assertEquals(OverallVerdict.Incomplete, runRecord(ItemOutcome.Passed, ItemOutcome.Running).overallVerdict())
+    }
+
+    @Test
     fun `an uncovered hunk makes an all-passing run incomplete`() {
         val uncovered = coverage(uncovered = listOf(HunkCoverage("a.kt:1-2", "no item cites it")))
 

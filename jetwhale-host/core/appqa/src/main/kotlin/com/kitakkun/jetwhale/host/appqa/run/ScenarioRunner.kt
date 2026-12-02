@@ -45,10 +45,12 @@ class ScenarioRunner(
     private var abortReason: String? = null
 
     /**
-     * Runs [scenarios] and closes the record. A cancelled run still undoes what preflight changed and
-     * closes its record as done, aborted, before the cancellation goes on.
+     * Runs [scenarios] and closes the record. A run that is cancelled or fails still undoes what
+     * preflight changed and closes its record as done and aborted, before the cancellation or the
+     * failure goes on.
      */
     suspend fun run(scenarios: List<LoadedScenario>): RunRecord {
+        var completed = false
         var cancelled = false
         try {
             store.update { it.copy(phase = RunPhase.Preflight) }
@@ -61,17 +63,23 @@ class ScenarioRunner(
                 )
             }
             scenarios.forEach { loaded -> runScenario(loaded.scenario, preflightResult) }
+            completed = true
         } catch (e: CancellationException) {
             cancelled = true
             throw e
         } finally {
             withContext(NonCancellable) {
                 val undone = preflight.undoFixes()
+                val unfinishedReason = when {
+                    completed -> null
+                    cancelled -> "cancelled"
+                    else -> "stopped on an unexpected error, which the host log has"
+                }
                 store.update { record ->
                     record.copy(
-                        phase = if (!cancelled && config.features.evaluator && record.items.any { it.outcome == ItemOutcome.Failed }) RunPhase.Evaluating else RunPhase.Done,
+                        phase = if (completed && config.features.evaluator && record.items.any { it.outcome == ItemOutcome.Failed }) RunPhase.Evaluating else RunPhase.Done,
                         finishedAtEpochMillis = System.currentTimeMillis(),
-                        aborted = abortReason ?: "cancelled".takeIf { cancelled },
+                        aborted = abortReason ?: unfinishedReason,
                         hostChanges = record.hostChanges + undone,
                     )
                 }

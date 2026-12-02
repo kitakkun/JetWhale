@@ -53,8 +53,8 @@ enum class OverallVerdict(val label: String) {
 
 /**
  * - `failed` when any item failed;
- * - otherwise `incomplete` when anything was blocked or stopped, the run aborted, or a hunk is
- *   uncovered;
+ * - otherwise `incomplete` when anything was blocked, stopped or never finished, the run aborted, or
+ *   a hunk is uncovered;
  * - otherwise `verified`, which says so when coverage was not checked.
  */
 fun RunRecord.overallVerdict(): OverallVerdict {
@@ -62,9 +62,11 @@ fun RunRecord.overallVerdict(): OverallVerdict {
     return when {
         phase == RunPhase.Preflight || phase == RunPhase.Running -> OverallVerdict.Running
         ItemOutcome.Failed in outcomes -> OverallVerdict.Failed
-        aborted != null || outcomes.any { it == ItemOutcome.Blocked || it == ItemOutcome.Stopped } -> OverallVerdict.Incomplete
+        aborted != null || outcomes.any { it in INCOMPLETE_OUTCOMES } -> OverallVerdict.Incomplete
         coverage?.checked == true && coverage.uncovered.isNotEmpty() -> OverallVerdict.Incomplete
         coverage?.checked == true -> OverallVerdict.Verified
         else -> OverallVerdict.VerifiedCoverageNotChecked
     }
 }
+
+private val INCOMPLETE_OUTCOMES = setOf(ItemOutcome.Blocked, ItemOutcome.Stopped, ItemOutcome.Pending, ItemOutcome.Running)
