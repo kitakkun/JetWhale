@@ -123,7 +123,7 @@ class ExternalServices(private val projectDirectory: File) {
 
     /**
      * Starts a process that keeps running, and waits until its output prints [ProcessCommand.readyLine]
-     * (or until it has run for a moment, without one).
+     * (or until it has run for a moment, without one). A wait that is cancelled stops the process.
      *
      * @return The running process, or the reason it did not get ready.
      */
@@ -133,12 +133,17 @@ class ExternalServices(private val projectDirectory: File) {
             ProcessBuilder(arguments).directory(directory).redirectErrorStream(true).redirectOutput(logFile).start()
         }.getOrElse { return@withContext Result.failure(it) }
         val readyLine = command.readyLine
-        val ready = withTimeoutOrNull(command.timeoutMillis) {
-            while (process.isAlive) {
-                if (readyLine == null || logFile.readText().contains(readyLine)) return@withTimeoutOrNull true
-                delay(BACKGROUND_POLL_MILLIS)
+        val ready = try {
+            withTimeoutOrNull(command.timeoutMillis) {
+                while (process.isAlive) {
+                    if (readyLine == null || logFile.readText().contains(readyLine)) return@withTimeoutOrNull true
+                    delay(BACKGROUND_POLL_MILLIS)
+                }
+                false
             }
-            false
+        } catch (e: CancellationException) {
+            stopBackground(process)
+            throw e
         }
         when (ready) {
             true -> Result.success(process)
