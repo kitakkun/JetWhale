@@ -146,7 +146,7 @@ internal class ViewRuntime(
     private val requestDataValues = mutableStateMapOf<String, DataValue>()
     private val refreshCount = MutableStateFlow(0)
     private val instanceLocalsByPointer = mutableStateMapOf<String, SnapshotStateMap<String, JsonElement>>()
-    private val sourceRefreshCounts = mutableMapOf<String, MutableStateFlow<Int>>()
+    private val sourceRefreshCounts: Map<String, MutableStateFlow<Int>> = dataSources.keys.associateWith { MutableStateFlow(0) }
     private var storedInstanceLocals: Map<String, Map<String, JsonElement>> = emptyMap()
     private val viewLocals = mutableStateMapOf<String, JsonElement>()
 
@@ -190,7 +190,7 @@ internal class ViewRuntime(
 
     private fun launchRequestSource(name: String, source: JsonObject) {
         val topic = (source["request"] as? JsonPrimitive)?.contentOrNull ?: return
-        val sourceRefreshCount = sourceRefreshCounts.getOrPut(name) { MutableStateFlow(0) }
+        val sourceRefreshCount = sourceRefreshCounts.getValue(name)
         coroutineScope.launch {
             combine(snapshotFlow { rootScope.resolveDeep(source["payload"] ?: JsonObject(emptyMap())) }.distinctUntilChanged(), sourceRefreshCount, refreshCount) { payload, _, _ -> payload }
                 .collectLatest { payload ->
@@ -237,7 +237,7 @@ internal class ViewRuntime(
     fun refreshRequestsOnEvent(topic: String) {
         dataSources.forEach { (name, source) ->
             val refreshOn = (source["refreshOn"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
-            if (topic in refreshOn) sourceRefreshCounts.getOrPut(name) { MutableStateFlow(0) }.update { it + 1 }
+            if (topic in refreshOn) sourceRefreshCounts.getValue(name).update { it + 1 }
         }
     }
 
