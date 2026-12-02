@@ -17,6 +17,7 @@ dependencies {
     implementation(projects.jetwhaleHost.core.mcp)
 
     implementation(libs.kotlinxCoroutinesCore)
+    implementation(libs.soilQueryCore)
     implementation(libs.kotlinxSerializationJson)
     implementation(libs.kotlinxCollectionsImmutable)
     implementation(libs.logbackClassic)
