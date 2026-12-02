@@ -79,6 +79,8 @@ What an agent may do is set in **Settings → AI Agents → Permissions**, a tre
 | **Navigate** | `navigate` | on |
 | **Manage plugins** | `setPluginEnabled`, `installOfficialPlugin` | **off** |
 | **Settings & servers** | `updateSettings`, `restartDebugServer` | **off** |
+| **App QA** | `validateScenario`, `listScenarioVocabulary`, `runScenario`, `getScenarioRun`, `cancelScenarioRun`, `renderScenarioReport` | on |
+| **Run project commands** | none of its own: lets an app QA run start the setup, launch, teardown and op commands in the project's app QA config | **off** |
 
 Each installed plugin gets a subtree of its own:
 
@@ -88,8 +90,8 @@ Each installed plugin gets a subtree of its own:
 | **UI → Interact** | `click`, `secondaryClick`, `type`, `scroll`, `drag`, for that plugin | on |
 | **Own tools** | one checkbox per MCP tool the plugin contributes | on |
 
-![Settings → AI Agents → Permissions: Manage plugins and Settings & servers unticked, and the Network Inspector's UI and own tools opened](../images/mcp-server/permissions-light.webp){.light-only width=688}
-![Settings → AI Agents → Permissions: Manage plugins and Settings & servers unticked, and the Network Inspector's UI and own tools opened](../images/mcp-server/permissions-dark.webp){.dark-only width=688}
+![Settings → AI Agents → Permissions: Manage plugins, Settings & servers and Run project commands unticked, and the Network Inspector's UI and own tools opened](../images/mcp-server/permissions-light.webp){.light-only width=688}
+![Settings → AI Agents → Permissions: Manage plugins, Settings & servers and Run project commands unticked, and the Network Inspector's UI and own tools opened](../images/mcp-server/permissions-dark.webp){.dark-only width=688}
 
 - **Looking and pressing are separate.** Letting an agent look at a plugin's screen is not the same
   risk as letting it press the buttons on it, so any leaf can be revoked on its own.
