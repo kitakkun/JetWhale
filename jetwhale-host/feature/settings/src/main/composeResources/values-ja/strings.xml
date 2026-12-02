@@ -108,7 +108,7 @@
     <string name="mcp_permission_group_manage_plugins">Manage plugins — 有効化・無効化・インストール</string>
     <string name="mcp_permission_group_settings_and_servers">Settings &amp; servers — 設定変更、デバッグサーバーの再起動</string>
     <string name="mcp_permission_group_app_qa">App QA — プラグインのツールと config の HTTP リクエストで app QA シナリオを実行</string>
-    <string name="mcp_permission_group_run_project_commands">Run project commands — プロジェクトの app QA config に書かれたコマンドを実行</string>
+    <string name="mcp_permission_group_run_project_commands">Run project commands — app QA config のコマンドと、接続中のデバイスへの adb を実行</string>
     <string name="mcp_permission_plugins_label">プラグイン</string>
     <string name="mcp_permission_plugin_ui">UI</string>
     <string name="mcp_permission_plugin_inspect">Inspect — スクリーンショットと semantics</string>

@@ -52,7 +52,7 @@ class ScenarioRunFactory(
                 commandsAllowed = request.commandsAllowed,
                 runDirectory = runDirectory,
             ),
-            itemRunner = itemRunnerFor(config, parts.resolver, parts.services, parts.operations, runDirectory),
+            itemRunner = itemRunnerFor(config, parts, runDirectory),
             runDirectory = runDirectory,
             itemIds = request.itemIds,
             declaredCapabilities = (config.capabilities + request.declaredCapabilities).toSet(),
@@ -60,7 +60,7 @@ class ScenarioRunFactory(
     }
 
     /** What one run's steps, states and preflight share: its secrets, its processes and its ops. */
-    private class RunParts(config: AppQaConfig, project: AppQaProject, commandsAllowed: Boolean) {
+    private class RunParts(config: AppQaConfig, project: AppQaProject, val commandsAllowed: Boolean) {
         val resolver = TemplateResolver(environmentVariables = System.getenv(), accounts = config.accounts)
         val services = ExternalServices(project.projectDirectory.toFile())
         val operations = OperationRunner(
@@ -74,11 +74,11 @@ class ScenarioRunFactory(
         )
     }
 
-    private fun itemRunnerFor(config: AppQaConfig, resolver: TemplateResolver, services: ExternalServices, operations: OperationRunner, runDirectory: Path): ItemRunner {
+    private fun itemRunnerFor(config: AppQaConfig, parts: RunParts, runDirectory: Path): ItemRunner {
         val steps = StepExecutor(
-            operationRunner = operations,
-            resolver = resolver,
-            masker = EvidenceMasker(config.masking, resolver::resolvedSecrets),
+            operationRunner = parts.operations,
+            resolver = parts.resolver,
+            masker = EvidenceMasker(config.masking, parts.resolver::resolvedSecrets),
             plan = ScenarioPlanRenderer(includesActorNames = true),
             guard = EnvironmentGuard(config.allowedHosts, config.features.environmentGuard),
             evidenceSettings = config.evidence,
@@ -87,8 +87,8 @@ class ScenarioRunFactory(
         )
         return ItemRunner(
             stepExecutor = steps,
-            stateReacher = StateReacher(config.states, operations, steps, resolver, services),
-            operationRunner = operations,
+            stateReacher = StateReacher(config.states, parts.operations, steps, parts.resolver, parts.services, parts.commandsAllowed),
+            operationRunner = parts.operations,
             flakyRetry = config.features.flakyRetry,
             supervisorEnabled = config.features.supervisor,
             itemWallMillis = config.budgets.itemWallMillis,

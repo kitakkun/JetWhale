@@ -27,7 +27,10 @@ enum class McpHostToolGroup {
      */
     APP_QA,
 
-    /** Runs the commands a project's app QA config defines, as the user running the host. */
+    /**
+     * Runs commands on the host as the user running it: those a project's app QA config defines, and
+     * adb for app QA's built-in states and preflight fixes on connected Android devices.
+     */
     RUN_PROJECT_COMMANDS,
 }
 

@@ -100,9 +100,12 @@ class Preflight(
         return bindingResult ?: ActorBindingResult.Ambiguous("no answer while binding actors")
     }
 
-    /** Restores `adb reverse` for unbound Android actors, or launches the app; returns what it did. */
+    /**
+     * Restores `adb reverse` for unbound Android actors, or launches the app, both only with the "Run
+     * project commands" permission; returns what it did.
+     */
     private suspend fun fixUnboundActors(unbound: Set<String>, bindings: Map<String, ActorBinding>): String? {
-        val reversed = unbound.mapNotNull { actor -> bindings[actor]?.deviceSerial?.let { fixes.restoreAdbReverse(it, services) } }
+        val reversed = if (commandsAllowed) unbound.mapNotNull { actor -> bindings[actor]?.deviceSerial?.let { fixes.restoreAdbReverse(it, services) } } else emptyList()
         val launched = if (commandsAllowed && config.launch.isNotEmpty()) startProcesses("launch", config.launch.map { it to it.arguments.map(TemplatedText::template) }) else null
         return (reversed + listOfNotNull(launched)).takeIf { it.isNotEmpty() }?.joinToString("; ")
     }

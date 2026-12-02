@@ -27,6 +27,9 @@ data class StateOutcome(val record: StateRunRecord, val unsupportedPlatformReaso
 /**
  * Reaches named states on an actor before an item runs, and on its own for a caller that only
  * wants an app in a given state. It runs only the state's recipe as the config wrote it.
+ *
+ * @param commandsAllowed Whether the "Run project commands" permission is granted; the built-in
+ *   states run adb on the host, so without it they are not reached.
  */
 class StateReacher(
     private val states: Map<String, StateDefinition>,
@@ -34,6 +37,7 @@ class StateReacher(
     private val stepExecutor: StepExecutor,
     private val resolver: TemplateResolver,
     private val services: ExternalServices,
+    private val commandsAllowed: Boolean,
 ) {
     suspend fun reach(ref: StateRef, targets: Map<String, ScenarioTarget>, bindings: Map<String, ActorBinding>, evidenceDirectory: Path): StateOutcome {
         val target = targets[ref.on] ?: return failed(ref, "actor '${ref.on}' is bound to no session", emptyList())
@@ -104,6 +108,9 @@ class StateReacher(
                 record = StateRunRecord(on = ref.on, state = ref.state, reached = false, detail = "needs an Android actor with 'deviceSerial' and 'androidPackage'", operations = emptyList()),
                 unsupportedPlatformReason = "${ref.state} is implemented for Android actors that name 'deviceSerial' and 'androidPackage'",
             )
+        }
+        if (!commandsAllowed) {
+            return failed(ref, "${ref.state} runs adb on the host, which needs the \"Run project commands\" permission; allow it in Settings → AI Agents → Permissions", emptyList())
         }
         val adbArguments = when (ref.state) {
             BuiltIns.CLEAR_APP_DATA_STATE -> listOf("adb", "-s", serial, "shell", "pm", "clear", androidPackage)

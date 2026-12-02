@@ -80,7 +80,7 @@ What an agent may do is set in **Settings → AI Agents → Permissions**, a tre
 | **Manage plugins** | `setPluginEnabled`, `installOfficialPlugin` | **off** |
 | **Settings & servers** | `updateSettings`, `restartDebugServer` | **off** |
 | **App QA** | `validateScenario`, `listScenarioVocabulary`, `runScenario`, `getScenarioRun`, `cancelScenarioRun`, `renderScenarioReport` | on |
-| **Run project commands** | none of its own: lets an app QA run start the setup, launch, teardown and op commands in the project's app QA config | **off** |
+| **Run project commands** | none of its own: lets an app QA run start the setup, launch, teardown and op commands in the project's app QA config, and run adb for the built-in states (`jetwhale.clearAppData`, `jetwhale.launchApp`) and preflight's `adb reverse` | **off** |
 
 Each installed plugin gets a subtree of its own:
 
