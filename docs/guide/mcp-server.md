@@ -86,7 +86,7 @@ Each installed plugin gets a subtree of its own:
 
 | | Covers | Default |
 |---|---|---|
-| **UI → Inspect** | `screenshot`, `getAccessibilityTree`, for that plugin | on |
+| **UI → Inspect** | `screenshot`, `getAccessibilityTree`, for that plugin, and the evidence it gives app QA runs | on |
 | **UI → Interact** | `click`, `secondaryClick`, `type`, `scroll`, `drag`, for that plugin | on |
 | **Own tools** | one checkbox per MCP tool the plugin contributes | on |
 

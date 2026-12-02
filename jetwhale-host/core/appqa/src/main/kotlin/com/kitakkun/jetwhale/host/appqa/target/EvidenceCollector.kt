@@ -1,5 +1,7 @@
 package com.kitakkun.jetwhale.host.appqa.target
 
+import com.kitakkun.jetwhale.host.model.McpPermissionsRepository
+import com.kitakkun.jetwhale.host.model.McpToolPermission
 import com.kitakkun.jetwhale.host.model.PluginFactoryRepository
 import com.kitakkun.jetwhale.host.model.PluginInstanceService
 import com.kitakkun.jetwhale.host.sdk.JetWhaleEvidence
@@ -30,14 +32,17 @@ interface EvidenceCollector {
 private const val PROVIDER_TIMEOUT_MILLIS = 10_000L
 
 /**
- * Asks each [JetWhaleEvidenceProvider] among the loaded plugin instances of the given sessions. A
- * provider that throws or takes too long gives nothing for that step; it does not fail the step.
+ * Asks each [JetWhaleEvidenceProvider] among the loaded plugin instances of the given sessions whose
+ * plugin AI agents may inspect: evidence shows what the plugin's own screen shows, so it is held to
+ * the same "UI → Inspect" permission. A provider that throws or takes too long gives nothing for
+ * that step; it does not fail the step.
  */
 @Inject
 @ContributesBinding(AppScope::class)
 class PluginEvidenceCollector(
     private val pluginInstanceService: PluginInstanceService,
     private val pluginFactoryRepository: PluginFactoryRepository,
+    private val permissionsRepository: McpPermissionsRepository,
 ) : EvidenceCollector {
     private val logger = LoggerFactory.getLogger(PluginEvidenceCollector::class.java)
 
@@ -48,7 +53,10 @@ class PluginEvidenceCollector(
         toEpochMillis: Long,
         outputDirectory: Path,
     ): List<CollectedEvidence> {
-        val providerInstances = pluginInstanceService.getLoadedPluginInstances().filter { it.sessionId in sessionIds && it.plugin is JetWhaleEvidenceProvider }
+        val permissions = permissionsRepository.permissionsFlow.value
+        val providerInstances = pluginInstanceService.getLoadedPluginInstances().filter {
+            it.sessionId in sessionIds && it.plugin is JetWhaleEvidenceProvider && permissions.allows(McpToolPermission.PluginInspect, it.pluginId)
+        }
         return providerInstances.flatMap { instance ->
             val provider = instance.plugin as JetWhaleEvidenceProvider
             val providerVersion = pluginFactoryRepository.loadedPlugins[instance.pluginId]?.manifest?.version
