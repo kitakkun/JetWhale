@@ -38,7 +38,7 @@ documents on its own, and they carry over to another computer as a JSON file.
 ```
 app ── onRequest("users/list") { … } ──▶ agent ── TopicCatalog / TopicsChanged ──▶ host
     ◀── TopicRequest(topic, payload) ── reply ──────────────────────────────────▶ view data
-    ── sendEvent("users/changed", …) ──▶ TopicEvent ───────────────────────────▶ latest value per topic
+    ── usersChanged.send(…) ──▶ TopicEvent ────────────────────────────────────▶ latest value per topic
 host ── view JSON (components + bindings) ◀── MCP putView / putComponent ── AI agent
 ```
 
@@ -57,17 +57,32 @@ The existing request/reply layer already correlates requests and replies, so the
 no ids of its own. A request to a topic the app has no handler for gets an error reply, never a
 timeout.
 
-**Topic catalog.** When it connects, the host asks for `ListTopics` and gets a `TopicCatalog`:
-the namespace, the bundle the app sends on connect (if any), and for every topic the app handles,
-whether it is a request or an event topic, a description, the payload and reply schemas when the
-handler is typed, and whether it is destructive. The agent
-pushes `TopicsChanged` whenever handlers come or go, as Debug Actions does for its actions. The
-catalog is what lets an AI write a view without reading the app's code.
+**Only a request can be destructive.** A destructive command has to be able to refuse a send that
+was not confirmed, and only a request has a reply to carry that refusal in. An event handler
+therefore has no destructive flag. A command that changes something the user may regret is a
+request topic.
 
-**What the host keeps.** For every event topic, the host keeps the **latest** payload, so a view
-opened later still shows the last known value and `readState` can return it. It keeps a **history**
-only for a topic that a view's data source asks for (`"keep": 200`), and only up to that many
-entries. Both are bounded. Payloads over a size cap are dropped, and the drop is reported wherever
+**Topic catalog.** When it connects, the host asks for `ListTopics` and gets a `TopicCatalog`:
+the namespace, the bundle the app sends on connect (if any), and every topic in three lists:
+
+- **requests** the app answers, each with whether it is destructive;
+- **events the app receives** (host → app);
+- **events the app sends** (app → host).
+
+Each topic has a description, plus payload and reply schemas when it is declared with types. The
+app declares the events it sends up front (`declareEvent`, below), so they are in the catalog
+before the first one is sent, and a view can read them on a fresh connect. The agent pushes
+`TopicsChanged` whenever topics come or go, as Debug Actions does for its actions. The catalog is
+what lets an AI write a view without reading the app's code.
+
+An event sent on a topic the app never declared still reaches the host and is kept. The host adds it
+to its copy of the catalog as *undeclared*, with no description or schema. A view that reads it
+gets a warning when it is saved, not an error.
+
+**What the host keeps.** For every event topic the app sends, the host keeps the **latest**
+payload, so a view opened later still shows the last known value and `readState` can return it. It
+keeps a **history** only for a topic that a view's data source asks for (`"keep": 200`), and only up
+to that many entries. Both are bounded. Payloads over a size cap are dropped, and the drop is reported wherever
 the topic is read, so one noisy topic cannot fill the host's memory.
 
 **Topic names** use `/` between parts (`users/list`, `log/added`), like the serial names the other
@@ -92,10 +107,12 @@ customViews.onRequest<ResetPassword, ResetResult>(topic = "user/resetPassword", 
     ResetResult(sent = auth.resetPassword(request.userId))
 }
 
-customViews.onEvent(topic = "cache/clear") { _ -> cache.clear() }
+// An event the host sends; no reply, so it cannot be destructive.
+customViews.onEvent(topic = "log/setLevel") { payload -> logger.level = payload.jsonPrimitive.content }
 
-// Push: the host keeps the latest value per topic.
-customViews.sendEvent(topic = "users/changed", payload = JsonNull)
+// An event the app sends, declared so it is in the catalog from the start.
+val usersChanged = customViews.declareEvent<UsersChanged>(topic = "users/changed", description = "A user was added, changed or removed")
+usersChanged.send(UsersChanged(userId = user.id)) // The host keeps the latest value.
 
 // Definitions the app carries, sent to the host on every connect.
 customViews.sendDefinitionsOnConnect(bundleJson)
@@ -103,8 +120,8 @@ customViews.sendDefinitionsOnConnect(bundleJson)
 startJetWhale { plugins { register(customViews) } }
 ```
 
-Each `onRequest` / `onEvent` returns a registration that can be removed, so a screen can offer
-topics only while it is shown.
+`onRequest` and `onEvent` return a registration that can be removed, and the sender
+`declareEvent` returns can be closed, so a screen can offer topics only while it is shown.
 
 ## View JSON
 
@@ -159,7 +176,7 @@ A view is a component tree, the data it reads, and the values it keeps.
 
 - `{ "request": "<topic>", "payload": { … } }`: sent when the view opens and again for each topic
   in `refreshOn`. The latest reply is the value.
-- `{ "event": "<topic>" }`: the latest payload the host holds for that topic.
+- `{ "event": "<topic>" }`: the latest payload the host holds for an event topic the app sends.
 - `{ "event": "<topic>", "keep": 200 }`: the last 200 payloads, oldest first.
 
 A view names its data rather than binding to topics directly. Topic names can contain `.` and
@@ -282,8 +299,10 @@ check fails:
 
 - every `type` is known, every required prop is present, and every prop has the right JSON type;
 - every path's root is declared, and `$.` is used only inside a repeating component;
-- every topic in `data` and in `send` is in the app's catalog, when an app is connected. When no app
-  is connected, an unknown topic is a warning rather than an error;
+- every topic is in the app's catalog, in the right list, when an app is connected. A `request` data
+  source names a request, an `event` data source names an event the app sends, and a `send` names a
+  request or an event the app receives. When no app is connected, an unknown topic is a warning
+  rather than an error, and so is an *undeclared* event topic;
 - when a topic's schema is known, every path into a reply or an event payload names a field that
   exists, and every `send` payload matches it;
 - JSON-defined components have no cycles, and the tree is not deeper than a fixed limit.
@@ -376,7 +395,8 @@ it is held in memory for the session. Saving it across host restarts is left for
   reaches app code, as Debug Actions' `runAction` does, and is gated the same way.
 - **Only what the app offers:** a view or an AI can send only topics the app registered. Any other
   topic gets an error reply. There is no generic "call this function" topic.
-- **Destructive topics:** a handler can be marked destructive. A `Button` that sends one asks the
+- **Destructive topics:** a request handler can be marked destructive; an event handler cannot, as
+  [Messages](#messages) explains. A `Button` that sends one asks the
   user to confirm, and a view cannot turn that off. Over MCP, `sendMessage` needs
   `confirmDestructive: true`. The agent checks against its own registration, not the host's copy of
   the catalog, as `RunAction` does, so a stale catalog cannot pass a destructive topic as a
@@ -411,8 +431,8 @@ Out of scope. Whether Debug Actions changes because of this plugin is decided la
 
 - The messages: `TopicRequest`/`TopicReply`, `TopicEvent`, `ListTopics`/`TopicCatalog` (with
   the app's bundle), and `TopicsChanged`.
-- The agent library: untyped and typed handlers, `sendEvent`, removable registrations,
-  `sendDefinitionsOnConnect`.
+- The agent library: untyped and typed handlers, `declareEvent` and its sender, removable
+  registrations, `sendDefinitionsOnConnect`.
 - The host:
   - the built-in components and JSON-defined components;
   - `$data`/`$local`/`$.`/`$params` paths, and the `send`/`set` actions;
