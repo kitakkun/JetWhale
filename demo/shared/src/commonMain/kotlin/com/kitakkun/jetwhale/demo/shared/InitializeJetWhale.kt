@@ -5,11 +5,30 @@ import com.kitakkun.jetwhale.agent.runtime.LogLevel
 import com.kitakkun.jetwhale.agent.runtime.startJetWhale
 import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 
-@OptIn(ExperimentalJetWhaleApi::class)
+/**
+ * Where the demo looks for a host. An app QA run against an isolated host pins the loopback port,
+ * turns discovery off so the demo cannot reach another host on the network, and names the device so
+ * two demos on one machine are two actors.
+ */
+data class DemoHostConnection(val loopbackPort: Int, val discoversHosts: Boolean, val deviceName: String?) {
+    companion object {
+        val Default = DemoHostConnection(loopbackPort = 5080, discoversHosts = true, deviceName = null)
+    }
+}
+
 fun initializeJetWhale() {
+    initializeJetWhale(DemoHostConnection.Default)
+}
+
+@OptIn(ExperimentalJetWhaleApi::class)
+fun initializeJetWhale(hostConnection: DemoHostConnection) {
     startJetWhale {
         app {
             appName = "JetWhale Demo"
+            hostConnection.deviceName?.let {
+                deviceName = it
+                deviceId = it
+            }
         }
         connection {
             // Loopback first, because emulators, simulators, ADB-forwarded devices, the desktop app
@@ -17,12 +36,14 @@ fun initializeJetWhale() {
             // browser cannot pin a locally issued CA. A physical device reaches neither and falls
             // through to discovery over wss.
             endpoints {
-                ws("localhost", 5080)
+                ws("localhost", hostConnection.loopbackPort)
 
-                buildMachineWss(5443)
+                if (hostConnection.discoversHosts) {
+                    buildMachineWss(5443)
 
-                discoverWss {
-                    allowAll()
+                    discoverWss {
+                        allowAll()
+                    }
                 }
             }
             ssl {
