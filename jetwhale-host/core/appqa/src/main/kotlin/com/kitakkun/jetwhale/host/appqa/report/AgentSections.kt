@@ -39,7 +39,7 @@ data class ItemEvaluation(
 data class Judgment(
     val summary: String = "",
     val risks: List<String> = emptyList(),
-    val keptScenarios: List<String> = emptyList(),
+    val keptItems: List<String> = emptyList(),
 )
 
 /** The overall verdict, computed from the record alone. */

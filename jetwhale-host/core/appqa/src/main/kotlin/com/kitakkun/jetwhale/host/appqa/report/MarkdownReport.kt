@@ -137,7 +137,7 @@ class MarkdownReport(private val labels: Map<String, String>) {
         judgment?.summary?.takeIf(String::isNotBlank)?.let { appendLine(escape(it)).also { appendLine() } }
         judgment?.risks?.forEach { appendLine("- risk: ${escape(it)}") }
         evaluation?.assumptions?.forEach { appendLine("- assumption: ${escape(it)}") }
-        judgment?.keptScenarios?.forEach { appendLine("- kept scenario: `${escape(it)}`") }
+        judgment?.keptItems?.forEach { appendLine("- kept: `${escape(it)}`") }
         appendLine()
     }
 
