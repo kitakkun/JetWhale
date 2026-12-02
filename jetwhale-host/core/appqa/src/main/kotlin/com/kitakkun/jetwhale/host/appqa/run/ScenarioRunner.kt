@@ -60,7 +60,7 @@ class ScenarioRunner(
                 record.copy(
                     phase = RunPhase.Running,
                     preflight = preflightResult.records,
-                    environment = record.environment.copy(actors = preflightResult.bindingResults.values.filterIsInstance<ActorBindingResult.Bound>().flatMap { it.environment.entries }.associate { it.key to it.value }),
+                    environment = record.environment.copy(actors = preflightResult.actorEnvironments),
                 )
             }
             scenarios.forEach { loaded -> runScenario(loaded.scenario, preflightResult) }

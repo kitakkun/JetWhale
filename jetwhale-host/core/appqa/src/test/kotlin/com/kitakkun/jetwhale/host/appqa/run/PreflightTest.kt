@@ -52,7 +52,21 @@ class PreflightTest {
         assertEquals(false, result.blockers.any { it.blocks("another-scenario", loaded.scenario.items.first()) })
     }
 
-    private fun preflightWith(binder: ActorBinder, offeredOnlyIn: Set<String>): Preflight {
+    @Test
+    fun `an actor's environment is described once preflight has turned on the plugins it needs`() = runTest {
+        val fixes = PluginEnablingPreflightFixes()
+        val target = DeviceDescribedWhileMirrorOnTarget(fixes)
+        val loaded = deviceScenario()
+        val preflight = preflightWith(binder = { bindings -> boundWithDevice(bindings.keys.single(), target) }, fixes = fixes)
+
+        val result = preflight.runChecks(listOf(loaded))
+
+        assertEquals(JsonPrimitive(DEVICE_SERIAL), result.actorEnvironments["phone"]?.get("device"))
+    }
+
+    private fun preflightWith(binder: ActorBinder, offeredOnlyIn: Set<String>): Preflight = preflightWith(binder, FakePreflightFixes(offeredOnlyIn))
+
+    private fun preflightWith(binder: ActorBinder, fixes: PreflightFixes): Preflight {
         val resolver = TemplateResolver(environmentVariables = emptyMap(), accounts = emptyMap())
         val services = ExternalServices(runDirectory.toFile())
         return Preflight(
@@ -68,7 +82,7 @@ class PreflightTest {
                 commandsAllowed = false,
                 defaultTimeoutMillis = 1_000,
             ),
-            fixes = FakePreflightFixes(offeredOnlyIn),
+            fixes = fixes,
             services = services,
             commandsAllowed = false,
             runDirectory = runDirectory,
@@ -84,8 +98,33 @@ class PreflightTest {
             unboundActors = emptySet(),
             capabilities = emptyMap(),
         ),
-        environment = emptyMap(),
     )
+
+    private fun boundWithDevice(actor: String, target: ScenarioTarget) = ActorBindingResult.Bound(
+        actors = BoundActors(
+            targets = mapOf(actor to target),
+            sessionIds = mapOf(actor to "session-$actor"),
+            bindings = mapOf(actor to ActorBinding(appName = null, sessionName = actor, deviceName = null, deviceId = null, deviceSerial = DEVICE_SERIAL, androidPackage = null, requires = emptyList())),
+            unboundActors = emptySet(),
+            capabilities = emptyMap(),
+        ),
+    )
+
+    private fun deviceScenario(): LoadedScenario {
+        val document = Json.parseToJsonElement(
+            """
+            {"formatVersion": 1, "id": "tap", "title": "Tap", "actors": {"phone": {"sessionName": "phone", "deviceSerial": "$DEVICE_SERIAL"}},
+             "items": [
+               {"id": "tap-reaches-the-app", "title": "t", "intent": "i", "source": [{"pr": "x"}],
+                "steps": [{"do": {"tap": {"x": 10, "y": 10}}, "expect": [{"node": {"testTag": "tapped"}}]}]}
+             ]}
+            """.trimIndent(),
+        )
+        val reading = ScenarioReader(ProjectVocabulary(states = emptyMap(), ops = emptyMap(), accounts = emptyMap(), nodeActions = ScenarioReader.APP_NODE_ACTIONS)).read(document)
+        val scenario = assertNotNull(reading.value, reading.errors.toString())
+        val itemJson = ((document as JsonObject)["items"] as JsonArray).associateBy { ((it as JsonObject)["id"] as JsonPrimitive).content }
+        return LoadedScenario(scenario, runDirectory.resolve("tap.json"), sha256 = "", itemSha256 = emptyMap(), itemJson = itemJson)
+    }
 
     private fun twoActorScenario(): LoadedScenario {
         val document = Json.parseToJsonElement(
@@ -118,6 +157,33 @@ class PreflightTest {
         override suspend fun restoreAdbReverse(deviceSerial: String, services: ExternalServices): String? = null
     }
 
+    /** Offers a plugin's tools only once a run has turned the plugin on. */
+    private class PluginEnablingPreflightFixes : PreflightFixes {
+        val enabledPluginIds = mutableSetOf<String>()
+
+        override fun isToolOffered(sessionId: String, tool: String): Boolean = enabledPluginIds.any { tool.startsWith("$it.") }
+
+        override suspend fun enablePlugin(pluginId: String, sessionId: String, probeTool: String): String? = null
+
+        override suspend fun enablePluginForRun(pluginId: String, sessionId: String, probeTool: String, runId: String): String {
+            enabledPluginIds += pluginId
+            return "enabled $pluginId"
+        }
+
+        override suspend fun addActiveRun(runId: String) = Unit
+
+        override suspend fun restorePlugins(runId: String): List<String> = emptyList()
+
+        override suspend fun restoreAdbReverse(deviceSerial: String, services: ExternalServices): String? = null
+    }
+
+    /** Describes its device only while Mirror is on, as Mirror's device list answers only then. */
+    private class DeviceDescribedWhileMirrorOnTarget(private val fixes: PluginEnablingPreflightFixes) : FakeScenarioTarget() {
+        override suspend fun describeEnvironment(): JsonObject = JsonObject(
+            if ("com.kitakkun.jetwhale.mirror" in fixes.enabledPluginIds) mapOf("device" to JsonPrimitive(DEVICE_SERIAL)) else emptyMap(),
+        )
+    }
+
     private object NothingTarget : ScenarioTarget {
         override suspend fun capabilities(): Set<String> = emptySet()
         override suspend fun describeEnvironment(): JsonObject = JsonObject(emptyMap())
@@ -136,3 +202,5 @@ class PreflightTest {
         override suspend fun restoreHostState(): List<String> = emptyList()
     }
 }
+
+private const val DEVICE_SERIAL = "emulator-5554"

@@ -175,7 +175,6 @@ class ScenarioRunFactory(
                     unboundActors = actors.keys - boundSessions.keys,
                     capabilities = targets.mapValues { it.value.capabilities() },
                 ),
-                environment = targets.mapValues { it.value.describeEnvironment() },
             )
         }
     }

@@ -26,8 +26,7 @@ fun interface ActorBinder {
 }
 
 sealed interface ActorBindingResult {
-    /** @property environment What each bound actor's target reports about itself. */
-    data class Bound(val actors: BoundActors, val environment: Map<String, JsonObject>) : ActorBindingResult
+    data class Bound(val actors: BoundActors) : ActorBindingResult
 
     /** Several sessions match an actor, or two actors match the same one; the scenario cannot run. */
     data class Ambiguous(val message: String) : ActorBindingResult
@@ -36,9 +35,15 @@ sealed interface ActorBindingResult {
 /** A failed check, and which items it blocks. */
 class PreflightBlocker(val checkName: String, val blocks: (scenarioId: String, item: ScenarioItem) -> Boolean)
 
+/**
+ * @property actorEnvironments What each bound actor's target reports about itself, asked once the
+ *   plugin fixes are in: Mirror describes a device, and fills the list its gestures look devices up
+ *   in, only once it is on.
+ */
 class PreflightResult(
     val records: List<PreflightCheckRecord>,
     val bindingResults: Map<String, ActorBindingResult>,
+    val actorEnvironments: Map<String, JsonObject>,
     val blockers: List<PreflightBlocker>,
 )
 
@@ -64,6 +69,7 @@ class Preflight(
     private val records = mutableListOf<PreflightCheckRecord>()
     private val blockers = mutableListOf<PreflightBlocker>()
     private val startedProcesses = mutableListOf<Process>()
+    private val actorEnvironments = mutableMapOf<String, JsonObject>()
 
     suspend fun runChecks(scenarios: List<LoadedScenario>): PreflightResult {
         fixes.addActiveRun(runId)
@@ -76,6 +82,7 @@ class Preflight(
         return PreflightResult(
             records = enabledRecords,
             bindingResults = bindingResults,
+            actorEnvironments = actorEnvironments.toMap(),
             blockers = blockers.filter { blocker -> enabledRecords.any { it.name == blocker.checkName && !it.passed } },
         )
     }
@@ -99,7 +106,10 @@ class Preflight(
         val name = "actors:${scenario.id}"
         recordCheck(name = name, problem = bindingProblem(bindingResult), fix = fix, passedDetail = bindingSummary(bindingResult))
         blockers += PreflightBlocker(name) { scenarioId, _ -> scenarioId == scenario.id }
-        (bindingResult as? ActorBindingResult.Bound)?.let { checkPlugins(scenario.id, PluginNeeds(scenario).byActor(it.actors), it.actors) }
+        (bindingResult as? ActorBindingResult.Bound)?.let { bound ->
+            checkPlugins(scenario.id, PluginNeeds(scenario).byActor(bound.actors), bound.actors)
+            bound.actors.targets.forEach { (actor, target) -> actorEnvironments[actor] = target.describeEnvironment() }
+        }
         return bindingResult ?: ActorBindingResult.Ambiguous("no answer while binding actors")
     }
 
