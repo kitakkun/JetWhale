@@ -7,8 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -25,6 +27,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class ComponentRendererTest {
@@ -167,6 +170,26 @@ class ComponentRendererTest {
 
         onNodeWithText("Shown").assertExists()
         assertEquals(emptyList(), runtime.problems.toList())
+    }
+
+    @Test
+    fun `a code block longer than its space scrolls vertically to its last line`() = runComposeUiTest {
+        val lines = (1..200).joinToString(prefix = "[", postfix = "]") { "\"line $it\"" }
+        show(
+            json(
+                """
+                {"id": "v", "local": {"lines": $lines},
+                 "root": {"type": "Column", "children": [
+                   {"type": "Text", "text": "Header"},
+                   {"type": "CodeBlock", "value": "${'$'}local.lines", "wrap": true}
+                 ]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+
+        val verticalRange = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        assertTrue(verticalRange.maxValue() > 0f, "the code block's content is taller than its space, so it scrolls")
     }
 
     @Test
