@@ -22,6 +22,14 @@ fun NavBackStack<NavKey>.openSettings(page: SettingsScreenPage) {
     add(SettingsNavKey(initialPage = page))
 }
 
+/**
+ * Shows the App QA window at the bottom of the back stack: closing a dialog pops the last entry,
+ * which must not be this window.
+ */
+fun NavBackStack<NavKey>.openAppQaWindow() {
+    addSingleTop(0, AppQaNavKey)
+}
+
 /** Shows Info, closing any other dialog the window has open. */
 fun NavBackStack<NavKey>.openInfo() {
     removeAll(NavKey::isDialogDestination)

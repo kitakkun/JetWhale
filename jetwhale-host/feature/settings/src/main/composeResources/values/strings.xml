@@ -7,6 +7,8 @@
     <string name="settings_page_ai_activity">Activity</string>
     <string name="follow_ai_operation">Follow the plugin an AI agent operates</string>
     <string name="follow_ai_operation_description">While an AI agent drives a plugin over MCP, the main window switches to that plugin so you can watch it work. A plugin already popped out into its own window is left where it is.</string>
+    <string name="app_qa_shown_in_sidebar">Show App QA in the sidebar</string>
+    <string name="app_qa_shown_in_sidebar_description">App QA lists the scenario runs an AI agent starts, live and past, and opens when a run starts.</string>
     <string name="general">General</string>
     <string name="server">Server</string>
     <string name="plugins">Plugins</string>

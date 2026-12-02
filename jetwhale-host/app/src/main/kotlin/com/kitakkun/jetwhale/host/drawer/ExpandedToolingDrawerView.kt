@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.ArrowOutward
 import androidx.compose.material.icons.filled.Build
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kitakkun.jetwhale.host.Res
 import com.kitakkun.jetwhale.host.app_has_no_plugins
+import com.kitakkun.jetwhale.host.app_qa_open
 import com.kitakkun.jetwhale.host.bring_back_from_popout
 import com.kitakkun.jetwhale.host.collapse_sidebar
 import com.kitakkun.jetwhale.host.disable
@@ -122,6 +124,7 @@ fun ExpandedToolingDrawerView(
     onClickInfo: () -> Unit,
     onOpenMcpTools: (pluginId: String) -> Unit,
     onOpenAllMcpTools: () -> Unit,
+    onOpenAppQa: (() -> Unit)?,
     onClickPlugin: (DrawerPluginItemUiState) -> Unit,
     onClickInactivePlugin: (DrawerPluginItemUiState) -> Unit,
     onSelectSession: (DebugSession) -> Unit,
@@ -204,6 +207,7 @@ fun ExpandedToolingDrawerView(
             JwHorizontalDivider()
             SidebarFooter(
                 onOpenAllMcpTools = onOpenAllMcpTools,
+                onOpenAppQa = onOpenAppQa,
                 onClickSettings = onClickSettings,
                 onClickInfo = onClickInfo,
             )
@@ -282,6 +286,7 @@ private fun SidebarHeader(
 @Composable
 private fun SidebarFooter(
     onOpenAllMcpTools: () -> Unit,
+    onOpenAppQa: (() -> Unit)?,
     onClickSettings: () -> Unit,
     onClickInfo: () -> Unit,
     modifier: Modifier = Modifier,
@@ -296,6 +301,11 @@ private fun SidebarFooter(
     ) {
         JwIconButton(onClick = onOpenAllMcpTools, tooltip = stringResource(Res.string.mcp_tools_open_all)) {
             JwIcon(imageVector = Icons.Default.Build, contentDescription = null)
+        }
+        if (onOpenAppQa != null) {
+            JwIconButton(onClick = onOpenAppQa, tooltip = stringResource(Res.string.app_qa_open)) {
+                JwIcon(imageVector = Icons.AutoMirrored.Filled.FactCheck, contentDescription = null)
+            }
         }
         JwIconButton(onClick = onClickSettings, tooltip = stringResource(Res.string.settings)) {
             JwIcon(imageVector = Icons.Default.Settings, contentDescription = null)
@@ -627,6 +637,7 @@ private fun ExpandedToolingDrawerViewPreview() {
             onClickInfo = {},
             onOpenMcpTools = {},
             onOpenAllMcpTools = {},
+            onOpenAppQa = null,
             onClickPlugin = {},
             onClickInactivePlugin = {},
             onSelectSession = {},

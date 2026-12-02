@@ -92,6 +92,7 @@ private fun ScaffoldAroundPlugin(aiActivity: AiActivityUiState, snackbarHostStat
             onClickInactivePlugin = {},
             onOpenMcpTools = {},
             onOpenAllMcpTools = {},
+            onOpenAppQa = null,
             onClickPopout = {},
             isPoppedOut = { false },
             onClickBringBack = {},

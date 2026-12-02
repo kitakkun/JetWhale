@@ -52,6 +52,8 @@
     <string name="plugin_popped_out_message">このプラグインはポップアウトされています。別のウィンドウを確認してください。</string>
     <string name="bring_back_to_main_window">メインウィンドウに戻す</string>
     <string name="log_viewer_window_title">ログビューワー</string>
+    <string name="app_qa_window_title">App QA</string>
+    <string name="app_qa_open">App QA の実行</string>
     <string name="plugins">プラグイン</string>
     <string name="no_plugins_installed">プラグインがインストールされていません。</string>
     <string name="plugin_load_error_hint">一部のプラグインの読み込みに失敗しました。設定を確認してください。</string>

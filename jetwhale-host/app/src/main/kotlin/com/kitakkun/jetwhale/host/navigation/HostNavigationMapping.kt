@@ -19,7 +19,7 @@ import com.kitakkun.jetwhale.host.settings.SettingsScreenPage
  */
 fun List<NavKey>.toHostDestination(): HostDestination {
     val poppedOut = filterIsInstance<PluginPopoutNavKey>().map { PoppedOutPlugin(it.pluginId, it.sessionId) }
-    return when (val top = lastOrNull { it !is PluginPopoutNavKey }) {
+    return when (val top = lastOrNull { it !is PluginPopoutNavKey && it !is AppQaNavKey }) {
         is PluginNavKey -> HostDestination(
             kind = HostDestinationKind.PLUGIN,
             pluginId = top.pluginId,

@@ -40,6 +40,7 @@ fun ToolingScaffoldRoot(
     onClickPlugin: (pluginId: String, sessionId: String) -> Unit,
     onClickInactivePlugin: (pluginId: String, pluginName: String, sessionId: String?, notInApp: Boolean) -> Unit,
     onOpenMcpTools: (pluginId: String?, sessionId: String?, tab: McpToolsTab) -> Unit,
+    onOpenAppQa: () -> Unit,
     onClickPopout: (pluginId: String, pluginName: String, sessionId: String) -> Unit,
     isPoppedOut: (pluginId: String, sessionId: String) -> Boolean,
     onClickBringBack: (pluginId: String, sessionId: String) -> Unit,
@@ -63,7 +64,8 @@ fun ToolingScaffoldRoot(
             state3 = rememberSubscription(screenContext.sidebarWidthSubscriptionKey),
             state4 = rememberSubscription(screenContext.mcpServerStatusSubscriptionKey),
             state5 = rememberSubscription(screenContext.pluginInstallJobsSubscriptionKey),
-        ) { debuggerSettings, headlessPlugins, persistedSidebarWidth, mcpServerStatus, installJobs ->
+            state6 = rememberSubscription(screenContext.appQaShownInSidebarSubscriptionKey),
+        ) { debuggerSettings, headlessPlugins, persistedSidebarWidth, mcpServerStatus, installJobs, appQaShownInSidebar ->
             val screenChannel = rememberScreenChannel<ToolingScaffoldScreenAction, ToolingScaffoldScreenActionResult>()
             val snackbarHostState = remember { JwSnackbarHostState() }
             ActionResultEffect(screenChannel) { result ->
@@ -126,6 +128,7 @@ fun ToolingScaffoldRoot(
                 onClickPlugin = onClickPlugin,
                 onClickInactivePlugin = onClickInactivePlugin,
                 onOpenMcpTools = onOpenMcpTools,
+                onOpenAppQa = onOpenAppQa.takeIf { appQaShownInSidebar },
                 onClickPopout = onClickPopout,
                 isPoppedOut = isPoppedOut,
                 onClickBringBack = onClickBringBack,
@@ -154,6 +157,7 @@ private fun ToolingScaffoldWithActions(
     onClickPlugin: (pluginId: String, sessionId: String) -> Unit,
     onClickInactivePlugin: (pluginId: String, pluginName: String, sessionId: String?, notInApp: Boolean) -> Unit,
     onOpenMcpTools: (pluginId: String?, sessionId: String?, tab: McpToolsTab) -> Unit,
+    onOpenAppQa: (() -> Unit)?,
     onClickPopout: (pluginId: String, pluginName: String, sessionId: String) -> Unit,
     isPoppedOut: (pluginId: String, sessionId: String) -> Boolean,
     onClickBringBack: (pluginId: String, sessionId: String) -> Unit,
@@ -176,6 +180,7 @@ private fun ToolingScaffoldWithActions(
         },
         onOpenMcpTools = { onOpenMcpTools(it, uiState.sessionIdFor(it), McpToolsTab.Tools) },
         onOpenAllMcpTools = { onOpenMcpTools(null, null, McpToolsTab.Tools) },
+        onOpenAppQa = onOpenAppQa,
         onClickPopout = {
             val sessionId = uiState.sessionIdFor(it.id) ?: return@ToolingScaffold
             onClickPopout(it.id, it.name, sessionId)

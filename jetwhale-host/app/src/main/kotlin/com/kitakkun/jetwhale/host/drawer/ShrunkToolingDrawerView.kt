@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Info
@@ -30,6 +31,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.kitakkun.jetwhale.host.Res
+import com.kitakkun.jetwhale.host.app_qa_open
 import com.kitakkun.jetwhale.host.expand_sidebar
 import com.kitakkun.jetwhale.host.info
 import com.kitakkun.jetwhale.host.mcp_tools_open_all
@@ -71,6 +73,7 @@ fun ShrunkToolingDrawerView(
     onClickPlugin: (String) -> Unit,
     onClickInfo: () -> Unit,
     onOpenAllMcpTools: () -> Unit,
+    onOpenAppQa: (() -> Unit)?,
     onSelectSession: (DebugSession) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -150,20 +153,41 @@ fun ShrunkToolingDrawerView(
             }
         }
         JwHorizontalDivider()
-        Column(
-            modifier = Modifier.padding(vertical = JwSpacing.extraSmall),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(JwSpacing.tiny),
-        ) {
-            JwIconButton(onClick = onOpenAllMcpTools, tooltip = stringResource(Res.string.mcp_tools_open_all)) {
-                JwIcon(imageVector = Icons.Default.Build, contentDescription = null)
+        RailFooter(
+            onOpenAllMcpTools = onOpenAllMcpTools,
+            onOpenAppQa = onOpenAppQa,
+            onClickSettings = onClickSettings,
+            onClickInfo = onClickInfo,
+        )
+    }
+}
+
+/** The host-wide entry points at the bottom of the rail: MCP tools, App QA, settings, about. */
+@Composable
+private fun RailFooter(
+    onOpenAllMcpTools: () -> Unit,
+    onOpenAppQa: (() -> Unit)?,
+    onClickSettings: () -> Unit,
+    onClickInfo: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.padding(vertical = JwSpacing.extraSmall),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(JwSpacing.tiny),
+    ) {
+        JwIconButton(onClick = onOpenAllMcpTools, tooltip = stringResource(Res.string.mcp_tools_open_all)) {
+            JwIcon(imageVector = Icons.Default.Build, contentDescription = null)
+        }
+        if (onOpenAppQa != null) {
+            JwIconButton(onClick = onOpenAppQa, tooltip = stringResource(Res.string.app_qa_open)) {
+                JwIcon(imageVector = Icons.AutoMirrored.Filled.FactCheck, contentDescription = null)
             }
-            JwIconButton(onClick = onClickSettings, tooltip = stringResource(Res.string.settings)) {
-                JwIcon(imageVector = Icons.Default.Settings, contentDescription = null)
-            }
-            JwIconButton(onClick = onClickInfo, tooltip = stringResource(Res.string.info)) {
-                JwIcon(imageVector = Icons.Default.Info, contentDescription = null)
-            }
+        }
+        JwIconButton(onClick = onClickSettings, tooltip = stringResource(Res.string.settings)) {
+            JwIcon(imageVector = Icons.Default.Settings, contentDescription = null)
+        }
+        JwIconButton(onClick = onClickInfo, tooltip = stringResource(Res.string.info)) {
+            JwIcon(imageVector = Icons.Default.Info, contentDescription = null)
         }
     }
 }
@@ -277,6 +301,7 @@ private fun ShrunkToolingDrawerViewPreview() {
             onClickPlugin = {},
             onClickInfo = {},
             onOpenAllMcpTools = {},
+            onOpenAppQa = null,
             onSelectSession = {},
         )
     }

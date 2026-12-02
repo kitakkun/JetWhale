@@ -15,6 +15,7 @@ data class GeneralSettingsScreenUiState(
     val adbPath: String,
     val currentVersion: String,
     val followAiOperation: Boolean,
+    val appQaShownInSidebar: Boolean,
     val updates: HostUpdatesUiState,
 )
 

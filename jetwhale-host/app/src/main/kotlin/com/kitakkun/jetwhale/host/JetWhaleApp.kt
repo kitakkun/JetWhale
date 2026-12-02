@@ -23,6 +23,8 @@ import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.savedstate.serialization.SavedStateConfiguration
+import com.kitakkun.jetwhale.host.appqa.AppQaProject
+import com.kitakkun.jetwhale.host.appqa.TrackedRun
 import com.kitakkun.jetwhale.host.architecture.SoilDataBoundary
 import com.kitakkun.jetwhale.host.architecture.SoilFallbackDefaults
 import com.kitakkun.jetwhale.host.component.HostRestartFailedBanner
@@ -50,6 +52,7 @@ import com.kitakkun.jetwhale.host.navigation.addSingleTop
 import com.kitakkun.jetwhale.host.navigation.bringPluginBackToMainWindow
 import com.kitakkun.jetwhale.host.navigation.followPluginToSession
 import com.kitakkun.jetwhale.host.navigation.isPluginPoppedOut
+import com.kitakkun.jetwhale.host.navigation.openAppQaWindow
 import com.kitakkun.jetwhale.host.navigation.openInfo
 import com.kitakkun.jetwhale.host.navigation.openMcpTools
 import com.kitakkun.jetwhale.host.navigation.openSettings
@@ -61,7 +64,9 @@ import com.kitakkun.jetwhale.host.theme.HostTheme
 import com.kitakkun.jetwhale.host.theme.clearFocusOnBlankPress
 import com.kitakkun.jetwhale.host.ui.JwSurface
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.modules.SerializersModule
 import org.slf4j.LoggerFactory
 import soil.query.compose.SwrClientProvider
@@ -161,6 +166,10 @@ private fun HostWindowEffects(backStack: NavBackStack<NavKey>) {
     }
 
     LaunchedEffect(backStack) {
+        addRunsDirectoriesAndOpenAppQaWindowForNewRuns(backStack)
+    }
+
+    LaunchedEffect(backStack) {
         appGraph.enabledPluginsRepository.disabledPluginIdFlow.collect { disabledPluginId ->
             backStack.removeAll { navKey ->
                 when (navKey) {
@@ -171,6 +180,25 @@ private fun HostWindowEffects(backStack: NavBackStack<NavKey>) {
             }
 
             appGraph.pluginComposeSceneService.disposePluginScenesForPlugin(disabledPluginId)
+        }
+    }
+}
+
+/**
+ * Remembers the runs directory of every app QA run this host starts, so the App QA window lists it
+ * after a restart, and opens the window on the run unless the project's config turned the progress
+ * screen off or the user took App QA out of the sidebar.
+ */
+context(appGraph: JetWhaleAppGraph)
+private suspend fun addRunsDirectoriesAndOpenAppQaWindowForNewRuns(backStack: NavBackStack<NavKey>) {
+    val knownRunIds = appGraph.appQaRunService.runsFlow.value.mapTo(mutableSetOf(), TrackedRun::runId)
+    appGraph.appQaRunService.runsFlow.collect { runs ->
+        runs.filter { knownRunIds.add(it.runId) }.forEach { run ->
+            val progressScreenOn = withContext(Dispatchers.IO) {
+                appGraph.appQaPreferencesRepository.addRunsDirectory(run.runDirectory.parent.toString())
+                AppQaProject.containing(run.runDirectory)?.readConfig()?.config?.features?.progressScreen != false
+            }
+            if (progressScreenOn && appGraph.appQaPreferencesRepository.shownInSidebarFlow.value) backStack.openAppQaWindow()
         }
     }
 }
@@ -197,6 +225,7 @@ private fun ThemedHostWindow(
                             backStack.addSingleTop(PluginNavKey(pluginId, sessionId))
                         },
                         onOpenMcpTools = backStack::openMcpTools,
+                        onOpenAppQa = backStack::openAppQaWindow,
                         onClickPopout = { pluginId, pluginName, sessionId ->
                             backStack.addSingleTop(
                                 PluginPopoutNavKey(

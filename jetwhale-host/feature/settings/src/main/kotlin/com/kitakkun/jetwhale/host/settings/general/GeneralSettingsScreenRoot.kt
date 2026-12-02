@@ -26,13 +26,15 @@ fun GeneralSettingsScreenRoot(
         state2 = rememberSubscription(screenContext.appearanceSettingsSubscriptionKey),
         state3 = rememberQuery(screenContext.diagnosticsQueryKey),
         state4 = rememberSubscription(screenContext.hostUpdateStateSubscriptionKey),
-    ) { debuggerSettings, appearanceSettings, diagnostics, hostUpdateState ->
+        state5 = rememberSubscription(screenContext.appQaShownInSidebarSubscriptionKey),
+    ) { debuggerSettings, appearanceSettings, diagnostics, hostUpdateState, appQaShownInSidebar ->
         val screenChannel = rememberScreenChannel<GeneralSettingsScreenAction, Nothing>()
         val uiState = context(screenContext.presenterContext) {
             generalSettingsScreenPresenter(
                 screenChannel = screenChannel,
                 automaticallyWireADBTransport = debuggerSettings.adbAutoPortMappingEnabled,
                 followAiOperationEnabled = debuggerSettings.followAiOperationEnabled,
+                appQaShownInSidebar = appQaShownInSidebar,
                 checkForUpdatesOnStartup = debuggerSettings.checkForUpdatesOnStartup,
                 appearanceSettings = appearanceSettings,
                 diagnostics = diagnostics,
@@ -70,6 +72,9 @@ fun GeneralSettingsScreenRoot(
             onClickOpenLogViewer = onOpenLogViewer,
             onFollowAiOperationChange = {
                 screenChannel.send(GeneralSettingsScreenAction.ChangeFollowAiOperation(it))
+            },
+            onAppQaShownInSidebarChange = {
+                screenChannel.send(GeneralSettingsScreenAction.ChangeAppQaShownInSidebar(it))
             },
             onCheckForUpdatesOnStartupChange = {
                 screenChannel.send(GeneralSettingsScreenAction.ChangeCheckForUpdatesOnStartup(it))

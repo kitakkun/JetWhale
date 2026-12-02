@@ -7,6 +7,8 @@
     <string name="settings_page_ai_activity">アクティビティ</string>
     <string name="follow_ai_operation">AI エージェントが操作したプラグインに追従する</string>
     <string name="follow_ai_operation_description">AI エージェントが MCP 経由でプラグインを操作している間、メインウィンドウがそのプラグインに切り替わり、作業の様子を追えます。すでにポップアウトして別ウィンドウで開いているプラグインはそのままです。</string>
+    <string name="app_qa_shown_in_sidebar">サイドバーに App QA を表示する</string>
+    <string name="app_qa_shown_in_sidebar_description">App QA は、AI エージェントが始めたシナリオの実行を、実行中のものも過去のものも一覧にし、実行が始まると開きます。</string>
     <string name="general">一般</string>
     <string name="server">サーバー</string>
     <string name="plugins">プラグイン</string>

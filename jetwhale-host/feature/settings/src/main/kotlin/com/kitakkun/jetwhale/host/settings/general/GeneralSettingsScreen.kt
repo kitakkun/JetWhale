@@ -36,6 +36,8 @@ import com.kitakkun.jetwhale.host.settings.SettingsScreenScaffoldPageContentPadd
 import com.kitakkun.jetwhale.host.settings.adb_executable_path
 import com.kitakkun.jetwhale.host.settings.adb_support
 import com.kitakkun.jetwhale.host.settings.adb_unavailable
+import com.kitakkun.jetwhale.host.settings.app_qa_shown_in_sidebar
+import com.kitakkun.jetwhale.host.settings.app_qa_shown_in_sidebar_description
 import com.kitakkun.jetwhale.host.settings.appearance
 import com.kitakkun.jetwhale.host.settings.application_data_directory
 import com.kitakkun.jetwhale.host.settings.automatically_wire_adb_transport
@@ -107,6 +109,7 @@ fun GeneralSettingsScreen(
     onClickOpenAppDataPath: () -> Unit,
     onClickOpenLogViewer: () -> Unit,
     onFollowAiOperationChange: (Boolean) -> Unit,
+    onAppQaShownInSidebarChange: (Boolean) -> Unit,
     onCheckForUpdatesOnStartupChange: (Boolean) -> Unit,
     onClickCheckForUpdates: () -> Unit,
     onClickDownloadUpdate: () -> Unit,
@@ -147,6 +150,8 @@ fun GeneralSettingsScreen(
                 AiActivitySection(
                     followAiOperation = uiState.followAiOperation,
                     onFollowAiOperationChange = onFollowAiOperationChange,
+                    appQaShownInSidebar = uiState.appQaShownInSidebar,
+                    onAppQaShownInSidebarChange = onAppQaShownInSidebarChange,
                 )
             }
         }
@@ -232,7 +237,9 @@ private fun AdbSupportSection(
 @Composable
 private fun AiActivitySection(
     followAiOperation: Boolean,
+    appQaShownInSidebar: Boolean,
     onFollowAiOperationChange: (Boolean) -> Unit,
+    onAppQaShownInSidebarChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SettingOptionView(
@@ -246,6 +253,16 @@ private fun AiActivitySection(
         )
         JwText(
             text = stringResource(Res.string.follow_ai_operation_description),
+            style = JwTheme.textStyles.bodySmall,
+            color = JwTheme.colors.textSecondary,
+        )
+        SwitchSettingsItemView(
+            label = stringResource(Res.string.app_qa_shown_in_sidebar),
+            isChecked = appQaShownInSidebar,
+            onCheckedChange = onAppQaShownInSidebarChange,
+        )
+        JwText(
+            text = stringResource(Res.string.app_qa_shown_in_sidebar_description),
             style = JwTheme.textStyles.bodySmall,
             color = JwTheme.colors.textSecondary,
         )
@@ -555,6 +572,7 @@ private fun GeneralSettingsScreenPreview(
             onClickOpenAppDataPath = {},
             onClickOpenLogViewer = {},
             onFollowAiOperationChange = {},
+            onAppQaShownInSidebarChange = {},
             onCheckForUpdatesOnStartupChange = {},
             onClickCheckForUpdates = {},
             onClickDownloadUpdate = {},
@@ -582,6 +600,7 @@ private class GeneralSettingsScreenPreviewStates : PreviewParameterProvider<Gene
         adbPath = "/path/to/adb",
         currentVersion = "1.0.0-alpha13",
         followAiOperation = true,
+        appQaShownInSidebar = true,
         updates = HostUpdatesUiState(status = HostUpdateStatus.UpToDate, setAsideVersion = null, checkForUpdatesOnStartup = true),
     )
 

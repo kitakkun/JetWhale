@@ -6,6 +6,8 @@ import com.kitakkun.jetwhale.host.model.ActivateSslCertificateMutationKey
 import com.kitakkun.jetwhale.host.model.AdbAutoPortMappingMutationKey
 import com.kitakkun.jetwhale.host.model.AppColorSchemeMutationKey
 import com.kitakkun.jetwhale.host.model.AppLanguageMutationKey
+import com.kitakkun.jetwhale.host.model.AppQaShownInSidebarMutationKey
+import com.kitakkun.jetwhale.host.model.AppQaShownInSidebarSubscriptionKey
 import com.kitakkun.jetwhale.host.model.AppearanceSettingsSubscriptionKey
 import com.kitakkun.jetwhale.host.model.CancelHostUpdateDownloadMutationKey
 import com.kitakkun.jetwhale.host.model.CancelPluginInstallMutationKey
@@ -67,6 +69,7 @@ class SettingsPresenterContext(
     val trustPluginMutationKey: TrustPluginMutationKey,
     val signPluginTrustRegistryMutationKey: SignPluginTrustRegistryMutationKey,
     val followAiOperationMutationKey: FollowAiOperationMutationKey,
+    val appQaShownInSidebarMutationKey: AppQaShownInSidebarMutationKey,
     val checkForUpdatesOnStartupMutationKey: CheckForUpdatesOnStartupMutationKey,
     val checkForHostUpdateMutationKey: CheckForHostUpdateMutationKey,
     val downloadHostUpdateMutationKey: DownloadHostUpdateMutationKey,
@@ -99,5 +102,6 @@ class SettingsScreenContext(
     val mcpServerStatusSubscriptionKey: McpServerStatusSubscriptionKey,
     val sslCertificatesSubscriptionKey: SslCertificatesSubscriptionKey,
     val hostUpdateStateSubscriptionKey: HostUpdateStateSubscriptionKey,
+    val appQaShownInSidebarSubscriptionKey: AppQaShownInSidebarSubscriptionKey,
     val presenterContext: SettingsPresenterContext,
 ) : ScreenContext
