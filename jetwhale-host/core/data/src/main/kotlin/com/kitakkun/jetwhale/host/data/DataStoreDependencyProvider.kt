@@ -25,6 +25,9 @@ annotation class EnabledPluginsDataStoreQualifier
 @Qualifier
 annotation class WindowStateDataStoreQualifier
 
+@Qualifier
+annotation class AppQaDataStoreQualifier
+
 @ContributesTo(AppScope::class)
 interface DataStoreDependencyProvider {
     @DebuggerSettingsDataStoreQualifier
@@ -66,4 +69,14 @@ interface DataStoreDependencyProvider {
         corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
         scope = CoroutineScope(Dispatchers.IO),
     ) { appDataDirectoryProvider.resolveDataStoreFilePath("window_state.preferences_pb") }
+
+    @AppQaDataStoreQualifier
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideAppQaDataStore(
+        appDataDirectoryProvider: AppDataDirectoryProvider,
+    ): DataStore<Preferences> = PreferenceDataStoreFactory.createWithPath(
+        corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+        scope = CoroutineScope(Dispatchers.IO),
+    ) { appDataDirectoryProvider.resolveDataStoreFilePath("app_qa.preferences_pb") }
 }
