@@ -100,6 +100,7 @@ class AppQaRunService(
         val runId = LocalDateTime.now().format(RUN_ID_FORMAT)
         val runDirectory = Files.createDirectories(project.runsDirectory.resolve(runId)).toAbsolutePath().normalize()
         readings.scenarios.forEach { Files.copy(it.path, Files.createDirectories(runDirectory.resolve("scenarios")).resolve(it.path.fileName)) }
+        project.copyConfigInto(runDirectory)
         val store = RunRecordStore(runDirectory, initialRecord(runId, readings.scenarios, config, project, request))
         stores[runId] = store
         jobs[runId] = scope.launch {

@@ -39,11 +39,24 @@ class AppQaProject(val projectDirectory: Path) {
     val runsDirectory: Path get() = appQaDirectory.resolve("runs")
 
     /** Reads the config; a project without one gets every default. */
-    fun readConfig(): ProjectConfigReading {
+    fun readConfig(): ProjectConfigReading = readConfigFile(configFile)
+
+    /**
+     * Copies the config into [runDirectory], so a report rendered later reads the run's scenario copies
+     * against the config they ran with, not one changed since.
+     */
+    fun copyConfigInto(runDirectory: Path) {
+        if (configFile.isRegularFile()) Files.copy(configFile, runDirectory.resolve(configFile.fileName))
+    }
+
+    /** Reads the config [copyConfigInto] left in [runDirectory]; null for a run that has none. */
+    fun readConfigCopiedInto(runDirectory: Path): ProjectConfigReading? = runDirectory.resolve(configFile.fileName).takeIf { it.isRegularFile() }?.let(::readConfigFile)
+
+    private fun readConfigFile(file: Path): ProjectConfigReading {
         val problems = mutableListOf<FileProblem>()
-        val document = if (configFile.isRegularFile()) parse(configFile, problems) ?: return ProjectConfigReading(null, problems) else null
+        val document = if (file.isRegularFile()) parse(file, problems) ?: return ProjectConfigReading(null, problems) else null
         val reading = AppQaConfigReader().read(document)
-        return ProjectConfigReading(reading.value, reading.errors.map { FileProblem(configFile.toString(), it) })
+        return ProjectConfigReading(reading.value, reading.errors.map { FileProblem(file.toString(), it) })
     }
 
     /** What a scenario may refer to: the config's states, ops and accounts, and the built-ins. */

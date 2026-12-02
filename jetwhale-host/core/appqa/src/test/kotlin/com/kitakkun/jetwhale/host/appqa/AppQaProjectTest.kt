@@ -49,9 +49,24 @@ class AppQaProjectTest {
         assertEquals(emptyList(), readings.problems)
         assertTrue(readings.scenarios.isNotEmpty())
     }
+
+    @Test
+    fun `a run's scenario copies read against the config the run copied, after the project's config changed`() {
+        val project = AppQaProject(Files.createTempDirectory("jetwhale-app-qa-project-test"))
+        Files.createDirectories(project.appQaDirectory)
+        Files.writeString(project.configFile, """{"formatVersion": 1, "states": {"signedIn": {"recipe": [{"steps": [{"until": {"node": {"testTag": "home"}}}]}]}}}""")
+        val runDirectory = Files.createDirectories(project.runsDirectory.resolve("run-1"))
+        val copiesDirectory = Files.createDirectories(runDirectory.resolve("scenarios"))
+        Files.writeString(copiesDirectory.resolve("orders.json"), SCENARIO_JSON.replace("\"given\": []", "\"given\": [{\"state\": \"signedIn\"}]"))
+        project.copyConfigInto(runDirectory)
+        Files.writeString(project.configFile, """{"formatVersion": 1}""")
+
+        val configTheRunUsed = assertNotNull(project.readConfigCopiedInto(runDirectory)?.config)
+
+        assertEquals(emptyList(), project.readScenarioCopies(copiesDirectory, configTheRunUsed).problems)
+        assertTrue(project.readScenarioCopies(copiesDirectory, assertNotNull(project.readConfig().config)).problems.isNotEmpty())
+    }
 }
-
-
 
 private val SCENARIO_JSON = """
     {"formatVersion": 1, "id": "orders", "title": "Orders", "items": [
