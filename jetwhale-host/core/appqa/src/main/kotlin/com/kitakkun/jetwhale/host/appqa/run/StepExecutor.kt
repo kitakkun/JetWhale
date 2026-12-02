@@ -11,6 +11,7 @@ import com.kitakkun.jetwhale.host.appqa.scenario.Condition
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioPlanRenderer
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioStep
 import com.kitakkun.jetwhale.host.appqa.scenario.StepAction
+import com.kitakkun.jetwhale.host.appqa.scenario.actor
 import com.kitakkun.jetwhale.host.appqa.target.CollectedEvidence
 import com.kitakkun.jetwhale.host.appqa.target.NodeSelection
 import com.kitakkun.jetwhale.host.appqa.target.NodeTreeCapture
@@ -90,21 +91,13 @@ class StepExecutor(
     /** Marks where each actor the step touches stands, so the step sees only what happens during it. */
     private suspend fun openTimeWindow(step: ScenarioStep, binding: StepBinding, scope: ResolutionScope, evidenceDirectory: Path): StepTimeWindow {
         val startedAt = System.currentTimeMillis()
-        val involvedActors = (listOf(step.on) + (listOfNotNull(step.until) + step.expectations).mapNotNull(::actorOf)).map(binding::actorOf).distinct()
+        val involvedActors = (listOf(step.on) + (listOfNotNull(step.until) + step.expectations).mapNotNull(Condition::actor)).map(binding::actorOf).distinct()
         return StepTimeWindow(
             startedAtEpochMillis = startedAt,
             requestMarks = involvedActors.mapNotNull { actor -> binding.targetOf(actor)?.let { actor to it.markRequests() } }.toMap(),
             evidenceDirectory = evidenceDirectory,
             scope = scope,
         )
-    }
-
-    private fun actorOf(condition: Condition): String? = when (condition) {
-        is Condition.Node -> condition.on
-        is Condition.Request -> condition.on
-        is Condition.Tool -> condition.on
-        is Condition.Evidence -> condition.on
-        is Condition.Op -> null
     }
 
     private suspend fun runPhases(step: ScenarioStep, timeWindow: StepTimeWindow, evaluator: ConditionEvaluator, binding: StepBinding): PhaseProgress {

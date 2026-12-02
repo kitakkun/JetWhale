@@ -18,6 +18,23 @@ class ScenarioTest {
         assertEquals(configActors["admin"], bindings["admin"])
     }
 
+    @Test
+    fun `an item uses the actors its expectations and captures look at, not only the one it acts on`() {
+        val selector = NodeSelector(testTag = "status", text = null, textContains = null, contentDescription = null, role = null, resourceId = null, within = null, nth = null)
+        val step = ScenarioStep(
+            on = "alice",
+            action = StepAction.TapPoint(x = 10, y = 10),
+            until = null,
+            expectations = listOf(Condition.Node(on = "bob", selector = selector, absent = false, has = null)),
+            captures = listOf(Capture.FromNode(name = "status", on = "carol", selector = selector, regex = null)),
+            timeoutMillis = null,
+            note = null,
+        )
+        val item = ScenarioItem(id = "share", title = "Sharing", intent = "Bob sees what Alice shares.", sources = emptyList(), given = emptyList(), requires = emptyList(), skip = null, steps = listOf(step), cleanup = emptyList())
+
+        assertEquals(setOf("alice", "bob", "carol"), item.actorsUsed)
+    }
+
     private fun binding(appName: String?, deviceName: String?, requires: List<String>) = ActorBinding(
         appName = appName,
         sessionName = null,

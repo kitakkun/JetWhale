@@ -82,9 +82,12 @@ data class ScenarioItem(
     val steps: List<ScenarioStep>,
     val cleanup: List<OpCall>,
 ) {
-    /** Every actor the item's steps and states run on. */
+    /** Every actor the item's states, steps, waits, expectations and node captures name. */
     val actorsUsed: Set<String>
-        get() = (steps.map(ScenarioStep::on) + given.map(StateRef::on)).toSet()
+        get() = (
+            given.map(StateRef::on) +
+                steps.flatMap { step -> listOf(step.on) + (listOfNotNull(step.until) + step.expectations).mapNotNull(Condition::actor) + step.captures.mapNotNull { (it as? Capture.FromNode)?.on } }
+            ).toSet()
 }
 
 /** Where an item's expectation came from. */

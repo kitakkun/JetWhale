@@ -146,6 +146,16 @@ sealed interface Condition {
     data class Evidence(val on: String, val providerId: String, val kind: String?, val check: OutputCheck) : Condition
 }
 
+/** The actor a condition is checked on; null for an op, which checks a server or a service. */
+val Condition.actor: String?
+    get() = when (this) {
+        is Condition.Node -> on
+        is Condition.Request -> on
+        is Condition.Tool -> on
+        is Condition.Evidence -> on
+        is Condition.Op -> null
+    }
+
 data class NodeState(
     val text: String?,
     val textContains: String?,
