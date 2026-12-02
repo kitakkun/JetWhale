@@ -238,6 +238,20 @@ class ComponentRendererTest {
         assertEquals(emptyList(), runtime.problems.toList())
     }
 
+    @Test
+    fun `a component replaced with fewer tabs than the one selected shows its first tab`() = runComposeUiTest {
+        val twoTabComponentJson = """{"component": "Sections", "root": {"type": "Tabs", "tabs": [{"title": "One", "content": {"type": "Text", "text": "first"}}, {"title": "Two", "content": {"type": "Text", "text": "second"}}]}}"""
+        val components = mutableStateOf(mapOf("Sections" to json(twoTabComponentJson)))
+        show(json("""{"id": "v", "root": {"type": "Sections"}}"""), components)
+        onNodeWithText("Two").performClick()
+        onNodeWithText("second").assertExists()
+
+        components.value = mapOf("Sections" to json("""{"component": "Sections", "root": {"type": "Tabs", "tabs": [{"title": "Only", "content": {"type": "Text", "text": "only"}}]}}"""))
+        waitForIdle()
+
+        onNodeWithText("only").assertExists()
+    }
+
     private fun ComposeUiTest.show(view: JsonObject, components: Map<String, JsonObject>): ViewRuntime = show(view, mutableStateOf(components))
 
     private fun ComposeUiTest.show(view: JsonObject, components: State<Map<String, JsonObject>>): ViewRuntime {

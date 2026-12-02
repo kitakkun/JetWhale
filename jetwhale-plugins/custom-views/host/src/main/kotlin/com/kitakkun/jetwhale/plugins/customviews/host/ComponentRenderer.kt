@@ -444,13 +444,14 @@ internal class ComponentRenderer(
     private fun Tabs(props: NodeProps) {
         val tabs = (props.node["tabs"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         var selectedTabIndex by remember(props.at) { mutableIntStateOf(0) }
+        val shownTabIndex = selectedTabIndex.coerceIn(0, maxOf(tabs.lastIndex, 0))
         Column(props.rootModifier) {
             JwTabRow {
                 tabs.forEachIndexed { index, tab ->
-                    JwTab(selected = index == selectedTabIndex, text = props.scope.resolve(tab["title"]).foundValue().toDisplayText(), onClick = { selectedTabIndex = index })
+                    JwTab(selected = index == shownTabIndex, text = props.scope.resolve(tab["title"]).foundValue().toDisplayText(), onClick = { selectedTabIndex = index })
                 }
             }
-            tabs.getOrNull(selectedTabIndex)?.let { tab -> Node(tab["content"], props.scope, "${props.at}/tabs/$selectedTabIndex/content", Modifier.weight(1f).fillMaxWidth()) }
+            tabs.getOrNull(shownTabIndex)?.let { tab -> Node(tab["content"], props.scope, "${props.at}/tabs/$shownTabIndex/content", Modifier.weight(1f).fillMaxWidth()) }
         }
     }
 
