@@ -1,8 +1,12 @@
 package com.kitakkun.jetwhale.host.appqa.run
 
 import com.kitakkun.jetwhale.host.appqa.config.EvidenceSettings
+import com.kitakkun.jetwhale.host.appqa.record.StepOutcome
+import com.kitakkun.jetwhale.host.appqa.record.StopReason
+import com.kitakkun.jetwhale.host.appqa.scenario.HttpRequestTemplate
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioStep
 import com.kitakkun.jetwhale.host.appqa.scenario.StepAction
+import com.kitakkun.jetwhale.host.appqa.scenario.TemplatedText
 import com.kitakkun.jetwhale.host.appqa.target.CollectedEvidence
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -25,6 +29,19 @@ class StepExecutorTest {
         val path = assertNotNull(result.record.evidence.single().path)
         assertEquals("evidence/demo/item/step-00/$ACTOR/com.example.inspector-ui-tree.json", path)
         assertTrue(Files.isRegularFile(runDirectory.resolve(path)))
+    }
+
+    @Test
+    fun `a step whose request does not succeed stops, even with no expectation left to fail`() = runBlocking<Unit> {
+        val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
+        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()))
+        val request = HttpRequestTemplate(method = "POST", url = TemplatedText("http://127.0.0.1:1/orders"), headers = emptyMap(), body = null, timeoutMillis = 2_000)
+        val step = ScenarioStep(on = ACTOR, action = StepAction.Http(request), until = null, expectations = emptyList(), captures = emptyList(), timeoutMillis = 1_000, note = null)
+
+        val result = stepExecutor.runStep(step, index = 0, binding = StepBinding(mapOf(ACTOR to FakeScenarioTarget())) { it }, scope = ResolutionScope.Scenario, evidenceDirectory = runDirectory.resolve("evidence"))
+
+        assertEquals(StepOutcome.Stopped, result.record.outcome)
+        assertEquals(StopReason.ActionRefused, result.record.stop?.reason)
     }
 
     private class UiTreeEvidenceTarget : FakeScenarioTarget() {

@@ -18,7 +18,8 @@ import kotlinx.serialization.json.JsonObject
 /**
  * Performs a step's action on one target. A node to act on is waited for until the deadline; when
  * it never appears the step stops as not found, and when several match it stops at once as
- * ambiguous. An op's or request's output is kept on the time window for captures.
+ * ambiguous. An action the target refuses, or an op or request that does not succeed, stops the
+ * step. An op's or request's output is kept on the time window for captures.
  */
 class ActionPerformer(
     private val target: ScenarioTarget,
@@ -88,19 +89,24 @@ class ActionPerformer(
     private fun recordOperationOutcome(outcome: OperationOutcome): PhaseProgress {
         timeWindow.recordOperation(outcome.record)
         timeWindow.actionOutput = outcome.output
-        return outcome.blockedReason?.let(PhaseProgress::blocked) ?: PhaseProgress.Passed
+        return when {
+            outcome.blockedReason != null -> PhaseProgress.blocked(outcome.blockedReason)
+            outcome.succeeded -> PhaseProgress.Passed
+            else -> refusedActionProgress("${outcome.record.label} did not succeed; its request and output are in the step's operations")
+        }
     }
 
     private fun TargetResult.toProgressKeepingOutput(): PhaseProgress = when (this) {
         is TargetResult.Done -> PhaseProgress.Passed.also { timeWindow.actionOutput = output }
-
-        is TargetResult.Refused -> PhaseProgress(
-            outcome = StepOutcome.Stopped,
-            failures = emptyList(),
-            stop = StopRecord(reason = StopReason.ActionRefused, message = message, candidates = emptyList()),
-            blockedReason = null,
-        )
+        is TargetResult.Refused -> refusedActionProgress(message)
     }
+
+    private fun refusedActionProgress(message: String) = PhaseProgress(
+        outcome = StepOutcome.Stopped,
+        failures = emptyList(),
+        stop = StopRecord(reason = StopReason.ActionRefused, message = message, candidates = emptyList()),
+        blockedReason = null,
+    )
 }
 
 private const val NODE_POLL_INTERVAL_MILLIS = 250L
