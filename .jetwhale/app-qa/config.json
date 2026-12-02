@@ -18,10 +18,25 @@
   },
   "states": {
     "composeNodesAtTop": {
-      "description": "The demo shows the Compose nodes tab, scrolled to its first item.",
+      "description": "The demo shows the Compose nodes tab freshly opened, so its counters start at zero, scrolled to its first item.",
       "recipe": [
         {
           "steps": [
+            {
+              "do": {
+                "node": {
+                  "text": "Example plugin",
+                  "role": "Tab"
+                },
+                "action": "Click"
+              },
+              "until": {
+                "node": {
+                  "testTag": "compose-nodes-list"
+                },
+                "absent": true
+              }
+            },
             {
               "do": {
                 "node": {

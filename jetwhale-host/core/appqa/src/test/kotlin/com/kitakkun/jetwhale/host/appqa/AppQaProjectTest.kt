@@ -1,6 +1,7 @@
 package com.kitakkun.jetwhale.host.appqa
 
 import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -36,7 +37,20 @@ class AppQaProjectTest {
         assertTrue(readings.problems.any { it.problem.message.startsWith("scenario id 'orders' is also used in") }, readings.problems.toString())
         assertEquals(emptyList(), readings.scenarios)
     }
+
+    @Test
+    fun `this repository's own app QA config and scenarios validate`() {
+        val project = assertNotNull(AppQaProject.containing(Path.of("").toAbsolutePath()))
+        val configReading = project.readConfig()
+        val config = assertNotNull(configReading.config, configReading.problems.toString())
+
+        val readings = project.readScenarios(project.scenariosDirectory, config)
+
+        assertEquals(emptyList(), readings.problems)
+        assertTrue(readings.scenarios.isNotEmpty())
+    }
 }
+
 
 
 private val SCENARIO_JSON = """

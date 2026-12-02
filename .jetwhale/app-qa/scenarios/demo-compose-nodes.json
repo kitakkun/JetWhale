@@ -128,7 +128,7 @@
                 "testTag": "increment-button"
               },
               "has": {
-                "textContains": "time(s)"
+                "text": "Clicked 1 time(s)"
               }
             }
           ],
