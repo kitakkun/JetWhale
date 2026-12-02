@@ -56,7 +56,7 @@ class ItemRunner(
         var attemptResult = runAttempt(item, actors, evidenceDirectory.resolve("attempt-1"), attemptNumber = 1) { attempts.upsertAttemptAndNotify(it, onAttemptChanged) }
         var outcome = attemptResult.outcome
         if (outcome == ItemOutcome.Failed && flakyRetry) {
-            attempts += attemptResult.record
+            attempts.upsertAttemptAndNotify(attemptResult.record, onAttemptChanged)
             attemptResult = runAttempt(item, actors, evidenceDirectory.resolve("attempt-2"), attemptNumber = 2) { attempts.upsertAttemptAndNotify(it, onAttemptChanged) }
             outcome = if (attemptResult.outcome == ItemOutcome.Passed) ItemOutcome.Flaky else ItemOutcome.Failed
         }
