@@ -9,7 +9,8 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * Checks that a supervisor's revision of a scenario changes only how an item is reached: its
  * selectors, waits, timeouts and inserted navigation steps. What it checks (`expect`), where that
- * came from (`source`) and where it starts (`given`) stay as written, as do the items themselves.
+ * came from (`source`), where it starts (`given`) and whether it runs at all (`requires`, `skip`)
+ * stay as written, as do the items themselves.
  */
 class ScenarioRevisionCheck {
     fun problemsOf(original: JsonElement, revised: JsonElement): List<DocumentProblem> {
@@ -23,8 +24,9 @@ class ScenarioRevisionCheck {
     }
 
     private fun itemProblems(id: String, original: IndexedItem, revised: IndexedItem): List<DocumentProblem> = buildList {
-        if (original.item["source"] != revised.item["source"]) add(DocumentProblem("/items/${revised.index}/source", "a revision cannot change 'source' of item '$id'"))
-        if (original.item["given"] != revised.item["given"]) add(DocumentProblem("/items/${revised.index}/given", "a revision cannot change 'given' of item '$id'"))
+        UNREVISABLE_ITEM_KEYS.filter { original.item[it] != revised.item[it] }.forEach { key ->
+            add(DocumentProblem("/items/${revised.index}/$key", "a revision cannot change '$key' of item '$id'"))
+        }
         if (expectationsOf(original.item) != expectationsOf(revised.item)) {
             add(DocumentProblem("/items/${revised.index}/steps", "a revision cannot change, add or remove an 'expect' of item '$id'; report a wrong expectation as disputed instead"))
         }
@@ -39,3 +41,5 @@ class ScenarioRevisionCheck {
 
     private fun expectationsOf(item: JsonObject): List<JsonElement> = (item["steps"] as? JsonArray).orEmpty().flatMap { step -> ((step as? JsonObject)?.get("expect") as? JsonArray).orEmpty() }
 }
+
+private val UNREVISABLE_ITEM_KEYS = listOf("source", "given", "requires", "skip")

@@ -44,6 +44,15 @@ class ScenarioRevisionCheckTest {
     }
 
     @Test
+    fun `adding a skip or a requirement, which keeps the item from running, is rejected`() {
+        val revised = original.replace("\"given\": [\"home\"],", "\"given\": [\"home\"], \"requires\": [\"hardware:nfc\"], \"skip\": {\"reason\": \"time-dependent\", \"needs\": \"a clock\"},")
+
+        val problems = check.problemsOf(Json.parseToJsonElement(original), Json.parseToJsonElement(revised))
+
+        assertEquals(setOf("/items/0/requires", "/items/0/skip"), problems.map(DocumentProblem::at).toSet())
+    }
+
+    @Test
     fun `adding or removing an item is rejected`() {
         val revised = """{"items": [{"id": "b"}]}"""
 
