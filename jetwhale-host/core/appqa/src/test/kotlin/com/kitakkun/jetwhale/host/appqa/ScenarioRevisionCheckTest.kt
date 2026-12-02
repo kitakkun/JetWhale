@@ -12,6 +12,12 @@ class ScenarioRevisionCheckTest {
           "steps": [{"do": {"node": {"text": "Go"}, "action": "Click"}, "expect": [{"node": {"testTag": "done"}}]}]}]}
     """.trimIndent()
 
+    private val originalWithUntil = """
+        {"items": [{"id": "a", "source": [{"spec": "s#1"}], "given": ["home"],
+          "steps": [{"do": {"node": {"text": "Go"}, "action": "Click"}, "until": {"node": {"testTag": "status"}, "has": {"text": "Ready"}},
+                     "expect": [{"node": {"testTag": "done"}}]}]}]}
+    """.trimIndent()
+
     private val check = ScenarioRevisionCheck()
 
     @Test
@@ -42,6 +48,30 @@ class ScenarioRevisionCheckTest {
         val problems = check.problemsOf(Json.parseToJsonElement(originalWithTwoActors), Json.parseToJsonElement(revised))
 
         assertEquals(listOf("/items/0/steps"), problems.map(DocumentProblem::at))
+    }
+
+    @Test
+    fun `moving a step to another actor is rejected when an op it expects calls a tool there`() {
+        val originalWithOp = original.replace("{\"items\"", "{\"actors\": {\"alice\": {}, \"bob\": {}}, \"items\"")
+            .replace("\"steps\": [{\"do\"", "\"steps\": [{\"on\": \"alice\", \"do\"")
+            .replace("{\"node\": {\"testTag\": \"done\"}}", "{\"op\": \"itemCount\", \"path\": \"/count\", \"equals\": 1}")
+        val revised = originalWithOp.replace("\"on\": \"alice\"", "\"on\": \"bob\"")
+
+        val problems = check.problemsOf(Json.parseToJsonElement(originalWithOp), Json.parseToJsonElement(revised))
+
+        assertEquals(listOf("/items/0/steps"), problems.map(DocumentProblem::at))
+    }
+
+    @Test
+    fun `moving a step to another actor is rejected when what its until waits for follows the step`() {
+        val originalWithTwoActors = originalWithUntil.replace("{\"items\"", "{\"actors\": {\"alice\": {}, \"bob\": {}}, \"items\"")
+            .replace("\"steps\": [{\"do\"", "\"steps\": [{\"on\": \"alice\", \"do\"")
+            .replace("\"expect\": [{\"node\"", "\"expect\": [{\"on\": \"alice\", \"node\"")
+        val revised = originalWithTwoActors.replace("\"on\": \"alice\", \"do\"", "\"on\": \"bob\", \"do\"")
+
+        val problems = check.problemsOf(Json.parseToJsonElement(originalWithTwoActors), Json.parseToJsonElement(revised))
+
+        assertTrue(problems.any { "what an 'until'" in it.message }, problems.toString())
     }
 
     @Test
@@ -80,5 +110,40 @@ class ScenarioRevisionCheckTest {
 
         assertTrue(messages.any { it.contains("cannot add item 'b'") }, messages.toString())
         assertTrue(messages.any { it.contains("cannot remove item 'a'") }, messages.toString())
+    }
+
+    @Test
+    fun `changing what an until waits for is rejected`() {
+        val revised = originalWithUntil.replace("\"Ready\"", "\"Anything\"")
+
+        val problems = check.problemsOf(Json.parseToJsonElement(originalWithUntil), Json.parseToJsonElement(revised))
+
+        assertTrue(problems.any { "what an 'until'" in it.message }, problems.toString())
+    }
+
+    @Test
+    fun `dropping an until is rejected`() {
+        val revised = originalWithUntil.replace(", \"until\": {\"node\": {\"testTag\": \"status\"}, \"has\": {\"text\": \"Ready\"}}", "")
+
+        val problems = check.problemsOf(Json.parseToJsonElement(originalWithUntil), Json.parseToJsonElement(revised))
+
+        assertTrue(problems.any { "what an 'until'" in it.message }, problems.toString())
+    }
+
+    @Test
+    fun `adding an until to a step that expects is rejected`() {
+        val revised = original.replace("\"action\": \"Click\"}, \"expect\"", "\"action\": \"Click\"}, \"until\": {\"node\": {\"testTag\": \"spinner\"}, \"absent\": true}, \"expect\"")
+
+        val problems = check.problemsOf(Json.parseToJsonElement(original), Json.parseToJsonElement(revised))
+
+        assertTrue(problems.any { "what an 'until'" in it.message }, problems.toString())
+    }
+
+    @Test
+    fun `changing an until's selector, or a navigation step waiting for something new, is allowed`() {
+        val revised = originalWithUntil.replace("\"testTag\": \"status\"", "\"testTag\": \"order-status\"")
+            .replace("\"steps\": [", "\"steps\": [{\"do\": {\"node\": {\"testTag\": \"list\"}, \"action\": \"ScrollToIndex\", \"index\": 3}, \"until\": {\"node\": {\"testTag\": \"go\"}}}, ")
+
+        assertEquals(emptyList(), check.problemsOf(Json.parseToJsonElement(originalWithUntil), Json.parseToJsonElement(revised)))
     }
 }

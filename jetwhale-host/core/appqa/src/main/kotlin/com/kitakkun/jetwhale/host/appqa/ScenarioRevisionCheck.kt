@@ -31,10 +31,38 @@ class ScenarioRevisionCheck {
         if (expectationsOf(original) != expectationsOf(revised)) {
             add(DocumentProblem("/items/${revised.index}/steps", "a revision cannot change, add or remove an 'expect' of item '$id'; report a wrong expectation as disputed instead"))
         }
+        if (!keepsWhatUntilsWaitFor(original, revised)) {
+            add(DocumentProblem("/items/${revised.index}/steps", "a revision cannot change what an 'until' of item '$id' waits for, only its selector; an inserted step without 'expect' may wait for something new"))
+        }
+    }
+
+    /**
+     * Each original `until`, without its selector, has to appear in the revision in the same order.
+     * Any other `until` in the revision must belong to an inserted step with no `expect`.
+     */
+    private fun keepsWhatUntilsWaitFor(original: IndexedItem, revised: IndexedItem): Boolean {
+        val originalWaits = original.steps.mapNotNull(original::waitedForBy)
+        var matchedWaitCount = 0
+        for (step in revised.steps) {
+            val waitedFor = revised.waitedForBy(step) ?: continue
+            when {
+                matchedWaitCount < originalWaits.size && waitedFor == originalWaits[matchedWaitCount] -> matchedWaitCount++
+                step["expect"] != null -> return false
+            }
+        }
+        return matchedWaitCount == originalWaits.size
     }
 
     /** @property defaultActor The actor a step that names none runs on: the scenario's only actor, else [DEFAULT_ACTOR]. */
-    private class IndexedItem(val index: Int, val item: JsonObject, val defaultActor: JsonPrimitive)
+    private class IndexedItem(val index: Int, val item: JsonObject, val defaultActor: JsonPrimitive) {
+        val steps: List<JsonObject> get() = (item["steps"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+
+        /** [condition] with the actor it is checked on spelled out: when it names none, [step]'s actor. */
+        fun conditionWithActorOf(step: JsonObject, condition: JsonElement): JsonElement = if (condition is JsonObject && "on" !in condition) JsonObject(condition + ("on" to (step["on"] ?: defaultActor))) else condition
+
+        /** What [step]'s `until` waits for, with its node selector left out; null when it has none. */
+        fun waitedForBy(step: JsonObject): JsonElement? = step["until"]?.let { conditionWithActorOf(step, it) }?.let { until -> if (until is JsonObject) JsonObject(until - "node") else until }
+    }
 
     private fun itemsById(document: JsonElement): Map<String, IndexedItem> {
         val defaultActor = JsonPrimitive(((document as? JsonObject)?.get("actors") as? JsonObject)?.keys?.singleOrNull() ?: DEFAULT_ACTOR)
@@ -44,13 +72,12 @@ class ScenarioRevisionCheck {
         }.toMap()
     }
 
-    /** Each expectation with the actor it checks spelled out, since one that names none checks its step's actor. */
-    private fun expectationsOf(indexedItem: IndexedItem): List<JsonElement> = (indexedItem.item["steps"] as? JsonArray).orEmpty().flatMap { element ->
-        val step = element as? JsonObject ?: return@flatMap emptyList()
-        val stepActor = step["on"] ?: indexedItem.defaultActor
-        (step["expect"] as? JsonArray).orEmpty().map { expectation ->
-            if (expectation is JsonObject && "on" !in expectation && "op" !in expectation) JsonObject(expectation + ("on" to stepActor)) else expectation
-        }
+    /**
+     * Each expectation with the actor it checks spelled out, since one that names none checks its step's
+     * actor; so does an op, when it calls a tool.
+     */
+    private fun expectationsOf(indexedItem: IndexedItem): List<JsonElement> = indexedItem.steps.flatMap { step ->
+        (step["expect"] as? JsonArray).orEmpty().map { indexedItem.conditionWithActorOf(step, it) }
     }
 }
 
