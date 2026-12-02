@@ -2,7 +2,10 @@ package com.kitakkun.jetwhale.demo.shared
 
 import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.plugins.customviews.agent.JetWhaleCustomViewsAgentPlugin
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlin.concurrent.Volatile
 
 /**
  * The demo's topics for Custom Views: orders to list and cancel, the change each cancel reports, and
@@ -46,6 +49,9 @@ private var demoLogLevel: String = "info"
 
 /** The demo has no real orders; this is the state the order topics above read and change. */
 private object DemoOrders {
+    private val ordersMutex = Mutex()
+
+    @Volatile
     var orders: List<Order> = listOf(
         Order(id = "A-1042", customer = "Ada Lovelace", totalCents = 12_800, status = OrderStatus.PLACED, placedAtEpochMillis = 1_764_662_400_000),
         Order(id = "A-1041", customer = "Alan Turing", totalCents = 4_500, status = OrderStatus.SHIPPED, placedAtEpochMillis = 1_764_576_000_000),
@@ -54,11 +60,11 @@ private object DemoOrders {
     )
         private set
 
-    fun cancel(orderId: String): Order {
+    suspend fun cancel(orderId: String): Order = ordersMutex.withLock {
         val order = orders.firstOrNull { it.id == orderId } ?: error("there is no order '$orderId'")
         check(order.status == OrderStatus.PLACED) { "order '$orderId' is ${order.status.name.lowercase()} and cannot be cancelled" }
         val cancelled = order.copy(status = OrderStatus.CANCELLED)
         orders = orders.map { if (it.id == orderId) cancelled else it }
-        return cancelled
+        cancelled
     }
 }
