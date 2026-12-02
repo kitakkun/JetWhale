@@ -210,6 +210,7 @@ private fun ApplicationScope.JetWhaleMainWindow(
         },
     ) {
         PublishInstanceAndBringToFrontEffect(hostInstance = hostInstance, windowState = windowState)
+        HostWindowAdditions()
 
         JwTheme(darkTheme = isSystemInDarkTheme()) {
             ApplicationLifecycleDialog(applicationState = applicationState, verifyingTrustRegistry = verifyingTrustRegistry)

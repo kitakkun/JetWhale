@@ -69,5 +69,8 @@
         }
       }
     }
+  },
+  "session": {
+    "waitMillis": 300000
   }
 }
