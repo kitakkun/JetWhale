@@ -46,8 +46,21 @@ class CustomViewsMcpCommandsTest {
     fun `sendMessage refuses a destructive request until it is confirmed, then returns the reply`() {
         val payload = buildJsonObject { put("userId", "u1") }
 
-        assertFailsWith<JetWhaleMcpArgumentException> { SendMessageCommand(browser).run(buildJsonObject { put("topic", "user/resetPassword"); put("payload", payload) }) }
-        val answer = SendMessageCommand(browser).run(buildJsonObject { put("topic", "user/resetPassword"); put("payload", payload); put("confirmDestructive", true) })
+        assertFailsWith<JetWhaleMcpArgumentException> {
+            SendMessageCommand(browser).run(
+                buildJsonObject {
+                    put("topic", "user/resetPassword")
+                    put("payload", payload)
+                },
+            )
+        }
+        val answer = SendMessageCommand(browser).run(
+            buildJsonObject {
+                put("topic", "user/resetPassword")
+                put("payload", payload)
+                put("confirmDestructive", true)
+            },
+        )
 
         assertEquals(json("""{"sent": true}"""), answer.getValue("reply"))
         assertEquals(listOf(Triple("user/resetPassword", payload as JsonElement, true)), client.requests)
@@ -55,7 +68,12 @@ class CustomViewsMcpCommandsTest {
 
     @Test
     fun `sendMessage takes a payload that is not an object as JSON text`() {
-        SendMessageCommand(browser).run(buildJsonObject { put("topic", "log/setLevel"); put("payloadJson", "\"debug\"") })
+        SendMessageCommand(browser).run(
+            buildJsonObject {
+                put("topic", "log/setLevel")
+                put("payloadJson", "\"debug\"")
+            },
+        )
 
         assertEquals(listOf("log/setLevel" to JsonPrimitive("debug") as JsonElement), client.events)
     }

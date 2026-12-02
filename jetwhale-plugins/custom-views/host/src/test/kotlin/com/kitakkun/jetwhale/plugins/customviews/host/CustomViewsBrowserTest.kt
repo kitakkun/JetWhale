@@ -121,6 +121,5 @@ class CustomViewsBrowserTest {
 
     // A scope outside the test's own, so advanceUntilIdle runs the open views' work, while the test
     // does not wait for their collectors, which never finish.
-    private suspend fun TestScope.loadedBrowser(client: TopicClient): CustomViewsBrowser =
-        CustomViewsBrowser(client, InMemoryPluginStorage(), CoroutineScope(StandardTestDispatcher(testScheduler)), FixedClock(0)).apply { load() }
+    private suspend fun TestScope.loadedBrowser(client: TopicClient): CustomViewsBrowser = CustomViewsBrowser(client, InMemoryPluginStorage(), CoroutineScope(StandardTestDispatcher(testScheduler)), FixedClock(0)).apply { load() }
 }

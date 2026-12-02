@@ -78,6 +78,7 @@ internal data class ValuePath(
                     }
 
                     '[' -> expectField = false
+
                     else -> return null
                 }
             }
@@ -123,8 +124,11 @@ internal fun JsonElement?.select(steps: List<PathStep>): JsonElement? = steps.fo
 /** `null`, `false`, `0`, `""`, `[]`, `{}` and a missing value are false; everything else is true. */
 internal fun JsonElement?.isTruthy(): Boolean = when (this) {
     null, is JsonNull -> false
+
     is JsonArray -> isNotEmpty()
+
     is JsonObject -> isNotEmpty()
+
     is JsonPrimitive -> when {
         isString -> content.isNotEmpty()
         booleanOrNull != null -> booleanOrNull == true
@@ -142,9 +146,13 @@ internal fun JsonElement?.toDisplayText(): String = when (this) {
 /** A short name for the JSON type of a value, for messages. */
 internal fun JsonElement?.jsonTypeName(): String = when (this) {
     null -> "nothing"
+
     is JsonNull -> "null"
+
     is JsonArray -> "an array"
+
     is JsonObject -> "an object"
+
     is JsonPrimitive -> when {
         isString -> "a string"
         booleanOrNull != null -> "a boolean"

@@ -101,6 +101,7 @@ internal class ComponentRenderer(
 
     @Composable
     private fun VisibleNode(type: String, props: NodeProps) {
+        props.node.keys.forEach { name -> if (name != "type") ReportWhenMissing(props.scope, "${props.at}/$name", name, props.resolve(name)) }
         if ("visible" in props.node && !props.resolve("visible").isTruthyValue()) return
         when (type) {
             in LAYOUT_TYPES -> LayoutNode(type, props)
@@ -116,7 +117,9 @@ internal class ComponentRenderer(
         val gap = gapOf(props.choice("gap"), JwSpacing.medium)
         when (type) {
             "Column" -> Column(props.fill.padding(gapOf(props.choice("padding"), 0.dp)), verticalArrangement = Arrangement.spacedBy(gap)) { Children(props, "children") }
+
             "Row" -> Row(props.fill, horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) { Children(props, "children") }
+
             "SplitPane" -> JwSplitPane(
                 first = { Node(props.node["first"], props.scope, "${props.at}/first", Modifier.fillMaxSize()) },
                 second = { Node(props.node["second"], props.scope, "${props.at}/second", Modifier.fillMaxSize()) },
@@ -126,8 +129,11 @@ internal class ComponentRenderer(
             )
 
             "Tabs" -> Tabs(props)
+
             "Panel" -> JwPanel(modifier = props.fill, title = props.text("title")) { Children(props, "children") }
+
             "Toolbar" -> JwToolbar(title = props.text("title"), actions = { Children(props, "children") })
+
             "Divider" -> JwHorizontalDivider()
         }
     }
@@ -172,7 +178,7 @@ internal class ComponentRenderer(
                     width = JwColumnWidth.Weight((column["width"] as? JsonPrimitive)?.floatOrNull ?: 1f),
                 ) { row ->
                     val cell = props.scope.withItem(row).resolve(column["value"])
-                    ReportWhenMissing(props.scope, "${props.at}/columns/$index/value", cell)
+                    ReportWhenMissing(props.scope, "${props.at}/columns/$index/value", "value", cell)
                     JwTableCellText(text = formatter.format(cell.foundValue(), (column["format"] as? JsonPrimitive)?.contentOrNull))
                 }
             },
@@ -224,7 +230,7 @@ internal class ComponentRenderer(
             itemsIndexed(entries) { index, item ->
                 val itemScope = props.scope.withItem(item)
                 val text = itemScope.resolve(props.node["text"])
-                ReportWhenMissing(props.scope, "${props.at}/text", text)
+                ReportWhenMissing(props.scope, "${props.at}/text", "text", text)
                 JwListItem(
                     text = text.foundValue().toDisplayText(),
                     selected = item == selected,
@@ -239,16 +245,22 @@ internal class ComponentRenderer(
     private fun IndicatorNode(type: String, props: NodeProps) {
         when (type) {
             "Text" -> WithValue(props, "text") { JwText(text = formatter.format(it, props.choice("format")), style = textStyleOf(props.choice("style"))) }
+
             "SectionHeader" -> JwSectionHeader(title = props.text("title").orEmpty(), count = props.number("count")?.toInt())
+
             "Tag" -> JwTag(text = props.text("text").orEmpty(), tone = props.tone("tone", JwTone.Neutral))
+
             "StatusDot" -> Row(horizontalArrangement = Arrangement.spacedBy(JwSpacing.small), verticalAlignment = Alignment.CenterVertically) {
                 JwStatusDot(tone = props.tone("tone", JwTone.Neutral))
                 props.text("text")?.let { JwText(it) }
             }
 
             "CountBadge" -> JwCountBadge(count = props.number("count")?.toInt() ?: 0, tone = props.tone("tone", JwTone.Neutral))
+
             "Banner" -> JwBanner(text = props.text("text").orEmpty(), tone = props.tone("tone", JwTone.Info))
+
             "EmptyState" -> JwEmptyState(title = props.text("title").orEmpty(), modifier = props.fill, description = props.text("description"))
+
             "ProgressIndicator" -> JwProgressIndicator()
         }
     }
@@ -270,18 +282,22 @@ internal class ComponentRenderer(
         val enabled = props.isTrue("enabled", default = true)
         when (type) {
             "Button" -> JwButton(text = props.text("label").orEmpty(), onClick = { props.runAction("onClick") }, style = buttonStyleOf(props.choice("style")), tone = props.tone("tone", JwTone.Accent), enabled = enabled)
+
             "IconButton" -> JwIconButton(tooltip = props.text("tooltip"), onClick = { props.runAction("onClick") }, enabled = enabled) {
                 JwIcon(imageVector = iconOf(props.choice("icon")), contentDescription = props.text("tooltip"))
             }
 
             "TextField" -> TextField(props, enabled)
+
             "Checkbox" -> JwCheckbox(checked = props.isTrue("value", default = false), label = props.text("label"), onCheckedChange = { props.writeLocal(JsonPrimitive(it)) }, enabled = enabled)
+
             "Switch" -> Row(horizontalArrangement = Arrangement.spacedBy(JwSpacing.medium), verticalAlignment = Alignment.CenterVertically) {
                 JwSwitch(checked = props.isTrue("value", default = false), contentDescription = props.text("label").orEmpty(), onCheckedChange = { props.writeLocal(JsonPrimitive(it)) }, enabled = enabled)
                 JwText(props.text("label").orEmpty())
             }
 
             "Dropdown" -> Dropdown(props, enabled)
+
             "SegmentedButtons" -> SegmentedButtons(props, enabled)
         }
     }
@@ -404,8 +420,6 @@ internal class ComponentRenderer(
         }
     }
 
-
-
     @Composable
     private fun JsonComponent(component: JsonObject, props: NodeProps) {
         val scope = props.scope
@@ -428,12 +442,14 @@ internal class ComponentRenderer(
     private fun WithValue(props: NodeProps, name: String, content: @Composable (JsonElement) -> Unit) {
         when (val resolved = props.resolve(name)) {
             is Resolved.Found -> content(resolved.value)
+
             is Resolved.Loading -> Row(horizontalArrangement = Arrangement.spacedBy(JwSpacing.small), verticalAlignment = Alignment.CenterVertically) {
                 JwProgressIndicator()
                 JwText(text = resolved.what.replaceFirstChar(Char::uppercase) + "…", style = JwTheme.textStyles.bodySmall, color = JwTheme.colors.textSecondary)
             }
 
             is Resolved.Failed -> JwStatusLine(text = resolved.message, tone = JwTone.Error)
+
             is Resolved.Missing -> InlineProblem(props.scope, "${props.at}/$name", "$name: ${resolved.reason}")
         }
     }
@@ -444,8 +460,8 @@ internal class ComponentRenderer(
     }
 
     @Composable
-    private fun ReportWhenMissing(scope: EvaluationScope, at: String, resolved: Resolved) {
-        if (resolved is Resolved.Missing) LaunchedEffect(at, resolved.reason) { scope.runtime.reportProblem(at, resolved.reason) }
+    private fun ReportWhenMissing(scope: EvaluationScope, at: String, name: String, resolved: Resolved) {
+        if (resolved is Resolved.Missing) LaunchedEffect(at, resolved.reason) { scope.runtime.reportProblem(at, "$name: ${resolved.reason}") }
     }
 
     @Composable
@@ -522,4 +538,3 @@ private fun gapOf(name: String?, default: Dp): Dp = when (name) {
     "large" -> JwSpacing.large
     else -> default
 }
-
