@@ -80,9 +80,12 @@ class HeadlessHostRunner(
         onReady()
 
         if (task != null) {
-            val exitCode = task()
-            sceneHousekeepingJob.cancel()
-            shutdownAndAwait()
+            val exitCode = try {
+                task()
+            } finally {
+                sceneHousekeepingJob.cancel()
+                shutdownAndAwait()
+            }
             return@coroutineScope exitCode
         }
 
