@@ -12,6 +12,7 @@ import com.kitakkun.jetwhale.host.appqa.report.overallVerdict
 import com.kitakkun.jetwhale.host.appqa.run.ExternalServices
 import com.kitakkun.jetwhale.host.appqa.run.ResolutionScope
 import com.kitakkun.jetwhale.host.appqa.run.TemplateResolver
+import com.kitakkun.jetwhale.host.appqa.run.UnresolvedReferenceException
 import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
 import com.kitakkun.jetwhale.host.appqa.scenario.TemplatedText
 import com.kitakkun.jetwhale.host.cli.AppQaDiff
@@ -52,21 +53,29 @@ class HeadlessAppQaRunner(
         val scenarioPath = Path.of(options.scenarioPath).toAbsolutePath().normalize()
         val project = AppQaProject.containing(scenarioPath) ?: return refuse("no .jetwhale/app-qa directory contains $scenarioPath")
         val config = project.readConfig().config ?: return refuse("the config has problems; run jetwhale.validateScenario for the list")
+        val scenarioReadings = project.readScenarios(scenarioPath, config)
+        if (scenarioReadings.problems.isNotEmpty()) {
+            scenarioReadings.problems.forEach { log("${it.file}${it.problem.at}: ${it.problem.message}") }
+            return AppQaExitCode.Refused
+        }
         val commandsAllowed = permissionsRepository.permissionsFlow.value.allows(McpToolPermission.HostGroup(McpHostToolGroup.RUN_PROJECT_COMMANDS), pluginId = null)
         val environment = ProjectEnvironment(
             services = ExternalServices(project.projectDirectory.toFile()),
             resolver = TemplateResolver(environmentVariables = System.getenv(), accounts = config.accounts),
             logDirectory = Files.createDirectories(project.runsDirectory.resolve("environment")),
         )
-        if (commandsAllowed) environment.runCommands(config.setup + config.launch) else log("project commands are not permitted; setup and launch are skipped")
         try {
-            val actors = project.readScenarios(scenarioPath, config).scenarios.flatMap { (config.actors + it.scenario.actors).entries }.associate { it.key to it.value }
+            if (commandsAllowed) environment.runCommands(config.setup + config.launch) else log("project commands are not permitted; setup and launch are skipped")
+            val actors = scenarioReadings.scenarios.flatMap { (config.actors + it.scenario.actors).entries }.associate { it.key to it.value }
             awaitActors(actors, config.sessionWaitMillis)
             return runScenarios(scenarioPath, options, diff, commandsAllowed)
         } finally {
             if (commandsAllowed) {
-                environment.runCommandsInForeground(config.teardown)
-                environment.stopBackgroundProcesses()
+                try {
+                    environment.runCommandsInForeground(config.teardown)
+                } finally {
+                    environment.stopBackgroundProcesses()
+                }
             }
         }
     }
@@ -110,7 +119,7 @@ class HeadlessAppQaRunner(
 
         suspend fun runCommands(commands: List<ProcessCommand>) {
             commands.forEachIndexed { index, command ->
-                val arguments = command.arguments.map { resolver.resolve(it, ResolutionScope.Scenario) }
+                val arguments = resolvedArgumentsOf(command) ?: return@forEachIndexed
                 if (command.background) {
                     services.startBackground(command, arguments, logDirectory.resolve("process-$index.log").toFile())
                         .onSuccess { backgroundProcesses += it }
@@ -124,13 +133,20 @@ class HeadlessAppQaRunner(
 
         suspend fun runCommandsInForeground(commands: List<ProcessCommand>) {
             commands.forEach { command ->
-                val arguments = command.arguments.map { resolver.resolve(it, ResolutionScope.Scenario) }
+                val arguments = resolvedArgumentsOf(command) ?: return@forEach
                 services.runCommand(arguments = arguments, displayArguments = command.arguments.map(TemplatedText::template), workingDirectory = command.workingDirectory, timeoutMillis = command.timeoutMillis)
             }
         }
 
         fun stopBackgroundProcesses() {
             backgroundProcesses.forEach(services::stopBackground)
+        }
+
+        private fun resolvedArgumentsOf(command: ProcessCommand): List<String>? = try {
+            command.arguments.map { resolver.resolve(it, ResolutionScope.Scenario) }
+        } catch (e: UnresolvedReferenceException) {
+            log("${command.arguments.first().template} was not run: ${e.message}")
+            null
         }
     }
 }
