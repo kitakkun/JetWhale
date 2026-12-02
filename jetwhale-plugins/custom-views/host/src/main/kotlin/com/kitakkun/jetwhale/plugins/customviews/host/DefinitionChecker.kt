@@ -104,8 +104,8 @@ internal class DefinitionChecker(
             request != null -> {
                 checkKeys(sourceObject, at, setOf("request", "payload", "refreshOn"))
                 val topic = topicName(request, "$at/request") ?: return
-                val requestTopic = catalog.requests.firstOrNull { it.topic == topic }
-                if (requestTopic == null) unknownTopic(at = "$at/request", topic = topic, expected = "a request the app answers", known = catalog.requests.map(RequestTopic::topic))
+                val requestTopic = catalog.requestTopics.firstOrNull { it.topic == topic }
+                if (requestTopic == null) unknownTopic(at = "$at/request", topic = topic, expected = "a request the app answers", known = catalog.requestTopics.map(RequestTopic::topic))
                 sourceObject["payload"]?.let { payload ->
                     checkPaths(payload, "$at/payload", Scope(data = null, locals = localNames, params = null, item = null))
                     checkPayloadAgainstSchema(payload, requestTopic?.payloadSchema, "$at/payload")
@@ -131,9 +131,9 @@ internal class DefinitionChecker(
 
     private fun Problems.checkSentEvent(topic: String, at: String) {
         when {
-            catalog.sentEvents.any { it.topic == topic } -> Unit
+            catalog.sentEventTopics.any { it.topic == topic } -> Unit
             topic in undeclaredTopics -> warning(at, "'$topic' was sent by the app without being declared, so its payload is not described")
-            else -> unknownTopic(at = at, topic = topic, expected = "an event the app sends", known = catalog.sentEvents.map(EventTopic::topic) + undeclaredTopics)
+            else -> unknownTopic(at = at, topic = topic, expected = "an event the app sends", known = catalog.sentEventTopics.map(EventTopic::topic) + undeclaredTopics)
         }
     }
 
@@ -273,12 +273,12 @@ internal class DefinitionChecker(
     private fun Problems.checkSendAction(action: JsonObject, at: String, scope: Scope) {
         checkKeys(action, at, setOf("send", "payload", "replyInto"))
         val topic = topicName(action.getValue("send"), "$at/send") ?: return
-        val request = catalog.requests.firstOrNull { it.topic == topic }
-        val receivedEvent = catalog.receivedEvents.firstOrNull { it.topic == topic }
+        val request = catalog.requestTopics.firstOrNull { it.topic == topic }
+        val receivedEvent = catalog.receivedEventTopics.firstOrNull { it.topic == topic }
         when {
             request != null || receivedEvent != null -> Unit
-            catalog.sentEvents.any { it.topic == topic } -> error("$at/send", "'$topic' is an event the app sends; a view can send only requests and events the app receives")
-            else -> unknownTopic(at = "$at/send", topic = topic, expected = "a request or an event the app receives", known = catalog.requests.map(RequestTopic::topic) + catalog.receivedEvents.map(EventTopic::topic))
+            catalog.sentEventTopics.any { it.topic == topic } -> error("$at/send", "'$topic' is an event the app sends; a view can send only requests and events the app receives")
+            else -> unknownTopic(at = "$at/send", topic = topic, expected = "a request or an event the app receives", known = catalog.requestTopics.map(RequestTopic::topic) + catalog.receivedEventTopics.map(EventTopic::topic))
         }
         action["payload"]?.let { payload ->
             checkPaths(payload, "$at/payload", scope)
@@ -360,9 +360,9 @@ internal class DefinitionChecker(
     }
 
     private fun schemaOfDataSource(source: JsonObject): JsonObject? {
-        (source["request"] as? JsonPrimitive)?.contentOrNull?.let { topic -> return catalog.requests.firstOrNull { it.topic == topic }?.replySchema }
+        (source["request"] as? JsonPrimitive)?.contentOrNull?.let { topic -> return catalog.requestTopics.firstOrNull { it.topic == topic }?.replySchema }
         val topic = (source["event"] as? JsonPrimitive)?.contentOrNull ?: return null
-        val payloadSchema = catalog.sentEvents.firstOrNull { it.topic == topic }?.payloadSchema ?: return null
+        val payloadSchema = catalog.sentEventTopics.firstOrNull { it.topic == topic }?.payloadSchema ?: return null
         return if (source["keep"] != null) JsonObject(mapOf("type" to JsonPrimitive("array"), "items" to payloadSchema)) else payloadSchema
     }
 

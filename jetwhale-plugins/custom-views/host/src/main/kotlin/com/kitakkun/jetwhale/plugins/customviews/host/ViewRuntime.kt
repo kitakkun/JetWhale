@@ -316,7 +316,7 @@ internal class ViewRuntime(
         val topic = (action["send"] as? JsonPrimitive)?.contentOrNull ?: throw ActionFailure("send names no topic")
         val payload = action["payload"]?.let(scope::resolveDeep) ?: JsonObject(emptyMap())
         val catalog = catalog()
-        val request = catalog?.requests?.firstOrNull { it.topic == topic }
+        val request = catalog?.requestTopics?.firstOrNull { it.topic == topic }
         when {
             request != null -> {
                 var confirmed = false
@@ -339,7 +339,7 @@ internal class ViewRuntime(
                 (action["replyInto"] as? JsonPrimitive)?.contentOrNull?.let { name -> Snapshot.withMutableSnapshot { scope.locals[name] = reply.payload ?: JsonNull } }
             }
 
-            catalog?.receivedEvents?.any { it.topic == topic } == true -> if (!client.sendEvent(topic, payload)) throw ActionFailure("'$topic' could not be sent")
+            catalog?.receivedEventTopics?.any { it.topic == topic } == true -> if (!client.sendEvent(topic, payload)) throw ActionFailure("'$topic' could not be sent")
 
             else -> throw ActionFailure("the app offers no request or event '$topic'")
         }

@@ -29,9 +29,9 @@ internal class ListTopicsCommand(private val browser: CustomViewsBrowser) : JetW
         val catalog = browser.catalog ?: browser.load().let { browser.catalog } ?: throw JetWhaleMcpArgumentException("the app's topics have not loaded")
         return buildJsonObject {
             put("namespace", catalog.namespace)
-            putJsonArray("requests") { catalog.requests.forEach { add(it.toJson()) } }
-            putJsonArray("receivedEvents") { catalog.receivedEvents.forEach { add(it.toJson(browser)) } }
-            putJsonArray("sentEvents") { catalog.sentEvents.forEach { add(it.toJson(browser)) } }
+            putJsonArray("requests") { catalog.requestTopics.forEach { add(it.toJson()) } }
+            putJsonArray("receivedEvents") { catalog.receivedEventTopics.forEach { add(it.toJson(browser)) } }
+            putJsonArray("sentEvents") { catalog.sentEventTopics.forEach { add(it.toJson(browser)) } }
             putJsonArray("undeclaredEvents") { browser.undeclaredTopics.forEach(::add) }
             if (browser.keptTopics.refusedTopics > 0) put("refusedUndeclaredPayloads", browser.keptTopics.refusedTopics)
         }.toString()
@@ -77,7 +77,7 @@ internal class SendMessageCommand(private val browser: CustomViewsBrowser) : Jet
                 throw JetWhaleMcpArgumentException("payloadJson is not JSON: ${e.message}")
             }
         } ?: arguments[payload] ?: JsonObject(emptyMap())
-        val destructive = browser.catalog?.requests?.firstOrNull { it.topic == topicName }?.destructive == true
+        val destructive = browser.catalog?.requestTopics?.firstOrNull { it.topic == topicName }?.destructive == true
         if (destructive && arguments[confirmDestructive] != true) {
             throw JetWhaleMcpArgumentException("'$topicName' is destructive; call again with confirmDestructive: true if sending it is intended")
         }
