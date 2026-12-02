@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "jetwhale": { "type": "sse", "url": "http://localhost:7083/sse" }
+  }
+}
