@@ -2,6 +2,8 @@ package com.kitakkun.jetwhale.plugins.customviews.host
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -111,7 +113,92 @@ class ComponentRendererTest {
         onNodeWithText("asked").assertExists()
     }
 
-    private fun ComposeUiTest.show(view: JsonObject, components: Map<String, JsonObject>): ViewRuntime {
+    @Test
+    fun `a component whose root is itself shows a problem instead of drawing itself without end`() = runComposeUiTest {
+        val runtime = show(
+            json("""{"id": "v", "root": {"type": "Loop"}}"""),
+            components = mapOf("Loop" to json("""{"component": "Loop", "root": {"type": "Loop"}}""")),
+        )
+
+        onNodeWithText("'Loop' contains itself").assertExists()
+        assertEquals(listOf(CheckProblem("/root → Loop/root/type", "'Loop' contains itself")), runtime.problems.toList())
+    }
+
+    @Test
+    fun `a list's per-item text and a button's action parameter are not reported as missing`() = runComposeUiTest {
+        val confirmComponent = json(
+            """
+            {"component": "Confirm", "params": {"onYes": {"type": "action"}},
+             "root": {"type": "Button", "label": "Yes", "onClick": "${'$'}params.onYes"}}
+            """,
+        )
+        val runtime = show(
+            json(
+                """
+                {"id": "v", "local": {"users": [{"name": "Ada"}], "done": false},
+                 "root": {"type": "Column", "children": [
+                   {"type": "List", "items": "${'$'}local.users", "text": "${'$'}.name"},
+                   {"type": "Confirm", "onYes": {"set": "done", "value": true}}
+                 ]}}
+                """,
+            ),
+            components = mapOf("Confirm" to confirmComponent),
+        )
+
+        onNodeWithText("Ada").assertExists()
+        onNodeWithText("Yes").assertExists()
+        assertEquals(emptyList(), runtime.problems.toList())
+    }
+
+    @Test
+    fun `a table's filter searches the row fields a local value names`() = runComposeUiTest {
+        show(
+            json(
+                """
+                {"id": "v", "local": {"rows": [{"name": "Ada"}, {"name": "Alan"}], "fields": ["name"], "query": "ad"},
+                 "root": {"type": "Table", "rows": "${'$'}local.rows", "filter": {"text": "${'$'}local.query", "columns": "${'$'}local.fields"},
+                          "columns": [{"title": "Name", "value": "${'$'}.name"}]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+
+        onNodeWithText("Ada").assertExists()
+        onNodeWithText("Alan").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a column width that is not above 0 is reported, and the column takes one share of the width`() = runComposeUiTest {
+        val runtime = show(
+            json(
+                """
+                {"id": "v", "local": {"rows": [{"name": "Ada"}]},
+                 "root": {"type": "Table", "rows": "${'$'}local.rows", "columns": [{"title": "Name", "value": "${'$'}.name", "width": 0}]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+
+        onNodeWithText("Ada").assertExists()
+        assertEquals(listOf(CheckProblem("/root/columns/0/width", "width is 0, expected a number above 0")), runtime.problems.toList())
+    }
+
+    @Test
+    fun `a component replaced with a new local shows that local's initial value in an open view`() = runComposeUiTest {
+        val components = mutableStateOf(mapOf("Search" to json("""{"component": "Search", "root": {"type": "Text", "text": "no field yet"}}""")))
+        val runtime = show(json("""{"id": "v", "root": {"type": "Search"}}"""), components)
+        onNodeWithText("no field yet").assertExists()
+
+        components.value = mapOf("Search" to json("""{"component": "Search", "local": {"query": "initial"}, "root": {"type": "TextField", "value": "${'$'}local.query"}}"""))
+        waitForIdle()
+
+        onNodeWithText("initial").assertExists()
+        assertEquals(emptyList(), runtime.problems.toList())
+    }
+
+    private fun ComposeUiTest.show(view: JsonObject, components: Map<String, JsonObject>): ViewRuntime = show(view, mutableStateOf(components))
+
+    private fun ComposeUiTest.show(view: JsonObject, components: State<Map<String, JsonObject>>): ViewRuntime {
         lateinit var runtime: ViewRuntime
         setContent {
             val scope = rememberCoroutineScope()
@@ -121,7 +208,7 @@ class ComponentRendererTest {
             }
             JwTheme(darkTheme = false) {
                 Box(Modifier.size(800.dp, 600.dp)) {
-                    if (runtime.started) ComponentRenderer(components, ValueFormatter(ZoneOffset.UTC)).Node(view["root"], runtime.rootScope, "/root", Modifier.size(800.dp, 600.dp))
+                    if (runtime.started) ComponentRenderer(components.value, ValueFormatter(ZoneOffset.UTC)).Node(view["root"], runtime.rootScope, "/root", Modifier.size(800.dp, 600.dp))
                 }
             }
         }

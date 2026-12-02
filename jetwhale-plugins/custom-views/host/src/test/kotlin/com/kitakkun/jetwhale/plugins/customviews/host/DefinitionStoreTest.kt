@@ -66,6 +66,19 @@ class DefinitionStoreTest {
     }
 
     @Test
+    fun `two stores of one namespace over one storage keep each other's saves`() = runTest {
+        val first = DefinitionStore(storage, namespace = "com.example.shop", clock = FixedClock(1_000)).apply { loadDefinitions() }
+        val second = DefinitionStore(storage, namespace = "com.example.shop", clock = FixedClock(2_000)).apply { loadDefinitions() }
+
+        first.saveLocally(DefinitionKind.VIEW, "orders", json("""{"id": "orders", "root": {"type": "Divider"}}"""), imported = false)
+        second.saveLocally(DefinitionKind.VIEW, "flags", json("""{"id": "flags", "root": {"type": "Divider"}}"""), imported = false)
+
+        val reopened = DefinitionStore(storage, namespace = "com.example.shop", clock = FixedClock(3_000)).apply { loadDefinitions() }
+        assertEquals(listOf("orders", "flags"), reopened.definitions.views.map(StoredDefinition::id))
+        assertEquals(listOf("orders", "flags"), second.definitions.views.map(StoredDefinition::id))
+    }
+
+    @Test
     fun `each namespace keeps its own definitions`() = runTest {
         store.saveLocally(DefinitionKind.VIEW, "users", localCopy, imported = false)
 

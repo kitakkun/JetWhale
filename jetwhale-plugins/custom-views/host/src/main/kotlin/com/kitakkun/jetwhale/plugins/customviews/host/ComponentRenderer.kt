@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -101,7 +103,10 @@ internal class ComponentRenderer(
 
     @Composable
     private fun VisibleNode(type: String, props: NodeProps) {
-        props.node.keys.forEach { name -> if (name != "type") ReportWhenMissing(props.scope, "${props.at}/$name", name, props.resolve(name)) }
+        val spec = BUILT_IN_COMPONENTS_BY_NAME[type] ?: jsonComponents[type]?.let(::jsonComponentSpec)
+        props.node.keys
+            .filter { name -> name != "type" && spec?.prop(name)?.let { it.perItem || it.type == PropType.Action } != true }
+            .forEach { name -> ReportWhenMissing(props.scope, "${props.at}/$name", name, props.resolve(name)) }
         if ("visible" in props.node && !props.resolve("visible").isTruthyValue()) return
         when (type) {
             in LAYOUT_TYPES -> LayoutNode(type, props)
@@ -167,7 +172,7 @@ internal class ComponentRenderer(
         val columns = (props.node["columns"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         val filter = props.node["filter"] as? JsonObject
         val filterText = filter?.let { props.scope.resolve(it["text"]).foundValue().toDisplayText() }.orEmpty()
-        val filterFields = (filter?.get("columns") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+        val filterFields = (filter?.let { props.scope.resolve(it["columns"]).foundValue() } as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
         val shown = if (filterText.isBlank()) items else items.filter { row -> filterFields.any { field -> (row as? JsonObject)?.get(field).toDisplayText().contains(filterText, ignoreCase = true) } }
         val selected = props.resolve("selected").foundValue()
         JwTable(
@@ -175,7 +180,7 @@ internal class ComponentRenderer(
             columns = columns.mapIndexed { index, column ->
                 JwTableColumn(
                     header = props.scope.resolve(column["title"]).foundValue().toDisplayText(),
-                    width = JwColumnWidth.Weight((column["width"] as? JsonPrimitive)?.floatOrNull ?: 1f),
+                    width = JwColumnWidth.Weight(columnWeight(column["width"], props.scope, "${props.at}/columns/$index/width")),
                 ) { row ->
                     val cell = props.scope.withItem(row).resolve(column["value"])
                     ReportWhenMissing(props.scope, "${props.at}/columns/$index/value", "value", cell)
@@ -187,6 +192,18 @@ internal class ComponentRenderer(
             onClick = props.node["onSelect"]?.let { action -> { row -> props.scope.runtime.runAction(action, props.scope.withItem(row)) } },
             emptyContent = { JwEmptyState(title = props.text("empty") ?: if (items.isEmpty()) "No rows" else "No rows match '$filterText'") },
         )
+    }
+
+    @Composable
+    private fun columnWeight(width: JsonElement?, scope: EvaluationScope, at: String): Float {
+        if (width == null) return 1f
+        val resolved = scope.resolve(width)
+        ReportWhenMissing(scope, at, "width", resolved)
+        val found = (resolved as? ResolvedValue.Found)?.value ?: return 1f
+        val weight = (found as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.floatOrNull
+        if (weight != null && weight.isFinite() && weight > 0f) return weight
+        LaunchedEffect(at, found) { scope.runtime.reportProblem(at, "width is $found, expected a number above 0") }
+        return 1f
     }
 
     @Composable
@@ -205,8 +222,10 @@ internal class ComponentRenderer(
         LazyColumn(props.rootModifier) {
             itemsIndexed(rows, key = { _, row -> row.key }) { _, row ->
                 val itemScope = props.scope.withItem(row.item)
+                val resolvedText = itemScope.resolve(props.node["text"])
+                ReportWhenMissing(props.scope, "${props.at}/text", "text", resolvedText)
                 JwTreeRow(
-                    text = itemScope.resolve(props.node["text"]).foundValue().toDisplayText(),
+                    text = resolvedText.foundValue().toDisplayText(),
                     depth = row.depth,
                     expandable = !row.children.isNullOrEmpty(),
                     expanded = expanded[row.key] == true,
@@ -370,23 +389,23 @@ internal class ComponentRenderer(
     private fun CustomNode(type: String, props: NodeProps) {
         val component = jsonComponents[type]
         when {
-            component != null -> JsonComponent(component, props)
+            component != null -> JsonComponent(type, component, props)
             '/' in type -> JwStatusLine(text = "'$type' comes from a plugin this host does not have", tone = JwTone.Warning)
             else -> InlineProblem(props.scope, "${props.at}/type", "'$type' is not a component")
         }
     }
 
     /** Whether [node] takes the space its parent leaves, so the parent gives it a weight. */
-    fun fillsSpace(node: JsonElement?): Boolean = fillsSpace(node, expandingTypes = emptySet())
+    fun fillsSpace(node: JsonElement?): Boolean = fillsSpace(node, expandingComponentNames = emptySet())
 
-    private fun fillsSpace(node: JsonElement?, expandingTypes: Set<String>): Boolean {
+    private fun fillsSpace(node: JsonElement?, expandingComponentNames: Set<String>): Boolean {
         val nodeObject = node as? JsonObject ?: return false
         val type = (nodeObject["type"] as? JsonPrimitive)?.contentOrNull ?: return false
         BUILT_IN_COMPONENTS_BY_NAME[type]?.let { spec ->
-            return spec.fillsSpace || (type in CONTAINER_TYPES && (nodeObject["children"] as? JsonArray).orEmpty().any { fillsSpace(it, expandingTypes) })
+            return spec.fillsSpace || (type in CONTAINER_TYPES && (nodeObject["children"] as? JsonArray).orEmpty().any { fillsSpace(it, expandingComponentNames) })
         }
         val component = jsonComponents[type] ?: return false
-        return type !in expandingTypes && fillsSpace(component["root"], expandingTypes + type)
+        return type !in expandingComponentNames && fillsSpace(component["root"], expandingComponentNames + type)
     }
 
     @Composable
@@ -421,7 +440,9 @@ internal class ComponentRenderer(
     }
 
     @Composable
-    private fun JsonComponent(component: JsonObject, props: NodeProps) {
+    private fun JsonComponent(type: String, component: JsonObject, props: NodeProps) {
+        val expandingComponentNames = LocalExpandingComponentNames.current
+        if (type in expandingComponentNames) return InlineProblem(props.scope, "${props.at}/type", "'$type' contains itself")
         val scope = props.scope
         val componentName = (component["component"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val params = (component["params"] as? JsonObject).orEmpty().mapValues { (paramName, declaration) ->
@@ -434,7 +455,9 @@ internal class ComponentRenderer(
         }
         val locals = scope.runtime.instanceLocals(props.at, (component["local"] as? JsonObject) ?: JsonObject(emptyMap()))
         val componentScope = EvaluationScope(scope.runtime, readsData = false, locals = locals, item = null, hasItem = false, params = params)
-        Node(component["root"], componentScope, "${props.at} → $componentName/root", props.rootModifier)
+        CompositionLocalProvider(LocalExpandingComponentNames provides expandingComponentNames + type) {
+            Node(component["root"], componentScope, "${props.at} → $componentName/root", props.rootModifier)
+        }
     }
 
     /** Draws [content] with the value of [name], or the state that stands in for it: loading, failed or missing. */
@@ -478,6 +501,7 @@ internal class ComponentRenderer(
         val COLLECTION_TYPES = setOf("KeyValueList", "Table", "Tree", "List", "CodeBlock")
         val INDICATOR_TYPES = setOf("Text", "SectionHeader", "Tag", "StatusDot", "CountBadge", "Banner", "EmptyState", "ProgressIndicator")
         val INPUT_TYPES = setOf("Button", "IconButton", "TextField", "Checkbox", "Switch", "Dropdown", "SegmentedButtons")
+        val LocalExpandingComponentNames = compositionLocalOf<Set<String>> { emptySet() }
     }
 }
 
