@@ -114,6 +114,7 @@ class ItemRunner(
         for (ref in item.given) {
             val stateOutcome = stateReacher.reach(ref, actors.targets, actors.bindings, evidenceDirectory)
             attempt.addState(stateOutcome.record)
+            stateOutcome.guardViolation?.let { return attempt.endedResult(ItemOutcome.Blocked, blockedReason = "guard: $it", skipReason = null, guardViolation = it) }
             stateOutcome.unsupportedPlatformReason?.let { return attempt.endedResult(ItemOutcome.Skipped, blockedReason = it, skipReason = SkipReason.PlatformUnavailable, guardViolation = null) }
             if (!stateOutcome.record.reached) return attempt.endedResult(ItemOutcome.Blocked, blockedReason = "state: ${ref.state} on ${ref.on}: ${stateOutcome.record.detail}", skipReason = null, guardViolation = null)
         }

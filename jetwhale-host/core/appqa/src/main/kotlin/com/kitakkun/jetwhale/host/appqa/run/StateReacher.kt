@@ -21,8 +21,10 @@ import java.nio.file.Path
  *
  * @property unsupportedPlatformReason Set for a built-in state the actor's platform cannot reach, which
  *   skips the item rather than blocking it.
+ * @property guardViolation Set when the app called a host the guard does not allow while the state was
+ *   being reached; the run stops.
  */
-data class StateOutcome(val record: StateRunRecord, val unsupportedPlatformReason: String?)
+data class StateOutcome(val record: StateRunRecord, val unsupportedPlatformReason: String?, val guardViolation: String?)
 
 /**
  * Reaches named states on an actor before an item runs, and on its own for a caller that only
@@ -50,13 +52,14 @@ class StateReacher(
         }
         val context = RecipeContext(target, StepBinding(targets) { name -> if (name == RECIPE_ACTOR) ref.on else name }, scope, evidenceDirectory.resolve("state-${ref.state}"), mutableListOf())
         definition.recipe.forEachIndexed { index, step ->
-            runRecipeStep(step, context)?.let { reason -> return failed(ref, "recipe step $index: $reason", context.operationRecords) }
+            runRecipeStep(step, context)?.let { reason -> return failed(ref, "recipe step $index: $reason", context.operationRecords).copy(guardViolation = context.guardViolation) }
         }
         val check = definition.check
         val detail = if (check == null) "recipe ran" else checkState(check, context)
         return StateOutcome(
             record = StateRunRecord(on = ref.on, state = ref.state, reached = detail != null, detail = detail ?: "the recipe ran, but the state's check did not hold", operations = context.operationRecords),
             unsupportedPlatformReason = null,
+            guardViolation = context.guardViolation,
         )
     }
 
@@ -64,7 +67,8 @@ class StateReacher(
     private suspend fun checkState(check: Condition, context: RecipeContext): String? {
         val checkStep = ScenarioStep(on = RECIPE_ACTOR, action = null, until = null, expectations = listOf(check), captures = emptyList(), timeoutMillis = null, note = null)
         val checked = stepExecutor.runStep(checkStep, index = 0, binding = context.binding, scope = context.scope, evidenceDirectory = context.evidenceDirectory.resolve("check"))
-        return "reached and checked".takeIf { checked.record.outcome == StepOutcome.Passed }
+        checked.guardViolation?.let { context.guardViolation = it }
+        return "reached and checked".takeIf { checked.record.outcome == StepOutcome.Passed && checked.guardViolation == null }
     }
 
     private class RecipeContext(
@@ -73,7 +77,9 @@ class StateReacher(
         val scope: ResolutionScope,
         val evidenceDirectory: Path,
         val operationRecords: MutableList<OpRunRecord>,
-    )
+    ) {
+        var guardViolation: String? = null
+    }
 
     /** Runs one recipe step; returns why it failed, or null when it succeeded. */
     private suspend fun runRecipeStep(step: RecipeStep, context: RecipeContext): String? = when (step) {
@@ -94,7 +100,8 @@ class StateReacher(
 
         is RecipeStep.Steps -> step.steps.withIndex().firstNotNullOfOrNull { (index, recipeStep) ->
             val result = stepExecutor.runStep(recipeStep, index, context.binding, context.scope, context.evidenceDirectory)
-            result.blockedReason ?: "step $index ${result.record.outcome.name.lowercase()}: ${result.record.failures.joinToString("; ")}${result.record.stop?.message.orEmpty()}"
+            result.guardViolation?.let { context.guardViolation = it }
+            result.guardViolation?.let { "guard: $it" } ?: result.blockedReason ?: "step $index ${result.record.outcome.name.lowercase()}: ${result.record.failures.joinToString("; ")}${result.record.stop?.message.orEmpty()}"
                 .takeUnless { result.record.outcome == StepOutcome.Passed }
         }
     }
@@ -107,6 +114,7 @@ class StateReacher(
             return StateOutcome(
                 record = StateRunRecord(on = ref.on, state = ref.state, reached = false, detail = "needs an Android actor with 'deviceSerial' and 'androidPackage'", operations = emptyList()),
                 unsupportedPlatformReason = "${ref.state} is implemented for Android actors that name 'deviceSerial' and 'androidPackage'",
+                guardViolation = null,
             )
         }
         if (!commandsAllowed) {
@@ -122,12 +130,14 @@ class StateReacher(
         return StateOutcome(
             record = StateRunRecord(on = ref.on, state = ref.state, reached = result.succeeded, detail = if (result.succeeded) "done through adb" else "adb failed", operations = listOf(record)),
             unsupportedPlatformReason = null,
+            guardViolation = null,
         )
     }
 
     private fun failed(ref: StateRef, detail: String, operationRecords: List<OpRunRecord>) = StateOutcome(
         record = StateRunRecord(on = ref.on, state = ref.state, reached = false, detail = detail, operations = operationRecords),
         unsupportedPlatformReason = null,
+        guardViolation = null,
     )
 }
 
