@@ -74,6 +74,22 @@ class AppQaProject(val projectDirectory: Path) {
      * uniqueness of item ids across the project's committed scenarios.
      */
     fun readScenarios(path: Path, config: AppQaConfig): ScenarioReadings {
+        val readings = readScenarioFiles(path, config)
+        val problems = readings.problems + duplicateItemIdProblems(readings.scenarios)
+        return ScenarioReadings(readings.scenarios.takeIf { problems.isEmpty() }.orEmpty(), problems, readings.warnings)
+    }
+
+    /**
+     * Reads the copies of its scenarios a run keeps in [directory]. Their item ids repeat those of the
+     * committed scenarios they were copied from, so they are not checked against the project's.
+     */
+    fun readScenarioCopies(directory: Path, config: AppQaConfig): ScenarioReadings {
+        val readings = readScenarioFiles(directory, config)
+        return ScenarioReadings(readings.scenarios.takeIf { readings.problems.isEmpty() }.orEmpty(), readings.problems, readings.warnings)
+    }
+
+    /** Every scenario at [path] that reads, with the problems of those that do not. */
+    private fun readScenarioFiles(path: Path, config: AppQaConfig): ScenarioReadings {
         val files = if (path.isDirectory()) Files.list(path).use { stream -> stream.filter { it.extension == "json" }.sorted().toList() } else listOf(path)
         val reader = ScenarioReader(vocabularyOf(config))
         val problems = mutableListOf<FileProblem>()
@@ -88,8 +104,7 @@ class AppQaProject(val projectDirectory: Path) {
                 LoadedScenario(scenario, file, sha256(Files.readAllBytes(file)), itemJson.mapValues { sha256(it.value.toString().toByteArray()) }, itemJson)
             }
         }
-        problems += duplicateItemIdProblems(loadedScenarios)
-        return ScenarioReadings(loadedScenarios.takeIf { problems.isEmpty() }.orEmpty(), problems, warnings)
+        return ScenarioReadings(loadedScenarios, problems, warnings)
     }
 
     private fun duplicateItemIdProblems(loadedScenarios: List<LoadedScenario>): List<FileProblem> {

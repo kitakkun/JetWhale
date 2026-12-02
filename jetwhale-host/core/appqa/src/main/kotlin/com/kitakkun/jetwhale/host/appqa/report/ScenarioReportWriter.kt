@@ -47,7 +47,7 @@ class ScenarioReportWriter {
         val project = AppQaProject.containing(runDirectory) ?: return emptyList()
         val scenarioCopiesDirectory = runDirectory.resolve("scenarios")
         if (config == null || !Files.isDirectory(scenarioCopiesDirectory)) return emptyList()
-        return project.readScenarios(scenarioCopiesDirectory, config).scenarios.map(LoadedScenario::scenario)
+        return project.readScenarioCopies(scenarioCopiesDirectory, config).scenarios.map(LoadedScenario::scenario)
     }
 
     private inline fun <reified T> readAgentFile(runDirectory: Path, fileName: String): T? {
