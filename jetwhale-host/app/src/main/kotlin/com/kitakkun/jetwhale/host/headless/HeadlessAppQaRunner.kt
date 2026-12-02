@@ -53,6 +53,7 @@ class HeadlessAppQaRunner(
 ) {
     suspend fun run(options: AppQaRunOptions, diff: AppQaDiff?): AppQaExitCode {
         val scenarioPath = Path.of(options.scenarioPath).toAbsolutePath().normalize()
+        if (!Files.exists(scenarioPath)) return refuse("$scenarioPath does not exist; relative paths resolve against ${Path.of("").toAbsolutePath()}")
         val project = AppQaProject.containing(scenarioPath) ?: return refuse("no .jetwhale/app-qa directory contains $scenarioPath")
         val config = project.readConfig().config ?: return refuse("the config has problems; run jetwhale.validateScenario for the list")
         val scenarioReadings = project.readScenarios(scenarioPath, config)
