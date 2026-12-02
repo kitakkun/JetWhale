@@ -43,10 +43,10 @@ class EvidenceMasker(
         return when (element) {
             is JsonObject -> JsonObject(
                 element.mapValues { (key, value) ->
-                    val childAt = "$at/${key.replace("~", "~0").replace("/", "~1")}"
+                    val childAt = "$at/${pointerTokenOf(key)}"
                     when {
-                        key in rules.jsonFields -> JsonPrimitive(MASK)
-                        key == "headers" && value is JsonObject -> maskHeaders(value)
+                        key in rules.jsonFields || childAt in pointers -> JsonPrimitive(MASK)
+                        key == "headers" && value is JsonObject -> maskHeaders(value, childAt, pointers)
                         else -> mask(value, childAt, pointers)
                     }
                 },
@@ -58,8 +58,8 @@ class EvidenceMasker(
         }
     }
 
-    private fun maskHeaders(headers: JsonObject): JsonObject = JsonObject(
-        headers.mapValues { (name, value) -> if (name.lowercase() in rules.headers) JsonPrimitive(MASK) else mask(value, "", emptySet()) },
+    private fun maskHeaders(headers: JsonObject, at: String, pointers: Set<String>): JsonObject = JsonObject(
+        headers.mapValues { (name, value) -> if (name.lowercase() in rules.headers) JsonPrimitive(MASK) else mask(value, "$at/${pointerTokenOf(name)}", pointers) },
     )
 
     private fun maskStringValue(text: String): String {
@@ -71,3 +71,5 @@ class EvidenceMasker(
         return maskText(text)
     }
 }
+
+private fun pointerTokenOf(key: String): String = key.replace("~", "~0").replace("/", "~1")

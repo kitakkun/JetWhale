@@ -46,4 +46,19 @@ class EvidenceMaskerTest {
 
         assertEquals("""{"session":{"id":"abc"}}""", masked.toString())
     }
+
+    @Test
+    fun `a JSON Pointer reaches into headers and can take the whole header object`() {
+        val pointerMasker = EvidenceMasker(
+            MaskingRules(headers = emptySet(), jsonFields = emptySet(), jsonPointers = listOf("#/request/headers/X-Session", "#/response/headers"), patterns = emptyList()),
+            resolver::resolvedSecrets,
+        )
+
+        val masked = pointerMasker.maskJson(
+            Json.parseToJsonElement("""{"request": {"headers": {"X-Session": "abc", "Accept": "json"}}, "response": {"headers": {"Set-Cookie": "id=1"}}}"""),
+            providerId = "com.example.inspector",
+        )
+
+        assertEquals("""{"request":{"headers":{"X-Session":"***","Accept":"json"}},"response":{"headers":"***"}}""", masked.toString())
+    }
 }
