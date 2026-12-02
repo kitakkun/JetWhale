@@ -1,0 +1,151 @@
+{
+  "$schema": "../../../plugins/jetwhale/skills/app-qa/schemas/scenario.schema.json",
+  "formatVersion": 1,
+  "id": "demo-compose-nodes",
+  "title": "The demo's Compose nodes screen",
+  "items": [
+    {
+      "id": "text-field-takes-input",
+      "title": "The editable field keeps what is typed",
+      "intent": "Setting the editable field's text shows that text in the field.",
+      "source": [
+        {
+          "spec": "demo/shared/src/commonMain/kotlin/com/kitakkun/jetwhale/demo/shared/ComposeNodeTestScreen.kt#demo-text-field"
+        }
+      ],
+      "steps": [
+        {
+          "until": {
+            "node": {
+              "testTag": "demo-text-field"
+            }
+          }
+        },
+        {
+          "do": {
+            "node": {
+              "testTag": "demo-text-field"
+            },
+            "action": "SetText",
+            "text": "hello from app QA"
+          },
+          "expect": [
+            {
+              "node": {
+                "testTag": "demo-text-field"
+              },
+              "has": {
+                "editableText": "hello from app QA"
+              }
+            }
+          ]
+        }
+      ],
+      "given": [
+        "composeNodesAtTop"
+      ]
+    },
+    {
+      "id": "dialog-opens-and-closes",
+      "title": "The dialog opens as its own root and closes",
+      "intent": "Opening the dialog shows its close button; closing it removes the button again.",
+      "source": [
+        {
+          "spec": "demo/shared/src/commonMain/kotlin/com/kitakkun/jetwhale/demo/shared/ComposeNodeTestScreen.kt#open-dialog-button"
+        }
+      ],
+      "steps": [
+        {
+          "do": {
+            "node": {
+              "testTag": "compose-nodes-list"
+            },
+            "action": "ScrollToIndex",
+            "index": 8
+          },
+          "until": {
+            "node": {
+              "testTag": "open-dialog-button"
+            }
+          }
+        },
+        {
+          "do": {
+            "node": {
+              "testTag": "open-dialog-button"
+            },
+            "action": "Click"
+          },
+          "expect": [
+            {
+              "node": {
+                "testTag": "dialog-close-button"
+              }
+            }
+          ]
+        },
+        {
+          "do": {
+            "node": {
+              "testTag": "dialog-close-button"
+            },
+            "action": "Click"
+          },
+          "expect": [
+            {
+              "node": {
+                "testTag": "dialog-close-button"
+              },
+              "absent": true
+            }
+          ]
+        }
+      ],
+      "given": [
+        "composeNodesAtTop"
+      ]
+    },
+    {
+      "id": "increment-counts-clicks",
+      "title": "The increment button counts clicks",
+      "intent": "Clicking the increment button reports the clicks on the button.",
+      "source": [
+        {
+          "spec": "demo/shared/src/commonMain/kotlin/com/kitakkun/jetwhale/demo/shared/ComposeNodeTestScreen.kt#increment-button"
+        }
+      ],
+      "steps": [
+        {
+          "do": {
+            "node": {
+              "testTag": "increment-button"
+            },
+            "action": "Click"
+          },
+          "expect": [
+            {
+              "node": {
+                "testTag": "increment-button"
+              },
+              "has": {
+                "textContains": "time(s)"
+              }
+            }
+          ],
+          "capture": [
+            {
+              "as": "clicks",
+              "node": {
+                "testTag": "increment-button"
+              },
+              "regex": "Clicked (\\d+)"
+            }
+          ]
+        }
+      ],
+      "given": [
+        "composeNodesAtTop"
+      ]
+    }
+  ]
+}
