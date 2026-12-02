@@ -60,18 +60,18 @@ data class TopicEvent(
  *
  * @property namespace The app's own name for its definitions; the host saves them under it.
  * @property bundle The definitions the app carries, in the bundle format, or null when it carries none.
- * @property requests The requests the app answers.
- * @property receivedEvents The events the app handles when the host sends them.
- * @property sentEvents The events the app declared it sends.
+ * @property requestTopics The topics the app answers requests on.
+ * @property receivedEventTopics The topics of the events the app handles when the host sends them.
+ * @property sentEventTopics The topics of the events the app declared it sends.
  */
 @SerialName("customviews/catalog")
 @Serializable
 data class TopicCatalog(
     val namespace: String,
     val bundle: JsonObject?,
-    val requests: List<RequestTopic>,
-    val receivedEvents: List<EventTopic>,
-    val sentEvents: List<EventTopic>,
+    val requestTopics: List<RequestTopic>,
+    val receivedEventTopics: List<EventTopic>,
+    val sentEventTopics: List<EventTopic>,
 )
 
 /**

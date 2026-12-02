@@ -89,9 +89,9 @@ public final class com/kitakkun/jetwhale/plugins/customviews/protocol/TopicCatal
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBundle ()Lkotlinx/serialization/json/JsonObject;
 	public final fun getNamespace ()Ljava/lang/String;
-	public final fun getReceivedEvents ()Ljava/util/List;
-	public final fun getRequests ()Ljava/util/List;
-	public final fun getSentEvents ()Ljava/util/List;
+	public final fun getReceivedEventTopics ()Ljava/util/List;
+	public final fun getRequestTopics ()Ljava/util/List;
+	public final fun getSentEventTopics ()Ljava/util/List;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

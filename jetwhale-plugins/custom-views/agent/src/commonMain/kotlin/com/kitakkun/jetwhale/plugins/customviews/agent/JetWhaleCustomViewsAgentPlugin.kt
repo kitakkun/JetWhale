@@ -74,17 +74,13 @@ class JetWhaleCustomViewsAgentPlugin(private val namespace: String) : JetWhaleAg
     override val pluginId: String get() = CUSTOM_VIEWS_PLUGIN_ID
     override val pluginVersion: String get() = "1.0.0"
 
-    // Events the app sends while the host is away reach it on reconnect, so a view opened then still
-    // shows the latest value.
     override val offlineEventBufferCapacity: Int = OFFLINE_EVENT_BUFFER_CAPACITY
 
-    // A payload field the typed handler does not declare fails the request rather than being
-    // dropped, so a misspelled field reaches the sender as an error.
     private val json = Json {
         ignoreUnknownKeys = false
         encodeDefaults = true
     }
-    private val offered = MutableStateFlow(OfferedTopics(registrations = emptyList(), bundle = null))
+    private val offeredTopics = MutableStateFlow(OfferedTopics(registrations = emptyList(), bundle = null))
     private val activeScope = MutableStateFlow<CoroutineScope?>(null)
 
     /**
@@ -99,7 +95,6 @@ class JetWhaleCustomViewsAgentPlugin(private val namespace: String) : JetWhaleAg
      * Answers requests on [topic] with [answer]. The payload is decoded as [P] and the reply encoded
      * from [R], and the catalog the host reads carries both as JSON Schema.
      */
-    // Erased, it would clash with the untyped onRequest on the JVM.
     @JvmName("onTypedRequest")
     inline fun <reified P, reified R> onRequest(topic: String, description: String? = null, destructive: Boolean = false, noinline answer: suspend (P) -> R): TopicRegistration = onRequest(topic, description, destructive, serializer<P>(), serializer<R>(), answer)
 
@@ -166,7 +161,7 @@ class JetWhaleCustomViewsAgentPlugin(private val namespace: String) : JetWhaleAg
         } catch (e: SerializationException) {
             throw IllegalArgumentException("the bundle is not valid JSON: ${e.message}", e)
         } ?: throw IllegalArgumentException("the bundle must be a JSON object, as the host exports it")
-        offered.update { it.copy(bundle = bundle) }
+        offeredTopics.update { it.copy(bundle = bundle) }
     }
 
     override fun JetWhaleMessageHandlers.configure() {
@@ -179,8 +174,8 @@ class JetWhaleCustomViewsAgentPlugin(private val namespace: String) : JetWhaleAg
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         activeScope.value = scope
         scope.launch {
-            // The host asks for the whole catalog when it connects; only later changes are news.
-            offered.map { catalog() }.distinctUntilChanged().drop(1).collect { messenger.trySend(TopicsChanged(it)) }
+            // The host lists the topics itself on every connect; only later changes are pushed.
+            offeredTopics.map { catalog() }.distinctUntilChanged().drop(1).collect { messenger.trySend(TopicsChanged(it)) }
         }
     }
 
@@ -192,20 +187,20 @@ class JetWhaleCustomViewsAgentPlugin(private val namespace: String) : JetWhaleAg
     /** What the app offers right now, as the host reads it. For tests of code that registers topics. */
     @InternalJetWhaleApi
     fun catalog(): TopicCatalog {
-        val effective = offered.value.registrations.effective()
+        val effectiveRegistrations = offeredTopics.value.registrations.latestPerTopicAndKind()
         return TopicCatalog(
             namespace = namespace,
-            bundle = offered.value.bundle,
-            requests = effective.filterIsInstance<RequestRegistration>().map { RequestTopic(it.topic, it.description, it.destructive, it.payloadSchema, it.replySchema) },
-            receivedEvents = effective.filterIsInstance<ReceivedEventRegistration>().map { EventTopic(it.topic, it.description, it.payloadSchema) },
-            sentEvents = effective.filterIsInstance<SentEventRegistration>().map { EventTopic(it.topic, it.description, it.payloadSchema) },
+            bundle = offeredTopics.value.bundle,
+            requestTopics = effectiveRegistrations.filterIsInstance<RequestRegistration>().map { RequestTopic(it.topic, it.description, it.destructive, it.payloadSchema, it.replySchema) },
+            receivedEventTopics = effectiveRegistrations.filterIsInstance<ReceivedEventRegistration>().map { EventTopic(it.topic, it.description, it.payloadSchema) },
+            sentEventTopics = effectiveRegistrations.filterIsInstance<SentEventRegistration>().map { EventTopic(it.topic, it.description, it.payloadSchema) },
         )
     }
 
     /** Answers [request] with the handler registered for its topic now. */
     @InternalJetWhaleApi
     suspend fun answer(request: TopicRequest): TopicReply {
-        val registrations = offered.value.registrations
+        val registrations = offeredTopics.value.registrations
         val handler = registrations.lastOrNull { it is RequestRegistration && it.topic == request.topic } as RequestRegistration?
             ?: return TopicReply(payload = null, error = missingRequestMessage(request.topic, registrations))
         if (handler.destructive && !request.confirmedDestructive) {
@@ -223,17 +218,17 @@ class JetWhaleCustomViewsAgentPlugin(private val namespace: String) : JetWhaleAg
     /** Hands [event] to the handler registered for its topic now; an event nobody handles is dropped. */
     @InternalJetWhaleApi
     suspend fun receive(event: TopicEvent) {
-        val handler = offered.value.registrations.lastOrNull { it is ReceivedEventRegistration && it.topic == event.topic } as ReceivedEventRegistration? ?: return
+        val handler = offeredTopics.value.registrations.lastOrNull { it is ReceivedEventRegistration && it.topic == event.topic } as ReceivedEventRegistration? ?: return
         handler.receive(event.payload)
     }
 
-    private fun register(registration: TopicHandlerRegistration): TopicRegistration {
-        offered.update { current ->
+    private fun register(registration: RegisteredTopic): TopicRegistration {
+        offeredTopics.update { current ->
             val clash = current.registrations.firstOrNull { it.topic == registration.topic && it.isHandledByApp && registration.isHandledByApp && it::class != registration::class }
-            require(clash == null) { "'${registration.topic}' is already registered as ${clash?.kindName}; a topic the app handles is either a request or an event" }
+            require(clash == null) { "'${registration.topic}' is already registered as ${clash?.kindPhrase}; a topic the app handles is either a request or an event" }
             current.copy(registrations = current.registrations + registration)
         }
-        return TopicRegistration { offered.update { current -> current.copy(registrations = current.registrations.filterNot { it === registration }) } }
+        return TopicRegistration { offeredTopics.update { current -> current.copy(registrations = current.registrations.filterNot { it === registration }) } }
     }
 
     private fun sendEvent(topic: String, payload: JsonElement) {
@@ -247,12 +242,12 @@ class JetWhaleCustomViewsAgentPlugin(private val namespace: String) : JetWhaleAg
         throw IllegalArgumentException("the payload does not fit '$topic': ${e.message}", e)
     }
 
-    private fun missingRequestMessage(topic: String, registrations: List<TopicHandlerRegistration>): String {
+    private fun missingRequestMessage(topic: String, registrations: List<RegisteredTopic>): String {
         if (registrations.any { it is ReceivedEventRegistration && it.topic == topic }) {
             return "'$topic' is an event the app receives, not a request; send it as an event"
         }
-        val answered = registrations.filterIsInstance<RequestRegistration>().map(RequestRegistration::topic).distinct()
-        return "the app answers no request on '$topic'" + if (answered.isEmpty()) "" else "; it answers: ${answered.joinToString()}"
+        val answeredTopics = registrations.filterIsInstance<RequestRegistration>().map(RequestRegistration::topic).distinct()
+        return "the app answers no request on '$topic'" + if (answeredTopics.isEmpty()) "" else "; it answers: ${answeredTopics.joinToString()}"
     }
 
     private companion object {
@@ -289,17 +284,17 @@ class TopicEventSender<P> internal constructor(
 }
 
 private data class OfferedTopics(
-    val registrations: List<TopicHandlerRegistration>,
+    val registrations: List<RegisteredTopic>,
     val bundle: JsonObject?,
 )
 
-private sealed class TopicHandlerRegistration {
+private sealed class RegisteredTopic {
     abstract val topic: String
     abstract val description: String?
 
     /** Whether the app answers or receives messages on this topic, rather than sending them. */
     abstract val isHandledByApp: Boolean
-    abstract val kindName: String
+    abstract val kindPhrase: String
 }
 
 private class RequestRegistration(
@@ -309,9 +304,9 @@ private class RequestRegistration(
     val payloadSchema: JsonObject?,
     val replySchema: JsonObject?,
     val answer: suspend (JsonElement) -> JsonElement,
-) : TopicHandlerRegistration() {
+) : RegisteredTopic() {
     override val isHandledByApp: Boolean get() = true
-    override val kindName: String get() = "a request"
+    override val kindPhrase: String get() = "a request"
 }
 
 private class ReceivedEventRegistration(
@@ -319,22 +314,22 @@ private class ReceivedEventRegistration(
     override val description: String?,
     val payloadSchema: JsonObject?,
     val receive: suspend (JsonElement) -> Unit,
-) : TopicHandlerRegistration() {
+) : RegisteredTopic() {
     override val isHandledByApp: Boolean get() = true
-    override val kindName: String get() = "an event the app receives"
+    override val kindPhrase: String get() = "an event the app receives"
 }
 
 private class SentEventRegistration(
     override val topic: String,
     override val description: String?,
     val payloadSchema: JsonObject?,
-) : TopicHandlerRegistration() {
+) : RegisteredTopic() {
     override val isHandledByApp: Boolean get() = false
-    override val kindName: String get() = "an event the app sends"
+    override val kindPhrase: String get() = "an event the app sends"
 }
 
 /** One registration per topic and kind: the latest, which handles the topic until it is removed. */
-private fun List<TopicHandlerRegistration>.effective(): List<TopicHandlerRegistration> = asReversed()
+private fun List<RegisteredTopic>.latestPerTopicAndKind(): List<RegisteredTopic> = asReversed()
     .distinctBy { it.topic to it::class }
     .asReversed()
 
@@ -342,17 +337,17 @@ private fun List<TopicHandlerRegistration>.effective(): List<TopicHandlerRegistr
  * The JSON Schema of the JSON that kotlinx.serialization reads and writes for this descriptor. A
  * polymorphic or contextual type is left open (`{}`), since its JSON shape is not known here.
  */
-private fun SerialDescriptor.toJsonSchema(): JsonObject = toJsonSchema(enclosingClasses = mutableSetOf())
+private fun SerialDescriptor.toJsonSchema(): JsonObject = toJsonSchema(enclosingClassSerialNames = mutableSetOf())
 
-private fun SerialDescriptor.toJsonSchema(enclosingClasses: MutableSet<String>): JsonObject {
+private fun SerialDescriptor.toJsonSchema(enclosingClassSerialNames: MutableSet<String>): JsonObject {
     val schema = when (kind) {
-        is PrimitiveKind.STRING, is PrimitiveKind.CHAR -> typeOnly("string")
+        is PrimitiveKind.STRING, is PrimitiveKind.CHAR -> typeOnlySchema("string")
 
-        is PrimitiveKind.BYTE, is PrimitiveKind.SHORT, is PrimitiveKind.INT, is PrimitiveKind.LONG -> typeOnly("integer")
+        is PrimitiveKind.BYTE, is PrimitiveKind.SHORT, is PrimitiveKind.INT, is PrimitiveKind.LONG -> typeOnlySchema("integer")
 
-        is PrimitiveKind.FLOAT, is PrimitiveKind.DOUBLE -> typeOnly("number")
+        is PrimitiveKind.FLOAT, is PrimitiveKind.DOUBLE -> typeOnlySchema("number")
 
-        is PrimitiveKind.BOOLEAN -> typeOnly("boolean")
+        is PrimitiveKind.BOOLEAN -> typeOnlySchema("boolean")
 
         is SerialKind.ENUM -> buildJsonObject {
             put("type", "string")
@@ -361,41 +356,42 @@ private fun SerialDescriptor.toJsonSchema(enclosingClasses: MutableSet<String>):
 
         is StructureKind.LIST -> buildJsonObject {
             put("type", "array")
-            put("items", getElementDescriptor(0).toJsonSchema(enclosingClasses))
+            put("items", getElementDescriptor(0).toJsonSchema(enclosingClassSerialNames))
         }
 
-        // Element 0 is the key descriptor, element 1 the value descriptor.
+        // A map descriptor's element 0 is the key and element 1 the value.
         is StructureKind.MAP -> buildJsonObject {
             put("type", "object")
-            put("additionalProperties", getElementDescriptor(1).toJsonSchema(enclosingClasses))
+            put("additionalProperties", getElementDescriptor(1).toJsonSchema(enclosingClassSerialNames))
         }
 
-        is StructureKind.CLASS, is StructureKind.OBJECT -> classSchema(enclosingClasses)
+        is StructureKind.CLASS, is StructureKind.OBJECT -> classSchema(enclosingClassSerialNames)
 
         else -> JsonObject(emptyMap())
     }
     val type = schema["type"] ?: return schema
     if (!isNullable) return schema
-    // enum constrains on top of type, so a nullable enum lists null among its values too.
+    // JSON Schema checks enum separately from type, so a nullable enum lists null too.
     val nullableEnum = (schema["enum"] as? JsonArray)?.let { "enum" to JsonArray(it + JsonNull) }
     return JsonObject(schema + ("type" to JsonArray(listOf(type, JsonPrimitive("null")))) + listOfNotNull(nullableEnum))
 }
 
-private fun SerialDescriptor.classSchema(enclosingClasses: MutableSet<String>): JsonObject {
-    // A class that contains itself is described once; the inner occurrence is left open.
-    if (!enclosingClasses.add(serialName.removeSuffix("?"))) return typeOnly("object")
+private fun SerialDescriptor.classSchema(enclosingClassSerialNames: MutableSet<String>): JsonObject {
+    // kotlinx.serialization appends "?" to the serialName of a nullable descriptor.
+    val classSerialName = serialName.removeSuffix("?")
+    if (!enclosingClassSerialNames.add(classSerialName)) return typeOnlySchema("object")
     try {
         return buildJsonObject {
             put("type", "object")
             putJsonObject("properties") {
-                for (index in 0 until elementsCount) put(getElementName(index), getElementDescriptor(index).toJsonSchema(enclosingClasses))
+                for (index in 0 until elementsCount) put(getElementName(index), getElementDescriptor(index).toJsonSchema(enclosingClassSerialNames))
             }
             val required = (0 until elementsCount).filterNot(::isElementOptional).map(::getElementName)
             if (required.isNotEmpty()) putJsonArray("required") { required.forEach { add(it) } }
         }
     } finally {
-        enclosingClasses.remove(serialName.removeSuffix("?"))
+        enclosingClassSerialNames.remove(classSerialName)
     }
 }
 
-private fun typeOnly(type: String): JsonObject = buildJsonObject { put("type", type) }
+private fun typeOnlySchema(type: String): JsonObject = buildJsonObject { put("type", type) }

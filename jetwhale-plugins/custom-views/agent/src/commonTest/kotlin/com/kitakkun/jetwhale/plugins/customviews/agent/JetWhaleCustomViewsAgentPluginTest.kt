@@ -32,13 +32,13 @@ class JetWhaleCustomViewsAgentPluginTest {
         val catalog = plugin.catalog()
 
         assertEquals("com.example.shop", catalog.namespace)
-        assertEquals(listOf("users/list" to false, "user/resetPassword" to true), catalog.requests.map { it.topic to it.destructive })
-        assertEquals("Every user", catalog.requests.first().description)
-        assertEquals(listOf("log/setLevel"), catalog.receivedEvents.map(EventTopic::topic))
-        assertEquals(listOf("users/changed"), catalog.sentEvents.map(EventTopic::topic))
-        assertNull(catalog.requests.first().payloadSchema)
-        assertEquals<JsonElement?>(Json.parseToJsonElement("""{"type":"object","properties":{"userId":{"type":"string"}},"required":["userId"]}"""), catalog.requests.last().payloadSchema)
-        assertEquals<JsonElement?>(Json.parseToJsonElement("""{"type":"object","properties":{"userId":{"type":"integer"}},"required":["userId"]}"""), catalog.sentEvents.single().payloadSchema)
+        assertEquals(listOf("users/list" to false, "user/resetPassword" to true), catalog.requestTopics.map { it.topic to it.destructive })
+        assertEquals("Every user", catalog.requestTopics.first().description)
+        assertEquals(listOf("log/setLevel"), catalog.receivedEventTopics.map(EventTopic::topic))
+        assertEquals(listOf("users/changed"), catalog.sentEventTopics.map(EventTopic::topic))
+        assertNull(catalog.requestTopics.first().payloadSchema)
+        assertEquals<JsonElement?>(Json.parseToJsonElement("""{"type":"object","properties":{"userId":{"type":"string"}},"required":["userId"]}"""), catalog.requestTopics.last().payloadSchema)
+        assertEquals<JsonElement?>(Json.parseToJsonElement("""{"type":"object","properties":{"userId":{"type":"integer"}},"required":["userId"]}"""), catalog.sentEventTopics.single().payloadSchema)
     }
 
     @Test
@@ -90,10 +90,10 @@ class JetWhaleCustomViewsAgentPluginTest {
             it
         }
 
-        val refused = plugin.answer(TopicRequest("db/wipe", JsonObject(emptyMap()), confirmedDestructive = false))
+        val refusedReply = plugin.answer(TopicRequest("db/wipe", JsonObject(emptyMap()), confirmedDestructive = false))
         plugin.answer(TopicRequest("db/wipe", JsonObject(emptyMap()), confirmedDestructive = true))
 
-        assertEquals("'db/wipe' is destructive and the request was not confirmed", refused.error)
+        assertEquals("'db/wipe' is destructive and the request was not confirmed", refusedReply.error)
         assertEquals(1, runs)
     }
 
@@ -107,12 +107,12 @@ class JetWhaleCustomViewsAgentPluginTest {
     @Test
     fun `the later registration of a topic handles it until it is removed`() = runTest {
         plugin.onRequest(topic = "screen/state") { JsonPrimitive("first") }
-        val second = plugin.onRequest(topic = "screen/state") { JsonPrimitive("second") }
+        val secondRegistration = plugin.onRequest(topic = "screen/state") { JsonPrimitive("second") }
 
         assertEquals(JsonPrimitive("second"), plugin.answer(TopicRequest("screen/state", JsonObject(emptyMap()), false)).payload)
-        assertEquals(1, plugin.catalog().requests.size)
+        assertEquals(1, plugin.catalog().requestTopics.size)
 
-        second.unregister()
+        secondRegistration.unregister()
 
         assertEquals(JsonPrimitive("first"), plugin.answer(TopicRequest("screen/state", JsonObject(emptyMap()), false)).payload)
     }
@@ -141,7 +141,7 @@ class JetWhaleCustomViewsAgentPluginTest {
 
         sender.close()
 
-        assertEquals(emptyList(), plugin.catalog().sentEvents)
+        assertEquals(emptyList(), plugin.catalog().sentEventTopics)
     }
 
     @Test
@@ -155,9 +155,9 @@ class JetWhaleCustomViewsAgentPluginTest {
 
     @Test
     fun `payload schemas describe nullable types and enums as well as lists and maps and self-referencing types`() {
-        plugin.onRequest<Unit, Node>(topic = "tree") { Node(name = "root", kind = Kind.FOLDER, children = emptyList(), tags = emptyMap(), parent = null, previousKind = null) }
+        plugin.onRequest<Unit, Node>(topic = "tree") { Node(name = "root", kind = Kind.FOLDER, children = emptyList(), tags = emptyMap(), parentName = null, previousKind = null) }
 
-        val schema = plugin.catalog().requests.single().replySchema
+        val replySchema = plugin.catalog().requestTopics.single().replySchema
 
         assertEquals<JsonElement?>(
             Json.parseToJsonElement(
@@ -167,12 +167,12 @@ class JetWhaleCustomViewsAgentPluginTest {
                   "kind":{"type":"string","enum":["FOLDER","FILE"]},
                   "children":{"type":"array","items":{"type":"object"}},
                   "tags":{"type":"object","additionalProperties":{"type":"string"}},
-                  "parent":{"type":["string","null"]},
+                  "parentName":{"type":["string","null"]},
                   "previousKind":{"type":["string","null"],"enum":["FOLDER","FILE",null]}
-                },"required":["name","kind","children","tags","parent","previousKind"]}
+                },"required":["name","kind","children","tags","parentName","previousKind"]}
                 """,
             ),
-            schema,
+            replySchema,
         )
     }
 
@@ -192,5 +192,5 @@ class JetWhaleCustomViewsAgentPluginTest {
     private enum class Kind { FOLDER, FILE }
 
     @Serializable
-    private data class Node(val name: String, val kind: Kind, val children: List<Node>, val tags: Map<String, String>, val parent: String?, val previousKind: Kind?)
+    private data class Node(val name: String, val kind: Kind, val children: List<Node>, val tags: Map<String, String>, val parentName: String?, val previousKind: Kind?)
 }
