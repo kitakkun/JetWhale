@@ -290,8 +290,9 @@ class TopicEventSender<P> internal constructor(
     private var closed = false
 
     /**
-     * Sends [payload]; the host keeps it as the topic's latest value. Held while the host is away,
-     * including before it first connects, and dropped while the host has the plugin disabled.
+     * Sends [payload]; the host keeps it as the topic's latest value. Held, up to 256 events, until
+     * the host first enables the plugin and while the host is away; dropped after the host disables
+     * the plugin, until it enables it again.
      */
     fun send(payload: P) {
         if (!closed) sendPayload(payload)
