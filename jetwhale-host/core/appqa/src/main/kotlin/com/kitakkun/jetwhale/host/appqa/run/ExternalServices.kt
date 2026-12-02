@@ -91,14 +91,21 @@ class ExternalServices(private val projectDirectory: File) {
                     // so both are drained while it runs.
                     val stdout = async { process.inputStream.bufferedReader().readText() }
                     val stderr = async { process.errorStream.bufferedReader().readText() }
-                    val exitCode = runInterruptible { process.waitFor() }
+                    val exitCode = try {
+                        runInterruptible { process.waitFor() }
+                    } catch (e: CancellationException) {
+                        // The readers above return only once the process's pipes close, and this scope
+                        // waits for them, so the process is killed here, before the scope ends.
+                        process.descendants().forEach(ProcessHandle::destroyForcibly)
+                        process.destroyForcibly()
+                        throw e
+                    }
                     ProcessOutput(exitCode = exitCode, stdout = stdout.await(), stderr = stderr.await())
                 }
             }
         }
         if (finished == null) {
-            process.descendants().forEach(ProcessHandle::destroyForcibly)
-            process.destroyForcibly().waitFor(5, TimeUnit.SECONDS)
+            process.waitFor(5, TimeUnit.SECONDS)
             return ServiceCallResult(succeeded = false, request = requestJson, output = errorOutput("timed out after $timeoutMillis ms"))
         }
         return ServiceCallResult(
