@@ -49,14 +49,14 @@ class CustomViewsBrowserTest {
         val browser = loadedBrowser(client)
         browser.putView(usersView)
 
-        val runtime = checkNotNull(browser.runtimeOf("users"))
+        val runtime = checkNotNull(browser.openViewRuntime("users"))
         advanceUntilIdle()
         assertEquals(DataValue.Loaded(users), runtime.dataValue("users"))
 
         runtime.rootScope.locals["query"] = JsonPrimitive("ad")
         Snapshot.sendApplyNotifications()
         advanceUntilIdle()
-        browser.onTopicEvent(TopicEvent("users/changed", JsonObject(emptyMap())))
+        browser.recordTopicEventAndRefreshViews(TopicEvent("users/changed", JsonObject(emptyMap())))
         advanceUntilIdle()
 
         assertEquals(listOf("", "ad", "ad"), client.requests.map { (it.second as JsonObject).getValue("query").let { query -> (query as JsonPrimitive).content } })
@@ -68,7 +68,7 @@ class CustomViewsBrowserTest {
         val browser = loadedBrowser(FakeTopicClient(shopCatalog.copy(bundle = bundle), replies = emptyMap()))
 
         assertEquals(DefinitionOrigin.FROM_APP, browser.definitions.view("flags")?.origin)
-        assertNull(browser.bundleProblem)
+        assertNull(browser.appBundleProblem)
     }
 
     @Test
@@ -95,7 +95,7 @@ class CustomViewsBrowserTest {
         val foreign = browser.importBundle(json("""{"format": 1, "namespace": "com.example.other", "views": [], "components": []}"""))
 
         assertEquals(false, broken.imported)
-        assertTrue(broken.problems.getValue("view b").errors.isNotEmpty())
+        assertTrue(broken.checkResults.getValue("view b").errors.isNotEmpty())
         assertNull(browser.definitions.view("a"))
         assertEquals("the bundle is for the namespace 'com.example.other', and this app's is 'com.example.shop'", foreign.refusal)
     }
@@ -105,9 +105,9 @@ class CustomViewsBrowserTest {
         val browser = loadedBrowser(FakeTopicClient(shopCatalog, replies = emptyMap()))
         browser.putView(json("""{"id": "log", "data": {"changes": {"event": "users/changed", "keep": 2}}, "root": {"type": "CodeBlock", "value": "${'$'}data.changes"}}"""))
 
-        listOf("a", "b", "c").forEach { browser.onTopicEvent(TopicEvent("users/changed", JsonPrimitive(it))) }
+        listOf("a", "b", "c").forEach { browser.recordTopicEventAndRefreshViews(TopicEvent("users/changed", JsonPrimitive(it))) }
 
-        assertEquals(DataValue.Loaded(JsonArray(listOf(JsonPrimitive("b"), JsonPrimitive("c")))), browser.runtimeOf("log")?.dataValue("changes"))
+        assertEquals(DataValue.Loaded(JsonArray(listOf(JsonPrimitive("b"), JsonPrimitive("c")))), browser.openViewRuntime("log")?.dataValue("changes"))
     }
 
     @Test
@@ -119,7 +119,7 @@ class CustomViewsBrowserTest {
         assertEquals(listOf("view v"), browser.usersOf("Hint"))
     }
 
-    // A scope outside the test's own, so advanceUntilIdle runs the open views' work, while the test
-    // does not wait for their collectors, which never finish.
-    private suspend fun TestScope.loadedBrowser(client: TopicClient): CustomViewsBrowser = CustomViewsBrowser(client, InMemoryPluginStorage(), CoroutineScope(StandardTestDispatcher(testScheduler)), FixedClock(0)).apply { load() }
+    // Not the test's own scope: runTest waits for its children, and the open views' collectors
+    // never finish. Sharing testScheduler lets advanceUntilIdle run their work.
+    private suspend fun TestScope.loadedBrowser(client: TopicClient): CustomViewsBrowser = CustomViewsBrowser(client, InMemoryPluginStorage(), CoroutineScope(StandardTestDispatcher(testScheduler)), FixedClock(0)).apply { loadCatalog() }
 }

@@ -31,11 +31,11 @@ class CustomViewsMcpCommandsTest {
             "user/resetPassword" to TopicReply(json("""{"sent": true}"""), error = null),
         ),
     )
-    private val browser = CustomViewsBrowser(client, InMemoryPluginStorage(), CoroutineScope(Dispatchers.Unconfined), FixedClock(0)).also { runBlocking { it.load() } }
+    private val browser = CustomViewsBrowser(client, InMemoryPluginStorage(), CoroutineScope(Dispatchers.Unconfined), FixedClock(0)).also { runBlocking { it.loadCatalog() } }
 
     @Test
     fun `putView answers every error with its pointer and saves nothing`() {
-        val answer = PutViewCommand(browser).run(buildJsonObject { put("view", json("""{"id": "v", "root": {"type": "Text"}}""")) })
+        val answer = PutViewCommand(browser).callTool(buildJsonObject { put("view", json("""{"id": "v", "root": {"type": "Text"}}""")) })
 
         assertEquals(false, answer.getValue("saved").jsonPrimitive.content.toBoolean())
         assertEquals(listOf("/root/text"), answer.getValue("errors").jsonArray.map { it.jsonObject.getValue("at").jsonPrimitive.content })
@@ -47,14 +47,14 @@ class CustomViewsMcpCommandsTest {
         val payload = buildJsonObject { put("userId", "u1") }
 
         assertFailsWith<JetWhaleMcpArgumentException> {
-            SendMessageCommand(browser).run(
+            SendMessageCommand(browser).callTool(
                 buildJsonObject {
                     put("topic", "user/resetPassword")
                     put("payload", payload)
                 },
             )
         }
-        val answer = SendMessageCommand(browser).run(
+        val answer = SendMessageCommand(browser).callTool(
             buildJsonObject {
                 put("topic", "user/resetPassword")
                 put("payload", payload)
@@ -68,7 +68,7 @@ class CustomViewsMcpCommandsTest {
 
     @Test
     fun `sendMessage takes a payload that is not an object as JSON text`() {
-        SendMessageCommand(browser).run(
+        SendMessageCommand(browser).callTool(
             buildJsonObject {
                 put("topic", "log/setLevel")
                 put("payloadJson", "\"debug\"")
@@ -82,7 +82,7 @@ class CustomViewsMcpCommandsTest {
     fun `readState opens a view and answers its data and local values`() {
         runBlocking { browser.putView(json("""{"id": "users", "data": {"users": {"request": "users/list"}}, "local": {"query": "ad"}, "root": {"type": "Divider"}}""")) }
 
-        val answer = ReadStateCommand(browser).run(buildJsonObject { put("view", "users") })
+        val answer = ReadStateCommand(browser).callTool(buildJsonObject { put("view", "users") })
 
         val users = answer.getValue("data").jsonObject.getValue("users").jsonObject
         assertEquals("loaded", users.getValue("state").jsonPrimitive.content)
@@ -91,7 +91,7 @@ class CustomViewsMcpCommandsTest {
 
     @Test
     fun `listComponents describes each built-in's props and marks paths and actions`() {
-        val answer = ListComponentsCommand(browser).run(JsonObject(emptyMap()))
+        val answer = ListComponentsCommand(browser).callTool(JsonObject(emptyMap()))
 
         val button = answer.getValue("builtIn").jsonArray.map(JsonElement::jsonObject).single { it.getValue("name").jsonPrimitive.content == "Button" }
         val props = button.getValue("props").jsonObject.getValue("properties").jsonObject
@@ -107,13 +107,13 @@ class CustomViewsMcpCommandsTest {
             browser.putView(json("""{"id": "v", "root": {"type": "Hint"}}"""))
         }
 
-        val refusal = assertFailsWith<JetWhaleMcpArgumentException> { DeleteComponentCommand(browser).run(buildJsonObject { put("name", "Hint") }) }
+        val refusal = assertFailsWith<JetWhaleMcpArgumentException> { DeleteComponentCommand(browser).callTool(buildJsonObject { put("name", "Hint") }) }
 
         assertEquals("'Hint' is used by view v; change them first", refusal.message)
     }
 }
 
 @OptIn(ExperimentalJetWhaleApi::class)
-private fun JetWhaleMcpCommand.run(arguments: JsonObject): JsonObject = runBlocking {
+private fun JetWhaleMcpCommand.callTool(arguments: JsonObject): JsonObject = runBlocking {
     Json.parseToJsonElement(execute(JetWhaleMcpArguments(arguments))).jsonObject
 }

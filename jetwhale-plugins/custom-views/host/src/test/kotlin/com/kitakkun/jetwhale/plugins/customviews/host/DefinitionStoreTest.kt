@@ -54,7 +54,7 @@ class DefinitionStoreTest {
         store.saveLocally(DefinitionKind.VIEW, "users", localCopy, imported = true)
         store.writeLocalValues("users", StoredLocalValues(view = mapOf("query" to JsonPrimitive("ada")), instances = emptyMap()))
 
-        val reopened = DefinitionStore(storage, namespace = "com.example.shop", clock = FixedClock(2_000)).apply { load() }
+        val reopened = DefinitionStore(storage, namespace = "com.example.shop", clock = FixedClock(2_000)).apply { loadDefinitions() }
 
         assertEquals(DefinitionOrigin.IMPORTED, reopened.definitions.view("users")?.origin)
         assertEquals(JsonPrimitive("ada"), reopened.readLocalValues("users")?.view?.get("query"))
@@ -69,7 +69,7 @@ class DefinitionStoreTest {
     fun `each namespace keeps its own definitions`() = runTest {
         store.saveLocally(DefinitionKind.VIEW, "users", localCopy, imported = false)
 
-        val otherApp = DefinitionStore(storage, namespace = "com.example.other", clock = FixedClock(0)).apply { load() }
+        val otherApp = DefinitionStore(storage, namespace = "com.example.other", clock = FixedClock(0)).apply { loadDefinitions() }
 
         assertNull(otherApp.definitions.view("users"))
     }

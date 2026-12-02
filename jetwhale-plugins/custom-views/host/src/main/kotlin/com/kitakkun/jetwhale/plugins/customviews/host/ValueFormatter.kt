@@ -16,11 +16,11 @@ import kotlin.math.roundToLong
 
 /** Shows values in the `format` a view asks for, with dates in [zoneId]. A value that does not fit its format is shown as it is. */
 internal class ValueFormatter(private val zoneId: ZoneId) {
-    private val dateTimeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(zoneId)
+    private val dateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(zoneId)
 
     fun format(value: JsonElement?, format: String?): String = when (format) {
         "json" -> value?.let(prettyJson::encodeToString).orEmpty()
-        "datetime" -> dateTimeOf(value) ?: value.toDisplayText()
+        "datetime" -> dateTimeText(value) ?: value.toDisplayText()
         "duration" -> (value as? JsonPrimitive)?.doubleOrNull?.let(::durationText) ?: value.toDisplayText()
         "bytes" -> (value as? JsonPrimitive)?.longOrNull?.let(::bytesText) ?: value.toDisplayText()
         else -> value.toDisplayText()
@@ -30,7 +30,7 @@ internal class ValueFormatter(private val zoneId: ZoneId) {
     fun formatBlock(value: JsonElement?): String = if (value is JsonObject || value is JsonArray) prettyJson.encodeToString(value) else value.toDisplayText()
 
     /** Epoch milliseconds or an ISO-8601 instant, as a local date and time. */
-    private fun dateTimeOf(value: JsonElement?): String? {
+    private fun dateTimeText(value: JsonElement?): String? {
         val primitive = value as? JsonPrimitive ?: return null
         val instant = if (primitive.isString) {
             try {
@@ -41,7 +41,7 @@ internal class ValueFormatter(private val zoneId: ZoneId) {
         } else {
             Instant.ofEpochMilli(primitive.longOrNull ?: return null)
         }
-        return dateTimeFormat.format(instant)
+        return dateTimeFormatter.format(instant)
     }
 
     private companion object {
@@ -64,10 +64,10 @@ private fun bytesText(bytes: Long): String {
     if (bytes < 1024) return "$bytes B"
     val units = listOf("KB", "MB", "GB", "TB")
     var value = bytes / 1024.0
-    var unit = 0
-    while (value >= 1024 && unit < units.lastIndex) {
+    var unitIndex = 0
+    while (value >= 1024 && unitIndex < units.lastIndex) {
         value /= 1024
-        unit++
+        unitIndex++
     }
-    return "${"%.1f".format(Locale.ROOT, value).removeSuffix(".0")} ${units[unit]}"
+    return "${"%.1f".format(Locale.ROOT, value).removeSuffix(".0")} ${units[unitIndex]}"
 }

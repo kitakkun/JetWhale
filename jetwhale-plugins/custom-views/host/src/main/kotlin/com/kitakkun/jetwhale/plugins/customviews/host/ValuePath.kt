@@ -42,7 +42,7 @@ internal data class ValuePath(
                 else -> PathRoot.entries.firstOrNull { it != PathRoot.ITEM && (text == it.prefix || text.startsWith(it.prefix + ".") || text.startsWith(it.prefix + "[")) }
             } ?: return ParsedPath.Invalid("'$text' is not a path; a path starts with \$data., \$local., \$params. or \$. (write \$\$ for a literal \$)")
             val rest = if (root == PathRoot.ITEM) text.removePrefix("\$.") else text.removePrefix(root.prefix)
-            val steps = parseSteps(if (root == PathRoot.ITEM || rest.isEmpty()) rest else rest.removePrefix("."), leadingField = root == PathRoot.ITEM)
+            val steps = parseSteps(if (root == PathRoot.ITEM || rest.isEmpty()) rest else rest.removePrefix("."), allowsLeadingIndex = root == PathRoot.ITEM)
                 ?: return ParsedPath.Invalid("'$text' is not a valid path; select fields with .name and items with [index]")
             if (root == PathRoot.ITEM) return ParsedPath.Valid(ValuePath(root, name = null, steps = steps, text = text))
             val name = (steps.firstOrNull() as? PathStep.Field)?.name
@@ -50,31 +50,31 @@ internal data class ValuePath(
             return ParsedPath.Valid(ValuePath(root, name = name, steps = steps.drop(1), text = text))
         }
 
-        private fun parseSteps(text: String, leadingField: Boolean): List<PathStep>? {
+        private fun parseSteps(text: String, allowsLeadingIndex: Boolean): List<PathStep>? {
             val steps = mutableListOf<PathStep>()
-            var index = 0
+            var position = 0
             var expectField = !text.startsWith("[")
             if (text.isEmpty()) return steps
-            if (!leadingField && text.startsWith("[")) return null
-            while (index < text.length) {
+            if (!allowsLeadingIndex && text.startsWith("[")) return null
+            while (position < text.length) {
                 if (expectField) {
-                    val end = text.indexOfAny(charArrayOf('.', '['), index).let { if (it < 0) text.length else it }
-                    val field = text.substring(index, end)
+                    val end = text.indexOfAny(charArrayOf('.', '['), position).let { if (it < 0) text.length else it }
+                    val field = text.substring(position, end)
                     if (field.isEmpty() || field.any(Char::isWhitespace)) return null
                     steps += PathStep.Field(field)
-                    index = end
+                    position = end
                 } else {
-                    val end = text.indexOf(']', index)
+                    val end = text.indexOf(']', position)
                     if (end < 0) return null
-                    steps += PathStep.Index(text.substring(index + 1, end).toIntOrNull()?.takeIf { it >= 0 } ?: return null)
-                    index = end + 1
+                    steps += PathStep.Index(text.substring(position + 1, end).toIntOrNull()?.takeIf { it >= 0 } ?: return null)
+                    position = end + 1
                 }
-                if (index >= text.length) break
-                when (text[index]) {
+                if (position >= text.length) break
+                when (text[position]) {
                     '.' -> {
-                        index++
+                        position++
                         expectField = true
-                        if (index >= text.length) return null
+                        if (position >= text.length) return null
                     }
 
                     '[' -> expectField = false

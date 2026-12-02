@@ -38,6 +38,20 @@ class DefinitionCheckerTest {
     }
 
     @Test
+    fun `a request data source's payload reads only local values`() {
+        val result = checker.checkView(
+            json(
+                """
+                {"id": "v", "data": {"users": {"request": "users/list"}, "filtered": {"request": "users/list", "payload": {"after": "${'$'}data.users.items"}}},
+                 "root": {"type": "Text", "text": "hi"}}
+                """,
+            ),
+        )
+
+        assertEquals(listOf(CheckProblem("/data/filtered/payload/after", "'${'$'}data.users.items': a data source's payload reads only ${'$'}local")), result.errors)
+    }
+
+    @Test
     fun `paths to data, locals and the current item must be declared and in place`() {
         val result = checker.checkView(
             json(

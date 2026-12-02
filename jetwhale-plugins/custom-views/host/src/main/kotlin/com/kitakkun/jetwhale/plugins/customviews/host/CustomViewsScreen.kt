@@ -68,8 +68,8 @@ internal data class DefinitionListEntry(
 @Composable
 internal fun CustomViewsScreenRoot(browser: CustomViewsBrowser) {
     val scope = rememberCoroutineScope()
-    val files = remember { BundleFiles() }
-    var bundleStatus by remember { mutableStateOf<BundleStatus?>(null) }
+    val bundleFileChooser = remember { BundleFileChooser() }
+    var importExportStatus by remember { mutableStateOf<ImportExportStatus?>(null) }
     val renderer = ComponentRenderer(browser.jsonComponents, remember { ValueFormatter(ZoneId.systemDefault()) })
     val checker = browser.checker(browser.jsonComponents)
     val definitions = browser.definitions
@@ -77,44 +77,45 @@ internal fun CustomViewsScreenRoot(browser: CustomViewsBrowser) {
         views = definitions.views.map { it.toListEntry(Selection.View(it.id), checker.checkView(it.definition).errors.size) },
         components = definitions.components.map { it.toListEntry(Selection.Component(it.id), checker.checkComponent(it.definition).errors.size) },
         selection = browser.selection,
-        bundleProblem = browser.bundleProblem,
-        bundleStatus = bundleStatus,
+        appBundleProblem = browser.appBundleProblem,
+        importExportStatus = importExportStatus,
         onSelect = browser::select,
         onExport = {
             scope.launch {
-                val file = files.chooseExportFile("${browser.catalog?.namespace ?: "views"}.custom-views.json") ?: return@launch
-                bundleStatus = try {
+                val file = bundleFileChooser.chooseExportFile("${browser.catalog?.namespace ?: "views"}.custom-views.json") ?: return@launch
+                importExportStatus = try {
                     withContext(Dispatchers.IO) { file.writeText(prettyJson.encodeToString(JsonObject.serializer(), browser.exportBundle())) }
-                    BundleStatus("Exported ${definitions.views.size} views and ${definitions.components.size} components to ${file.name}", JwTone.Success)
+                    ImportExportStatus("Exported ${definitions.views.size} views and ${definitions.components.size} components to ${file.name}", JwTone.Success)
                 } catch (e: IOException) {
-                    BundleStatus("Could not write ${file.name}: ${e.message}", JwTone.Error)
+                    ImportExportStatus("Could not write ${file.name}: ${e.message}", JwTone.Error)
                 }
             }
         },
         onImport = {
             scope.launch {
-                val file = files.chooseImportFile() ?: return@launch
-                bundleStatus = try {
+                val file = bundleFileChooser.chooseImportFile() ?: return@launch
+                importExportStatus = try {
                     val bundle = withContext(Dispatchers.IO) { Json.parseToJsonElement(file.readText()) } as? JsonObject
-                    if (bundle == null) BundleStatus("${file.name} is not a bundle", JwTone.Error) else browser.importBundle(bundle).toBundleStatus()
+                    if (bundle == null) ImportExportStatus("${file.name} is not a bundle", JwTone.Error) else browser.importBundle(bundle).toImportExportStatus()
                 } catch (e: IOException) {
-                    BundleStatus("Could not read ${file.name}: ${e.message}", JwTone.Error)
+                    ImportExportStatus("Could not read ${file.name}: ${e.message}", JwTone.Error)
                 } catch (e: SerializationException) {
-                    BundleStatus("${file.name} is not JSON: ${e.message}", JwTone.Error)
+                    ImportExportStatus("${file.name} is not JSON: ${e.message}", JwTone.Error)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    BundleStatus("Could not import ${file.name}: ${e.message}", JwTone.Error)
+                    ImportExportStatus("Could not import ${file.name}: ${e.message}", JwTone.Error)
                 }
             }
         },
-        onDismissBundleStatus = { bundleStatus = null },
+        onDismissImportExportStatus = { importExportStatus = null },
         detail = { selection ->
             when (selection) {
                 is Selection.View -> definitions.view(selection.id)?.let { stored ->
-                    // Opened in an effect, not during composition: state the runtime creates inside a
-                    // composition's snapshot does not see what its coroutines write until that applies.
-                    val runtime by produceState<ViewRuntime?>(initialValue = null, stored.id, stored.definition) { value = browser.runtimeOf(stored.id) }
+                    // Opened in an effect, not during composition: state the runtime creates inside
+                    // the composition's snapshot does not see what its coroutines write until that
+                    // snapshot applies.
+                    val runtime by produceState<ViewRuntime?>(initialValue = null, stored.id, stored.definition) { value = browser.openViewRuntime(stored.id) }
                     ViewDetail(
                         stored = stored,
                         runtime = runtime,
@@ -133,13 +134,13 @@ internal fun CustomViewsScreenRoot(browser: CustomViewsBrowser) {
 }
 
 /** A message about the last export or import. */
-internal data class BundleStatus(val message: String, val tone: JwTone)
+internal data class ImportExportStatus(val message: String, val tone: JwTone)
 
-private fun ImportResult.toBundleStatus(): BundleStatus = when {
-    imported -> BundleStatus("Imported: ${(added.map { "$it (new)" } + replaced.map { "$it (replaced)" }).joinToString().ifEmpty { "nothing" }}", JwTone.Success)
+private fun ImportResult.toImportExportStatus(): ImportExportStatus = when {
+    imported -> ImportExportStatus("Imported: ${(added.map { "$it (new)" } + replaced.map { "$it (replaced)" }).joinToString().ifEmpty { "nothing" }}", JwTone.Success)
 
-    else -> BundleStatus(
-        (refusal ?: "Nothing was imported") + problems.filterValues { it.errors.isNotEmpty() }.entries.joinToString(prefix = ". ") { (definition, check) -> "$definition: ${check.errors.first().message}" }.takeIf { problems.values.any { it.errors.isNotEmpty() } }.orEmpty(),
+    else -> ImportExportStatus(
+        (refusal ?: "Nothing was imported") + checkResults.filterValues { it.errors.isNotEmpty() }.entries.joinToString(prefix = ". ") { (definitionLabel, check) -> "$definitionLabel: ${check.errors.first().message}" }.takeIf { checkResults.values.any { it.errors.isNotEmpty() } }.orEmpty(),
         JwTone.Error,
     )
 }
@@ -159,12 +160,12 @@ internal fun CustomViewsScreen(
     views: List<DefinitionListEntry>,
     components: List<DefinitionListEntry>,
     selection: Selection?,
-    bundleProblem: String?,
-    bundleStatus: BundleStatus?,
+    appBundleProblem: String?,
+    importExportStatus: ImportExportStatus?,
     onSelect: (Selection) -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
-    onDismissBundleStatus: () -> Unit,
+    onDismissImportExportStatus: () -> Unit,
     detail: @Composable (Selection) -> Unit,
 ) {
     JwSplitPane(
@@ -174,9 +175,9 @@ internal fun CustomViewsScreen(
                     JwButton(text = "Import", onClick = onImport, style = JwButtonStyle.Text)
                     JwButton(text = "Export", onClick = onExport, style = JwButtonStyle.Text, enabled = views.isNotEmpty() || components.isNotEmpty())
                 })
-                bundleProblem?.let { JwBanner(text = it, tone = JwTone.Warning) }
-                bundleStatus?.let { status ->
-                    JwBanner(text = status.message, tone = status.tone, actions = { JwButton(text = "Dismiss", onClick = onDismissBundleStatus, style = JwButtonStyle.Text) })
+                appBundleProblem?.let { JwBanner(text = it, tone = JwTone.Warning) }
+                importExportStatus?.let { status ->
+                    JwBanner(text = status.message, tone = status.tone, actions = { JwButton(text = "Dismiss", onClick = onDismissImportExportStatus, style = JwButtonStyle.Text) })
                 }
                 if (views.isEmpty() && components.isEmpty()) {
                     JwEmptyState(
@@ -256,7 +257,7 @@ private fun ViewDetail(stored: StoredDefinition, runtime: ViewRuntime?, checkPro
 private fun LiveView(runtime: ViewRuntime, renderer: ComponentRenderer) {
     Column(Modifier.fillMaxSize()) {
         if (runtime.actionErrors.isNotEmpty()) {
-            JwBanner(text = runtime.actionErrors.last(), tone = JwTone.Error, actions = { JwButton(text = "Dismiss", onClick = runtime::dismissActionErrors, style = JwButtonStyle.Text) })
+            JwBanner(text = runtime.actionErrors.last(), tone = JwTone.Error, actions = { JwButton(text = "Dismiss", onClick = runtime::clearActionErrors, style = JwButtonStyle.Text) })
         }
         renderer.Node(runtime.definition["root"], runtime.rootScope, "/root", Modifier.weight(1f).fillMaxWidth().padding(JwSpacing.medium))
     }
@@ -264,9 +265,9 @@ private fun LiveView(runtime: ViewRuntime, renderer: ComponentRenderer) {
         JwDialog(
             title = "Send ${pending.topic}?",
             closeLabel = "Cancel",
-            onDismissRequest = { runtime.confirm(send = false) },
-            confirmButton = { JwButton(text = "Send", onClick = { runtime.confirm(send = true) }, style = JwButtonStyle.Primary, tone = JwTone.Error) },
-            dismissButton = { JwButton(text = "Cancel", onClick = { runtime.confirm(send = false) }) },
+            onDismissRequest = { runtime.answerConfirmation(send = false) },
+            confirmButton = { JwButton(text = "Send", onClick = { runtime.answerConfirmation(send = true) }, style = JwButtonStyle.Primary, tone = JwTone.Error) },
+            dismissButton = { JwButton(text = "Cancel", onClick = { runtime.answerConfirmation(send = false) }) },
         ) {
             JwText("The app marks '${pending.topic}' as destructive: it changes or discards something that cannot be restored.")
             pending.description?.let { JwText(it, color = JwTheme.colors.textSecondary) }

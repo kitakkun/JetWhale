@@ -45,12 +45,12 @@ private fun CustomViewsScreenEmptyPreview() {
                 views = emptyList(),
                 components = emptyList(),
                 selection = null,
-                bundleProblem = null,
-                bundleStatus = null,
+                appBundleProblem = null,
+                importExportStatus = null,
                 onSelect = {},
                 onExport = {},
                 onImport = {},
-                onDismissBundleStatus = {},
+                onDismissImportExportStatus = {},
                 detail = {},
             )
         }
@@ -63,7 +63,7 @@ private fun ComponentsPreview() {
     val scope = rememberCoroutineScope()
     val runtime = remember {
         val store = DefinitionStore(PreviewStorage(), namespace = "com.example.shop", clock = FixedClock)
-        ViewRuntime("status", statusView, PreviewTopicClient, KeptTopics(maxPayloadBytes = 1024, maxTopics = 10, maxTotalBytes = 10_000), store, scope) { previewCatalog }.also(ViewRuntime::start)
+        ViewRuntime("status", statusView, PreviewTopicClient, KeptTopics(maxPayloadChars = 1024, maxTopics = 10, maxTotalChars = 10_000), store, scope) { previewCatalog }.also(ViewRuntime::start)
     }
     JwTheme(darkTheme = false) {
         ComponentRenderer(emptyMap(), ValueFormatter(ZoneOffset.UTC)).Node(statusView["root"], runtime.rootScope, "/root", Modifier.size(640.dp, 420.dp))
@@ -97,7 +97,7 @@ private fun UsersViewScreen() {
     val scope = rememberCoroutineScope()
     val runtime = remember {
         val store = DefinitionStore(PreviewStorage(), namespace = "com.example.shop", clock = FixedClock)
-        ViewRuntime("users", usersView, PreviewTopicClient, KeptTopics(maxPayloadBytes = 1024, maxTopics = 10, maxTotalBytes = 10_000), store, scope) { previewCatalog }.also(ViewRuntime::start)
+        ViewRuntime("users", usersView, PreviewTopicClient, KeptTopics(maxPayloadChars = 1024, maxTopics = 10, maxTotalChars = 10_000), store, scope) { previewCatalog }.also(ViewRuntime::start)
     }
     val stored = StoredDefinition(id = "users", definition = usersView, origin = DefinitionOrigin.WRITTEN_HERE, appVersion = null, appHasNewerVersion = false, changedAtEpochMillis = 0)
     CustomViewsScreen(
@@ -107,12 +107,12 @@ private fun UsersViewScreen() {
         ),
         components = listOf(DefinitionListEntry(Selection.Component("UserCard"), title = "UserCard", origin = DefinitionOrigin.IMPORTED, appHasNewerVersion = false, errorCount = 1)),
         selection = Selection.View("users"),
-        bundleProblem = null,
-        bundleStatus = null,
+        appBundleProblem = null,
+        importExportStatus = null,
         onSelect = {},
         onExport = {},
         onImport = {},
-        onDismissBundleStatus = {},
+        onDismissImportExportStatus = {},
         detail = {
             Box(Modifier.fillMaxSize()) {
                 ComponentRenderer(emptyMap(), ValueFormatter(ZoneOffset.UTC)).Node(stored.definition["root"], runtime.rootScope, "/root", Modifier.fillMaxSize())

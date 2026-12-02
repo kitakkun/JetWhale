@@ -42,7 +42,7 @@ class CustomViewsDocsScreenshots {
                 val scope = rememberCoroutineScope()
                 val runtime = remember {
                     val store = DefinitionStore(InMemoryPluginStorage(emptyMap()), namespace = "com.example.shop", clock = FixedClock)
-                    ViewRuntime("orders", ORDERS_VIEW, OrdersClient, KeptTopics(maxPayloadBytes = 10_000, maxTopics = 10, maxTotalBytes = 100_000), store, scope) { CATALOG }.also(ViewRuntime::start)
+                    ViewRuntime("orders", ORDERS_VIEW, OrdersClient, KeptTopics(maxPayloadChars = 10_000, maxTopics = 10, maxTotalChars = 100_000), store, scope) { CATALOG }.also(ViewRuntime::start)
                 }
                 CustomViewsScreen(
                     views = listOf(
@@ -52,12 +52,12 @@ class CustomViewsDocsScreenshots {
                     ),
                     components = listOf(DefinitionListEntry(Selection.Component("Money"), title = "Money", origin = DefinitionOrigin.IMPORTED, appHasNewerVersion = false, errorCount = 0)),
                     selection = Selection.View("orders"),
-                    bundleProblem = null,
-                    bundleStatus = null,
+                    appBundleProblem = null,
+                    importExportStatus = null,
                     onSelect = {},
                     onExport = {},
                     onImport = {},
-                    onDismissBundleStatus = {},
+                    onDismissImportExportStatus = {},
                     detail = {
                         Box(Modifier.fillMaxSize()) {
                             if (runtime.started) ComponentRenderer(emptyMap(), ValueFormatter(ZoneOffset.UTC)).Node(ORDERS_VIEW["root"], runtime.rootScope, "/root", Modifier.fillMaxSize())

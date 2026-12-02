@@ -36,7 +36,7 @@ internal data class ImportResult(
     val imported: Boolean,
     val replaced: List<String>,
     val added: List<String>,
-    val problems: Map<String, CheckResult>,
+    val checkResults: Map<String, CheckResult>,
     val refusal: String?,
 )
 
@@ -51,9 +51,9 @@ internal class CustomViewsBrowser(
     private val scope: CoroutineScope,
     private val clock: Clock,
 ) {
-    val keptTopics = KeptTopics(maxPayloadBytes = MAX_PAYLOAD_CHARS, maxTopics = MAX_KEPT_TOPICS, maxTotalBytes = MAX_KEPT_CHARS)
+    val keptTopics = KeptTopics(maxPayloadChars = MAX_PAYLOAD_CHARS, maxTopics = MAX_KEPT_TOPICS, maxTotalChars = MAX_KEPT_CHARS)
     private val runtimes = mutableMapOf<String, ViewRuntime>()
-    private var appliedBundle: JsonObject? = null
+    private var lastAppBundle: JsonObject? = null
 
     var catalog: TopicCatalog? by mutableStateOf(null)
         private set
@@ -65,7 +65,7 @@ internal class CustomViewsBrowser(
         private set
 
     /** Why the bundle the app carries was not applied, when it was not. */
-    var bundleProblem: String? by mutableStateOf(null)
+    var appBundleProblem: String? by mutableStateOf(null)
         private set
 
     val definitions: NamespaceDefinitions get() = store?.definitions ?: NamespaceDefinitions(views = emptyList(), components = emptyList())
@@ -81,32 +81,33 @@ internal class CustomViewsBrowser(
     }
 
     /** Reads the catalog, and with it the namespace's saved definitions. */
-    suspend fun load() {
+    suspend fun loadCatalog() {
         adopt(client.listTopics())
     }
 
     suspend fun adopt(catalog: TopicCatalog) {
-        // State the screen reads is applied at once: this runs on the messaging and MCP threads.
+        // This runs on the messaging and MCP threads, so state the screen reads is written in a
+        // mutable snapshot, which applies it at once.
         Snapshot.withMutableSnapshot { this.catalog = catalog }
         val store = store ?: DefinitionStore(storage, catalog.namespace, clock).also {
-            it.load()
+            it.loadDefinitions()
             Snapshot.withMutableSnapshot { store = it }
         }
-        if (catalog.bundle != appliedBundle) {
-            appliedBundle = catalog.bundle
-            catalog.bundle?.let { applyAppBundle(it, store) }
+        if (catalog.bundle != lastAppBundle) {
+            lastAppBundle = catalog.bundle
+            catalog.bundle?.let { saveAppBundleDefinitions(it, store) }
         }
         updateHistorySizes()
     }
 
-    private suspend fun applyAppBundle(bundle: JsonObject, store: DefinitionStore) {
+    private suspend fun saveAppBundleDefinitions(bundle: JsonObject, store: DefinitionStore) {
         val namespace = (bundle["namespace"] as? JsonPrimitive)?.contentOrNull
         val problem = when {
             (bundle["format"] as? JsonPrimitive)?.intOrNull != BUNDLE_FORMAT -> "The app's bundle is not of format $BUNDLE_FORMAT, so its definitions were not applied."
             namespace != null && namespace != catalog?.namespace -> "The app's bundle is for the namespace '$namespace', not '${catalog?.namespace}', so its definitions were not applied."
             else -> null
         }
-        Snapshot.withMutableSnapshot { bundleProblem = problem }
+        Snapshot.withMutableSnapshot { appBundleProblem = problem }
         if (problem != null) return
         (bundle["components"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().forEach { component ->
             (component["component"] as? JsonPrimitive)?.contentOrNull?.let { store.saveFromApp(DefinitionKind.COMPONENT, it, component) }
@@ -117,10 +118,10 @@ internal class CustomViewsBrowser(
     }
 
     @Synchronized
-    fun onTopicEvent(event: TopicEvent) {
+    fun recordTopicEventAndRefreshViews(event: TopicEvent) {
         val declared = catalog?.sentEventTopics?.any { it.topic == event.topic } == true
-        keptTopics.record(event.topic, event.payload, declared = declared, readTopics = runtimes.values.flatMapTo(mutableSetOf(), ViewRuntime::readTopics))
-        runtimes.values.forEach { it.onEvent(event.topic) }
+        keptTopics.recordPayload(event.topic, event.payload, declared = declared, readTopics = runtimes.values.flatMapTo(mutableSetOf(), ViewRuntime::readTopics))
+        runtimes.values.forEach { it.refreshRequestsOnEvent(event.topic) }
     }
 
     fun checker(jsonComponents: Map<String, JsonObject>): DefinitionChecker = DefinitionChecker(
@@ -193,7 +194,7 @@ internal class CustomViewsBrowser(
 
     /** The open view [id], opened now if it was not; null when no such view is saved. */
     @Synchronized
-    fun runtimeOf(id: String): ViewRuntime? {
+    fun openViewRuntime(id: String): ViewRuntime? {
         val stored = definitions.view(id) ?: return null
         runtimes[id]?.takeIf { it.definition == stored.definition }?.let { return it }
         runtimes.remove(id)?.close()
@@ -232,9 +233,9 @@ internal class CustomViewsBrowser(
         val components = (bundle["components"] as? JsonArray)?.map { it as? JsonObject ?: return refusedImport("components holds component objects") }.orEmpty()
         val componentsAfter = jsonComponents + components.mapNotNull { component -> (component["component"] as? JsonPrimitive)?.contentOrNull?.let { it to component } }
         val checker = checker(componentsAfter)
-        val problems = views.associate { view -> "view ${(view["id"] as? JsonPrimitive)?.contentOrNull}" to checker.checkView(view) } +
+        val checkResults = views.associate { view -> "view ${(view["id"] as? JsonPrimitive)?.contentOrNull}" to checker.checkView(view) } +
             components.associate { component -> "component ${(component["component"] as? JsonPrimitive)?.contentOrNull}" to checker.checkComponent(component) }
-        if (problems.values.any { it.errors.isNotEmpty() }) return ImportResult(imported = false, replaced = emptyList(), added = emptyList(), problems = problems, refusal = "some definitions have errors; nothing was imported")
+        if (checkResults.values.any { it.errors.isNotEmpty() }) return ImportResult(imported = false, replaced = emptyList(), added = emptyList(), checkResults = checkResults, refusal = "some definitions have errors; nothing was imported")
         val replaced = mutableListOf<String>()
         val added = mutableListOf<String>()
         components.forEach { component ->
@@ -249,7 +250,7 @@ internal class CustomViewsBrowser(
             closeRuntime(id)
         }
         updateHistorySizes()
-        return ImportResult(imported = true, replaced = replaced, added = added, problems = problems, refusal = null)
+        return ImportResult(imported = true, replaced = replaced, added = added, checkResults = checkResults, refusal = null)
     }
 
     @Synchronized
@@ -264,8 +265,8 @@ internal class CustomViewsBrowser(
         definitions.views.forEach { view ->
             (view.definition["data"] as? JsonObject).orEmpty().values.filterIsInstance<JsonObject>().forEach { source ->
                 val topic = (source["event"] as? JsonPrimitive)?.contentOrNull
-                val keep = (source["keep"] as? JsonPrimitive)?.intOrNull
-                if (topic != null && keep != null) sizes[topic] = maxOf(sizes[topic] ?: 0, keep.coerceIn(0, DefinitionChecker.MAX_KEEP))
+                val historySize = (source["keep"] as? JsonPrimitive)?.intOrNull
+                if (topic != null && historySize != null) sizes[topic] = maxOf(sizes[topic] ?: 0, historySize.coerceIn(0, DefinitionChecker.MAX_KEEP))
             }
         }
         keptTopics.updateHistorySizes(sizes)
@@ -276,7 +277,7 @@ internal class CustomViewsBrowser(
         runtimes.remove(id)?.close()
     }
 
-    private fun refusedImport(reason: String) = ImportResult(imported = false, replaced = emptyList(), added = emptyList(), problems = emptyMap(), refusal = reason)
+    private fun refusedImport(reason: String) = ImportResult(imported = false, replaced = emptyList(), added = emptyList(), checkResults = emptyMap(), refusal = reason)
 
     companion object {
         const val BUNDLE_FORMAT = 1

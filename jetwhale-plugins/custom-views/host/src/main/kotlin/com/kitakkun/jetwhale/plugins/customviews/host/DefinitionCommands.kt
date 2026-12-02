@@ -43,7 +43,7 @@ internal class GetViewCommand(private val browser: CustomViewsBrowser) : JetWhal
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): String {
         val stored = browser.definitions.view(arguments[id]) ?: throw JetWhaleMcpArgumentException("no view has the id '${arguments[id]}'; call listViews")
-        val runtime = browser.runtimeOf(stored.id)
+        val runtime = browser.openViewRuntime(stored.id)
         return buildJsonObject {
             put("definition", stored.definition)
             put("origin", stored.origin.label)
@@ -151,7 +151,7 @@ internal class ImportBundleCommand(private val browser: CustomViewsBrowser) : Je
             putJsonArray("replaced") { result.replaced.forEach(::add) }
             putJsonArray("added") { result.added.forEach(::add) }
             putJsonObject("problems") {
-                result.problems.filterValues { it.errors.isNotEmpty() || it.warnings.isNotEmpty() }.forEach { (definition, check) -> put(definition, check.toJson()) }
+                result.checkResults.filterValues { it.errors.isNotEmpty() || it.warnings.isNotEmpty() }.forEach { (definitionLabel, check) -> put(definitionLabel, check.toJson()) }
             }
         }.toString()
     }
