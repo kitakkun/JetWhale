@@ -28,8 +28,7 @@ class DefaultMcpPermissionsRepositoryTest {
             "$directory/debugger_settings.preferences_pb".toPath()
         }
         DefaultMcpPermissionsRepository(dataStore, McpPermissionOverride.None).run {
-            setHostGroupAllowed(McpHostToolGroup.OBSERVE, allowed = false)
-            setHostGroupAllowed(McpHostToolGroup.NAVIGATE, allowed = false)
+            McpPermissions.Default.allowedHostGroups.forEach { setHostGroupAllowed(it, allowed = false) }
             setPluginInspectAllowed("com.example.secret", allowed = false)
             setPluginInteractAllowed("com.example.secret", allowed = false)
             setPluginToolAllowed("com.example.secret.wipe", allowed = false)
