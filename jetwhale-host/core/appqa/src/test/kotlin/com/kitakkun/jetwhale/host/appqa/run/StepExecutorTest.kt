@@ -56,7 +56,7 @@ class StepExecutorTest {
     @Test
     fun `an op that calls a tool, checked as an expectation, calls it on the step's actor`() = runBlocking<Unit> {
         val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
-        val stepExecutor = stepExecutorWithOps(runDirectory, mapOf("itemCount" to OpDefinition(description = null, params = emptyMap(), implementation = OpImplementation.Tool(tool = "com.example.app.itemCount", arguments = JsonObject(emptyMap())), timeoutMillis = null)))
+        val stepExecutor = stepExecutorWithOps(runDirectory, ITEM_COUNT_OPS, environmentVariables = emptyMap())
         val expectation = Condition.Op(OpCall(op = "itemCount", args = emptyMap()), OutputCheck(path = "/count", equalTo = JsonPrimitive(2), contains = null, exists = null))
         val step = ScenarioStep(on = ACTOR, action = null, until = null, expectations = listOf(expectation), captures = emptyList(), timeoutMillis = 1_000, note = null)
 
@@ -65,8 +65,21 @@ class StepExecutorTest {
         assertEquals(StepOutcome.Passed, result.record.outcome, result.record.failures.toString())
     }
 
-    private fun stepExecutorWithOps(runDirectory: Path, ops: Map<String, OpDefinition>): StepExecutor {
-        val resolver = TemplateResolver(environmentVariables = emptyMap(), accounts = emptyMap())
+    @Test
+    fun `a failing expectation records no secret it was compared against`() = runBlocking<Unit> {
+        val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
+        val stepExecutor = stepExecutorWithOps(runDirectory, ITEM_COUNT_OPS, environmentVariables = mapOf("API_TOKEN" to "token-123"))
+        val expectation = Condition.Op(OpCall(op = "itemCount", args = emptyMap()), OutputCheck(path = "/count", equalTo = JsonPrimitive("\${env.API_TOKEN}"), contains = null, exists = null))
+        val step = ScenarioStep(on = ACTOR, action = null, until = null, expectations = listOf(expectation), captures = emptyList(), timeoutMillis = 300, note = null)
+
+        val result = stepExecutor.runStep(step, index = 0, binding = StepBinding(mapOf(ACTOR to ItemCountTarget())) { it }, scope = ResolutionScope.Scenario, evidenceDirectory = runDirectory.resolve("evidence"))
+
+        assertEquals(StepOutcome.Failed, result.record.outcome)
+        assertTrue(result.record.failures.none { "token-123" in it }, result.record.failures.toString())
+    }
+
+    private fun stepExecutorWithOps(runDirectory: Path, ops: Map<String, OpDefinition>, environmentVariables: Map<String, String>): StepExecutor {
+        val resolver = TemplateResolver(environmentVariables = environmentVariables, accounts = emptyMap())
         val masker = EvidenceMasker(MaskingRules(headers = emptySet(), jsonFields = emptySet(), jsonPointers = emptyList(), patterns = emptyList()), resolver::resolvedSecrets)
         val guard = EnvironmentGuard(allowedHosts = null, enabled = false)
         return StepExecutor(
@@ -103,5 +116,6 @@ class StepExecutorTest {
 
     private companion object {
         const val ACTOR = "app"
+        val ITEM_COUNT_OPS = mapOf("itemCount" to OpDefinition(description = null, params = emptyMap(), implementation = OpImplementation.Tool(tool = "com.example.app.itemCount", arguments = JsonObject(emptyMap())), timeoutMillis = null))
     }
 }
