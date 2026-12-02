@@ -1,0 +1,39 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64, js, macosArm64, wasmJs]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.kitakkun.jetwhale.plugins.customviews:agent>
+abstract fun interface com.kitakkun.jetwhale.plugins.customviews.agent/TopicRegistration { // com.kitakkun.jetwhale.plugins.customviews.agent/TopicRegistration|null[0]
+    abstract fun unregister() // com.kitakkun.jetwhale.plugins.customviews.agent/TopicRegistration.unregister|unregister(){}[0]
+}
+
+final class <#A: kotlin/Any?> com.kitakkun.jetwhale.plugins.customviews.agent/TopicEventSender { // com.kitakkun.jetwhale.plugins.customviews.agent/TopicEventSender|null[0]
+    final fun close() // com.kitakkun.jetwhale.plugins.customviews.agent/TopicEventSender.close|close(){}[0]
+    final fun send(#A) // com.kitakkun.jetwhale.plugins.customviews.agent/TopicEventSender.send|send(1:0){}[0]
+}
+
+final class com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin : com.kitakkun.jetwhale.agent.sdk/JetWhaleAgentPlugin { // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin|null[0]
+    constructor <init>(kotlin/String) // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.<init>|<init>(kotlin.String){}[0]
+
+    final val pluginId // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.pluginId|{}pluginId[0]
+        final fun <get-pluginId>(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.pluginId.<get-pluginId>|<get-pluginId>(){}[0]
+    final val pluginVersion // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.pluginVersion|{}pluginVersion[0]
+        final fun <get-pluginVersion>(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.pluginVersion.<get-pluginVersion>|<get-pluginVersion>(){}[0]
+
+    final fun <#A1: kotlin/Any?, #B1: kotlin/Any?> onRequest(kotlin/String, kotlin/String?, kotlin/Boolean, kotlinx.serialization/KSerializer<#A1>, kotlinx.serialization/KSerializer<#B1>, kotlin.coroutines/SuspendFunction1<#A1, #B1>): com.kitakkun.jetwhale.plugins.customviews.agent/TopicRegistration // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.onRequest|onRequest(kotlin.String;kotlin.String?;kotlin.Boolean;kotlinx.serialization.KSerializer<0:0>;kotlinx.serialization.KSerializer<0:1>;kotlin.coroutines.SuspendFunction1<0:0,0:1>){0§<kotlin.Any?>;1§<kotlin.Any?>}[0]
+    final fun <#A1: kotlin/Any?> declareEvent(kotlin/String, kotlin/String?, kotlinx.serialization/KSerializer<#A1>): com.kitakkun.jetwhale.plugins.customviews.agent/TopicEventSender<#A1> // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.declareEvent|declareEvent(kotlin.String;kotlin.String?;kotlinx.serialization.KSerializer<0:0>){0§<kotlin.Any?>}[0]
+    final fun <#A1: kotlin/Any?> onEvent(kotlin/String, kotlin/String?, kotlinx.serialization/KSerializer<#A1>, kotlin.coroutines/SuspendFunction1<#A1, kotlin/Unit>): com.kitakkun.jetwhale.plugins.customviews.agent/TopicRegistration // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.onEvent|onEvent(kotlin.String;kotlin.String?;kotlinx.serialization.KSerializer<0:0>;kotlin.coroutines.SuspendFunction1<0:0,kotlin.Unit>){0§<kotlin.Any?>}[0]
+    final fun catalog(): com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.catalog|catalog(){}[0]
+    final fun declareEvent(kotlin/String, kotlin/String? = ...): com.kitakkun.jetwhale.plugins.customviews.agent/TopicEventSender<kotlinx.serialization.json/JsonElement> // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.declareEvent|declareEvent(kotlin.String;kotlin.String?){}[0]
+    final fun onEvent(kotlin/String, kotlin/String? = ..., kotlin.coroutines/SuspendFunction1<kotlinx.serialization.json/JsonElement, kotlin/Unit>): com.kitakkun.jetwhale.plugins.customviews.agent/TopicRegistration // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.onEvent|onEvent(kotlin.String;kotlin.String?;kotlin.coroutines.SuspendFunction1<kotlinx.serialization.json.JsonElement,kotlin.Unit>){}[0]
+    final fun onRequest(kotlin/String, kotlin/String? = ..., kotlin/Boolean = ..., kotlin.coroutines/SuspendFunction1<kotlinx.serialization.json/JsonElement, kotlinx.serialization.json/JsonElement>): com.kitakkun.jetwhale.plugins.customviews.agent/TopicRegistration // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.onRequest|onRequest(kotlin.String;kotlin.String?;kotlin.Boolean;kotlin.coroutines.SuspendFunction1<kotlinx.serialization.json.JsonElement,kotlinx.serialization.json.JsonElement>){}[0]
+    final fun sendDefinitionsOnConnect(kotlin/String) // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.sendDefinitionsOnConnect|sendDefinitionsOnConnect(kotlin.String){}[0]
+    final inline fun <#A1: reified kotlin/Any?, #B1: reified kotlin/Any?> onRequest(kotlin/String, kotlin/String? = ..., kotlin/Boolean = ..., noinline kotlin.coroutines/SuspendFunction1<#A1, #B1>): com.kitakkun.jetwhale.plugins.customviews.agent/TopicRegistration // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.onRequest|onRequest(kotlin.String;kotlin.String?;kotlin.Boolean;kotlin.coroutines.SuspendFunction1<0:0,0:1>){0§<kotlin.Any?>;1§<kotlin.Any?>}[0]
+    final inline fun <#A1: reified kotlin/Any?> declareEvent(kotlin/String, kotlin/String? = ...): com.kitakkun.jetwhale.plugins.customviews.agent/TopicEventSender<#A1> // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.declareEvent|declareEvent(kotlin.String;kotlin.String?){0§<kotlin.Any?>}[0]
+    final inline fun <#A1: reified kotlin/Any?> onEvent(kotlin/String, kotlin/String? = ..., noinline kotlin.coroutines/SuspendFunction1<#A1, kotlin/Unit>): com.kitakkun.jetwhale.plugins.customviews.agent/TopicRegistration // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.onEvent|onEvent(kotlin.String;kotlin.String?;kotlin.coroutines.SuspendFunction1<0:0,kotlin.Unit>){0§<kotlin.Any?>}[0]
+    final suspend fun answer(com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest): com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.answer|answer(com.kitakkun.jetwhale.plugins.customviews.protocol.TopicRequest){}[0]
+    final suspend fun receive(com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent) // com.kitakkun.jetwhale.plugins.customviews.agent/JetWhaleCustomViewsAgentPlugin.receive|receive(com.kitakkun.jetwhale.plugins.customviews.protocol.TopicEvent){}[0]
+}

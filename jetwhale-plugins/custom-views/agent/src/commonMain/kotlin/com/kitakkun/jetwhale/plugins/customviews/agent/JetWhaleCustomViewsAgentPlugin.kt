@@ -34,8 +34,8 @@ import kotlinx.serialization.descriptors.SerialKind
 import kotlinx.serialization.descriptors.StructureKind
 import kotlinx.serialization.descriptors.elementNames
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -338,7 +338,6 @@ private fun List<TopicHandlerRegistration>.effective(): List<TopicHandlerRegistr
     .distinctBy { it.topic to it::class }
     .asReversed()
 
-
 /**
  * The JSON Schema of the JSON that kotlinx.serialization reads and writes for this descriptor. A
  * polymorphic or contextual type is left open (`{}`), since its JSON shape is not known here.
@@ -348,9 +347,13 @@ private fun SerialDescriptor.toJsonSchema(): JsonObject = toJsonSchema(enclosing
 private fun SerialDescriptor.toJsonSchema(enclosingClasses: MutableSet<String>): JsonObject {
     val schema = when (kind) {
         is PrimitiveKind.STRING, is PrimitiveKind.CHAR -> typeOnly("string")
+
         is PrimitiveKind.BYTE, is PrimitiveKind.SHORT, is PrimitiveKind.INT, is PrimitiveKind.LONG -> typeOnly("integer")
+
         is PrimitiveKind.FLOAT, is PrimitiveKind.DOUBLE -> typeOnly("number")
+
         is PrimitiveKind.BOOLEAN -> typeOnly("boolean")
+
         is SerialKind.ENUM -> buildJsonObject {
             put("type", "string")
             putJsonArray("enum") { elementNames.forEach { add(it) } }
@@ -368,6 +371,7 @@ private fun SerialDescriptor.toJsonSchema(enclosingClasses: MutableSet<String>):
         }
 
         is StructureKind.CLASS, is StructureKind.OBJECT -> classSchema(enclosingClasses)
+
         else -> JsonObject(emptyMap())
     }
     val type = schema["type"] ?: return schema

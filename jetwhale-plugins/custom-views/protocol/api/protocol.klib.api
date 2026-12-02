@@ -1,0 +1,244 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64, js, linuxArm64, linuxX64, macosArm64, mingwX64, wasmJs]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.kitakkun.jetwhale.plugins.customviews:protocol>
+final class com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic { // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic|null[0]
+    constructor <init>(kotlin/String, kotlin/String?, kotlinx.serialization.json/JsonObject?) // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.<init>|<init>(kotlin.String;kotlin.String?;kotlinx.serialization.json.JsonObject?){}[0]
+
+    final val description // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.description|{}description[0]
+        final fun <get-description>(): kotlin/String? // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.description.<get-description>|<get-description>(){}[0]
+    final val payloadSchema // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.payloadSchema|{}payloadSchema[0]
+        final fun <get-payloadSchema>(): kotlinx.serialization.json/JsonObject? // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.payloadSchema.<get-payloadSchema>|<get-payloadSchema>(){}[0]
+    final val topic // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.topic|{}topic[0]
+        final fun <get-topic>(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.topic.<get-topic>|<get-topic>(){}[0]
+
+    final fun component1(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.component1|component1(){}[0]
+    final fun component2(): kotlin/String? // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.component2|component2(){}[0]
+    final fun component3(): kotlinx.serialization.json/JsonObject? // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.component3|component3(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String? = ..., kotlinx.serialization.json/JsonObject? = ...): com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.copy|copy(kotlin.String;kotlin.String?;kotlinx.serialization.json.JsonObject?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.toString|toString(){}[0]
+
+    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic> { // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.$serializer|null[0]
+        final val descriptor // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.$serializer.descriptor|{}descriptor[0]
+            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
+
+        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.$serializer.childSerializers|childSerializers(){}[0]
+        final fun deserialize(kotlinx.serialization.encoding/Decoder): com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
+        final fun serialize(kotlinx.serialization.encoding/Encoder, com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic) // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.kitakkun.jetwhale.plugins.customviews.protocol.EventTopic){}[0]
+    }
+
+    final object Companion { // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic> // com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic { // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic|null[0]
+    constructor <init>(kotlin/String, kotlin/String?, kotlin/Boolean, kotlinx.serialization.json/JsonObject?, kotlinx.serialization.json/JsonObject?) // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.<init>|<init>(kotlin.String;kotlin.String?;kotlin.Boolean;kotlinx.serialization.json.JsonObject?;kotlinx.serialization.json.JsonObject?){}[0]
+
+    final val description // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.description|{}description[0]
+        final fun <get-description>(): kotlin/String? // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.description.<get-description>|<get-description>(){}[0]
+    final val destructive // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.destructive|{}destructive[0]
+        final fun <get-destructive>(): kotlin/Boolean // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.destructive.<get-destructive>|<get-destructive>(){}[0]
+    final val payloadSchema // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.payloadSchema|{}payloadSchema[0]
+        final fun <get-payloadSchema>(): kotlinx.serialization.json/JsonObject? // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.payloadSchema.<get-payloadSchema>|<get-payloadSchema>(){}[0]
+    final val replySchema // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.replySchema|{}replySchema[0]
+        final fun <get-replySchema>(): kotlinx.serialization.json/JsonObject? // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.replySchema.<get-replySchema>|<get-replySchema>(){}[0]
+    final val topic // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.topic|{}topic[0]
+        final fun <get-topic>(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.topic.<get-topic>|<get-topic>(){}[0]
+
+    final fun component1(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.component1|component1(){}[0]
+    final fun component2(): kotlin/String? // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.component2|component2(){}[0]
+    final fun component3(): kotlin/Boolean // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.component3|component3(){}[0]
+    final fun component4(): kotlinx.serialization.json/JsonObject? // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.component4|component4(){}[0]
+    final fun component5(): kotlinx.serialization.json/JsonObject? // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.component5|component5(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String? = ..., kotlin/Boolean = ..., kotlinx.serialization.json/JsonObject? = ..., kotlinx.serialization.json/JsonObject? = ...): com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.copy|copy(kotlin.String;kotlin.String?;kotlin.Boolean;kotlinx.serialization.json.JsonObject?;kotlinx.serialization.json.JsonObject?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.toString|toString(){}[0]
+
+    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic> { // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.$serializer|null[0]
+        final val descriptor // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.$serializer.descriptor|{}descriptor[0]
+            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
+
+        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.$serializer.childSerializers|childSerializers(){}[0]
+        final fun deserialize(kotlinx.serialization.encoding/Decoder): com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
+        final fun serialize(kotlinx.serialization.encoding/Encoder, com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic) // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.kitakkun.jetwhale.plugins.customviews.protocol.RequestTopic){}[0]
+    }
+
+    final object Companion { // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic> // com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog { // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog|null[0]
+    constructor <init>(kotlin/String, kotlinx.serialization.json/JsonObject?, kotlin.collections/List<com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic>, kotlin.collections/List<com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic>, kotlin.collections/List<com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic>) // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.<init>|<init>(kotlin.String;kotlinx.serialization.json.JsonObject?;kotlin.collections.List<com.kitakkun.jetwhale.plugins.customviews.protocol.RequestTopic>;kotlin.collections.List<com.kitakkun.jetwhale.plugins.customviews.protocol.EventTopic>;kotlin.collections.List<com.kitakkun.jetwhale.plugins.customviews.protocol.EventTopic>){}[0]
+
+    final val bundle // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.bundle|{}bundle[0]
+        final fun <get-bundle>(): kotlinx.serialization.json/JsonObject? // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.bundle.<get-bundle>|<get-bundle>(){}[0]
+    final val namespace // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.namespace|{}namespace[0]
+        final fun <get-namespace>(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.namespace.<get-namespace>|<get-namespace>(){}[0]
+    final val receivedEvents // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.receivedEvents|{}receivedEvents[0]
+        final fun <get-receivedEvents>(): kotlin.collections/List<com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic> // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.receivedEvents.<get-receivedEvents>|<get-receivedEvents>(){}[0]
+    final val requests // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.requests|{}requests[0]
+        final fun <get-requests>(): kotlin.collections/List<com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic> // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.requests.<get-requests>|<get-requests>(){}[0]
+    final val sentEvents // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.sentEvents|{}sentEvents[0]
+        final fun <get-sentEvents>(): kotlin.collections/List<com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic> // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.sentEvents.<get-sentEvents>|<get-sentEvents>(){}[0]
+
+    final fun component1(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.component1|component1(){}[0]
+    final fun component2(): kotlinx.serialization.json/JsonObject? // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.component2|component2(){}[0]
+    final fun component3(): kotlin.collections/List<com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic> // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.component3|component3(){}[0]
+    final fun component4(): kotlin.collections/List<com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic> // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.component4|component4(){}[0]
+    final fun component5(): kotlin.collections/List<com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic> // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.component5|component5(){}[0]
+    final fun copy(kotlin/String = ..., kotlinx.serialization.json/JsonObject? = ..., kotlin.collections/List<com.kitakkun.jetwhale.plugins.customviews.protocol/RequestTopic> = ..., kotlin.collections/List<com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic> = ..., kotlin.collections/List<com.kitakkun.jetwhale.plugins.customviews.protocol/EventTopic> = ...): com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.copy|copy(kotlin.String;kotlinx.serialization.json.JsonObject?;kotlin.collections.List<com.kitakkun.jetwhale.plugins.customviews.protocol.RequestTopic>;kotlin.collections.List<com.kitakkun.jetwhale.plugins.customviews.protocol.EventTopic>;kotlin.collections.List<com.kitakkun.jetwhale.plugins.customviews.protocol.EventTopic>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.toString|toString(){}[0]
+
+    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog> { // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.$serializer|null[0]
+        final val descriptor // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.$serializer.descriptor|{}descriptor[0]
+            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
+
+        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.$serializer.childSerializers|childSerializers(){}[0]
+        final fun deserialize(kotlinx.serialization.encoding/Decoder): com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
+        final fun serialize(kotlinx.serialization.encoding/Encoder, com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog) // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.kitakkun.jetwhale.plugins.customviews.protocol.TopicCatalog){}[0]
+    }
+
+    final object Companion { // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.Companion|null[0]
+        final val $childSerializers // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.Companion.$childSerializers|{}$childSerializers[0]
+
+        final fun serializer(): kotlinx.serialization/KSerializer<com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog> // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent : com.kitakkun.jetwhale.protocol.messaging/JetWhaleEvent { // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent|null[0]
+    constructor <init>(kotlin/String, kotlinx.serialization.json/JsonElement) // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.<init>|<init>(kotlin.String;kotlinx.serialization.json.JsonElement){}[0]
+
+    final val payload // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.payload|{}payload[0]
+        final fun <get-payload>(): kotlinx.serialization.json/JsonElement // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.payload.<get-payload>|<get-payload>(){}[0]
+    final val topic // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.topic|{}topic[0]
+        final fun <get-topic>(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.topic.<get-topic>|<get-topic>(){}[0]
+
+    final fun component1(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.component1|component1(){}[0]
+    final fun component2(): kotlinx.serialization.json/JsonElement // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.component2|component2(){}[0]
+    final fun copy(kotlin/String = ..., kotlinx.serialization.json/JsonElement = ...): com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.copy|copy(kotlin.String;kotlinx.serialization.json.JsonElement){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.toString|toString(){}[0]
+
+    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent> { // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.$serializer|null[0]
+        final val descriptor // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.$serializer.descriptor|{}descriptor[0]
+            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
+
+        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.$serializer.childSerializers|childSerializers(){}[0]
+        final fun deserialize(kotlinx.serialization.encoding/Decoder): com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
+        final fun serialize(kotlinx.serialization.encoding/Encoder, com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent) // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.kitakkun.jetwhale.plugins.customviews.protocol.TopicEvent){}[0]
+    }
+
+    final object Companion { // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent> // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicEvent.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply { // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply|null[0]
+    constructor <init>(kotlinx.serialization.json/JsonElement?, kotlin/String?) // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.<init>|<init>(kotlinx.serialization.json.JsonElement?;kotlin.String?){}[0]
+
+    final val error // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.error|{}error[0]
+        final fun <get-error>(): kotlin/String? // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.error.<get-error>|<get-error>(){}[0]
+    final val payload // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.payload|{}payload[0]
+        final fun <get-payload>(): kotlinx.serialization.json/JsonElement? // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.payload.<get-payload>|<get-payload>(){}[0]
+
+    final fun component1(): kotlinx.serialization.json/JsonElement? // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.component1|component1(){}[0]
+    final fun component2(): kotlin/String? // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.component2|component2(){}[0]
+    final fun copy(kotlinx.serialization.json/JsonElement? = ..., kotlin/String? = ...): com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.copy|copy(kotlinx.serialization.json.JsonElement?;kotlin.String?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.toString|toString(){}[0]
+
+    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply> { // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.$serializer|null[0]
+        final val descriptor // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.$serializer.descriptor|{}descriptor[0]
+            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
+
+        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.$serializer.childSerializers|childSerializers(){}[0]
+        final fun deserialize(kotlinx.serialization.encoding/Decoder): com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
+        final fun serialize(kotlinx.serialization.encoding/Encoder, com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply) // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.kitakkun.jetwhale.plugins.customviews.protocol.TopicReply){}[0]
+    }
+
+    final object Companion { // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply> // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest : com.kitakkun.jetwhale.protocol.messaging/JetWhaleRequest<com.kitakkun.jetwhale.plugins.customviews.protocol/TopicReply> { // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest|null[0]
+    constructor <init>(kotlin/String, kotlinx.serialization.json/JsonElement, kotlin/Boolean) // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.<init>|<init>(kotlin.String;kotlinx.serialization.json.JsonElement;kotlin.Boolean){}[0]
+
+    final val confirmedDestructive // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.confirmedDestructive|{}confirmedDestructive[0]
+        final fun <get-confirmedDestructive>(): kotlin/Boolean // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.confirmedDestructive.<get-confirmedDestructive>|<get-confirmedDestructive>(){}[0]
+    final val payload // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.payload|{}payload[0]
+        final fun <get-payload>(): kotlinx.serialization.json/JsonElement // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.payload.<get-payload>|<get-payload>(){}[0]
+    final val topic // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.topic|{}topic[0]
+        final fun <get-topic>(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.topic.<get-topic>|<get-topic>(){}[0]
+
+    final fun component1(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.component1|component1(){}[0]
+    final fun component2(): kotlinx.serialization.json/JsonElement // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.component2|component2(){}[0]
+    final fun component3(): kotlin/Boolean // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.component3|component3(){}[0]
+    final fun copy(kotlin/String = ..., kotlinx.serialization.json/JsonElement = ..., kotlin/Boolean = ...): com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.copy|copy(kotlin.String;kotlinx.serialization.json.JsonElement;kotlin.Boolean){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.toString|toString(){}[0]
+
+    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest> { // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.$serializer|null[0]
+        final val descriptor // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.$serializer.descriptor|{}descriptor[0]
+            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
+
+        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.$serializer.childSerializers|childSerializers(){}[0]
+        final fun deserialize(kotlinx.serialization.encoding/Decoder): com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
+        final fun serialize(kotlinx.serialization.encoding/Encoder, com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest) // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.kitakkun.jetwhale.plugins.customviews.protocol.TopicRequest){}[0]
+    }
+
+    final object Companion { // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest> // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicRequest.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged : com.kitakkun.jetwhale.protocol.messaging/JetWhaleEvent { // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged|null[0]
+    constructor <init>(com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog) // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged.<init>|<init>(com.kitakkun.jetwhale.plugins.customviews.protocol.TopicCatalog){}[0]
+
+    final val catalog // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged.catalog|{}catalog[0]
+        final fun <get-catalog>(): com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged.catalog.<get-catalog>|<get-catalog>(){}[0]
+
+    final fun component1(): com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged.component1|component1(){}[0]
+    final fun copy(com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog = ...): com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged.copy|copy(com.kitakkun.jetwhale.plugins.customviews.protocol.TopicCatalog){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged.toString|toString(){}[0]
+
+    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged> { // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged.$serializer|null[0]
+        final val descriptor // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged.$serializer.descriptor|{}descriptor[0]
+            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
+
+        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged.$serializer.childSerializers|childSerializers(){}[0]
+        final fun deserialize(kotlinx.serialization.encoding/Decoder): com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
+        final fun serialize(kotlinx.serialization.encoding/Encoder, com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged) // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.kitakkun.jetwhale.plugins.customviews.protocol.TopicsChanged){}[0]
+    }
+
+    final object Companion { // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged> // com.kitakkun.jetwhale.plugins.customviews.protocol/TopicsChanged.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final object com.kitakkun.jetwhale.plugins.customviews.protocol/ListTopics : com.kitakkun.jetwhale.protocol.messaging/JetWhaleRequest<com.kitakkun.jetwhale.plugins.customviews.protocol/TopicCatalog>, kotlinx.serialization.internal/SerializerFactory { // com.kitakkun.jetwhale.plugins.customviews.protocol/ListTopics|null[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.kitakkun.jetwhale.plugins.customviews.protocol/ListTopics.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.kitakkun.jetwhale.plugins.customviews.protocol/ListTopics.hashCode|hashCode(){}[0]
+    final fun serializer(): kotlinx.serialization/KSerializer<com.kitakkun.jetwhale.plugins.customviews.protocol/ListTopics> // com.kitakkun.jetwhale.plugins.customviews.protocol/ListTopics.serializer|serializer(){}[0]
+    final fun serializer(kotlin/Array<out kotlinx.serialization/KSerializer<*>>...): kotlinx.serialization/KSerializer<*> // com.kitakkun.jetwhale.plugins.customviews.protocol/ListTopics.serializer|serializer(kotlin.Array<out|kotlinx.serialization.KSerializer<*>>...){}[0]
+    final fun toString(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/ListTopics.toString|toString(){}[0]
+}
+
+final const val com.kitakkun.jetwhale.plugins.customviews.protocol/CUSTOM_VIEWS_PLUGIN_ID // com.kitakkun.jetwhale.plugins.customviews.protocol/CUSTOM_VIEWS_PLUGIN_ID|{}CUSTOM_VIEWS_PLUGIN_ID[0]
+    final fun <get-CUSTOM_VIEWS_PLUGIN_ID>(): kotlin/String // com.kitakkun.jetwhale.plugins.customviews.protocol/CUSTOM_VIEWS_PLUGIN_ID.<get-CUSTOM_VIEWS_PLUGIN_ID>|<get-CUSTOM_VIEWS_PLUGIN_ID>(){}[0]

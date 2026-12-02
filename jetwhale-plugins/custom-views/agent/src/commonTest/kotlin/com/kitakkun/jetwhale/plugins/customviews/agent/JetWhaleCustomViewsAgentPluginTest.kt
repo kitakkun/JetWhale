@@ -42,7 +42,7 @@ class JetWhaleCustomViewsAgentPluginTest {
     }
 
     @Test
-    fun `a typed request decodes its payload and encodes its reply, defaults included`() = runTest {
+    fun `a typed request decodes its payload and encodes its reply with its defaults`() = runTest {
         plugin.onRequest<ResetPassword, ResetResult>(topic = "user/resetPassword") { ResetResult(sent = it.userId == "u1") }
 
         val reply = plugin.answer(TopicRequest("user/resetPassword", buildJsonObject { put("userId", "u1") }, confirmedDestructive = false))
@@ -125,7 +125,7 @@ class JetWhaleCustomViewsAgentPluginTest {
     }
 
     @Test
-    fun `an event reaches the handler registered for its topic, decoded as its type`() = runTest {
+    fun `an event reaches the handler registered for its topic decoded as its type`() = runTest {
         val levels = mutableListOf<String>()
         plugin.onEvent<LogLevel>(topic = "log/setLevel") { levels += it.level }
 
@@ -145,7 +145,7 @@ class JetWhaleCustomViewsAgentPluginTest {
     }
 
     @Test
-    fun `the bundle the app carries is in the catalog, and only a JSON object is accepted`() {
+    fun `the bundle the app carries is in the catalog and only a JSON object is accepted`() {
         plugin.sendDefinitionsOnConnect("""{"format":1,"namespace":"com.example.shop","views":[],"components":[]}""")
 
         assertEquals("com.example.shop", (plugin.catalog().bundle?.get("namespace") as JsonPrimitive).content)
@@ -154,7 +154,7 @@ class JetWhaleCustomViewsAgentPluginTest {
     }
 
     @Test
-    fun `payload schemas describe nullable, enum, nullable enum, list, map and self-referencing types`() {
+    fun `payload schemas describe nullable types and enums as well as lists and maps and self-referencing types`() {
         plugin.onRequest<Unit, Node>(topic = "tree") { Node(name = "root", kind = Kind.FOLDER, children = emptyList(), tags = emptyMap(), parent = null, previousKind = null) }
 
         val schema = plugin.catalog().requests.single().replySchema

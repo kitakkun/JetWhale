@@ -1,0 +1,28 @@
+public final class com/kitakkun/jetwhale/plugins/customviews/agent/JetWhaleCustomViewsAgentPlugin : com/kitakkun/jetwhale/agent/sdk/JetWhaleAgentPlugin {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun answer (Lcom/kitakkun/jetwhale/plugins/customviews/protocol/TopicRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun catalog ()Lcom/kitakkun/jetwhale/plugins/customviews/protocol/TopicCatalog;
+	public final fun declareEvent (Ljava/lang/String;Ljava/lang/String;)Lcom/kitakkun/jetwhale/plugins/customviews/agent/TopicEventSender;
+	public final fun declareEvent (Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/KSerializer;)Lcom/kitakkun/jetwhale/plugins/customviews/agent/TopicEventSender;
+	public static synthetic fun declareEvent$default (Lcom/kitakkun/jetwhale/plugins/customviews/agent/JetWhaleCustomViewsAgentPlugin;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/kitakkun/jetwhale/plugins/customviews/agent/TopicEventSender;
+	public fun getPluginId ()Ljava/lang/String;
+	public fun getPluginVersion ()Ljava/lang/String;
+	public final fun onEvent (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function2;)Lcom/kitakkun/jetwhale/plugins/customviews/agent/TopicRegistration;
+	public final fun onEvent (Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/KSerializer;Lkotlin/jvm/functions/Function2;)Lcom/kitakkun/jetwhale/plugins/customviews/agent/TopicRegistration;
+	public static synthetic fun onEvent$default (Lcom/kitakkun/jetwhale/plugins/customviews/agent/JetWhaleCustomViewsAgentPlugin;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lcom/kitakkun/jetwhale/plugins/customviews/agent/TopicRegistration;
+	public final fun onRequest (Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function2;)Lcom/kitakkun/jetwhale/plugins/customviews/agent/TopicRegistration;
+	public final fun onRequest (Ljava/lang/String;Ljava/lang/String;ZLkotlinx/serialization/KSerializer;Lkotlinx/serialization/KSerializer;Lkotlin/jvm/functions/Function2;)Lcom/kitakkun/jetwhale/plugins/customviews/agent/TopicRegistration;
+	public static synthetic fun onRequest$default (Lcom/kitakkun/jetwhale/plugins/customviews/agent/JetWhaleCustomViewsAgentPlugin;Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lcom/kitakkun/jetwhale/plugins/customviews/agent/TopicRegistration;
+	public final fun receive (Lcom/kitakkun/jetwhale/plugins/customviews/protocol/TopicEvent;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun sendDefinitionsOnConnect (Ljava/lang/String;)V
+}
+
+public final class com/kitakkun/jetwhale/plugins/customviews/agent/TopicEventSender {
+	public final fun close ()V
+	public final fun send (Ljava/lang/Object;)V
+}
+
+public abstract interface class com/kitakkun/jetwhale/plugins/customviews/agent/TopicRegistration {
+	public abstract fun unregister ()V
+}
+
