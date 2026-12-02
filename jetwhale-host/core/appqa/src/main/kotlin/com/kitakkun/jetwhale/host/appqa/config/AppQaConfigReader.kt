@@ -268,8 +268,12 @@ class AppQaConfigReader {
             description = string(definition, "description", at),
             params = readParams(definition, at),
             implementation = implementation,
-            timeoutMillis = long(definition, "timeoutMillis", at),
+            timeoutMillis = if (implementation is OpImplementation.Command) implementation.command.timeoutMillis else positiveTimeoutMillis(definition, at),
         )
+    }
+
+    private fun JsonDocumentReader.positiveTimeoutMillis(parent: JsonObject, at: String): Long? = long(parent, "timeoutMillis", at)?.also {
+        if (it < 1) addError(pointer(at, "timeoutMillis"), "a timeout is at least 1 ms")
     }
 
     private fun JsonDocumentReader.readProcesses(element: JsonElement?, at: String, context: StepContext, syntax: StepSyntax): List<ProcessCommand> = arrayAt(element, at, "a list of processes").orEmpty().mapIndexedNotNull { index, entry ->
@@ -288,7 +292,7 @@ class AppQaConfigReader {
             workingDirectory = string(process, "workingDirectory", at),
             background = boolean(process, "background", at) ?: false,
             readyLine = string(process, "readyLine", at),
-            timeoutMillis = long(process, "timeoutMillis", at) ?: DEFAULT_PROCESS_TIMEOUT_MILLIS,
+            timeoutMillis = positiveTimeoutMillis(process, at) ?: DEFAULT_PROCESS_TIMEOUT_MILLIS,
         )
     }
 
