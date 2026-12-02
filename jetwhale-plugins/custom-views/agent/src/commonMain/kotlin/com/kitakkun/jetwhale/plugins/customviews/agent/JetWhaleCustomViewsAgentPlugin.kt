@@ -17,6 +17,7 @@ import com.kitakkun.jetwhale.protocol.messaging.JetWhaleMessageHandlers
 import com.kitakkun.jetwhale.protocol.messaging.reply
 import com.kitakkun.jetwhale.protocol.messaging.trySend
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -45,6 +46,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.serializer
+import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.jvm.JvmName
 
@@ -82,6 +84,9 @@ class JetWhaleCustomViewsAgentPlugin(private val namespace: String) : JetWhaleAg
     }
     private val offeredTopics = MutableStateFlow(OfferedTopics(registrations = emptyList(), bundle = null))
     private val activeScope = MutableStateFlow<CoroutineScope?>(null)
+
+    @Volatile
+    private var isDisabledByHost = false
 
     /**
      * Answers requests on [topic] with [answer], which takes the payload and returns the reply as
@@ -171,15 +176,19 @@ class JetWhaleCustomViewsAgentPlugin(private val namespace: String) : JetWhaleAg
     }
 
     override fun onActivate() {
+        isDisabledByHost = false
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         activeScope.value = scope
-        scope.launch {
-            // The host lists the topics itself on every connect; only later changes are pushed.
+        // The host reads the catalog with ListTopics when it connects, so only changes are pushed.
+        // UNDISPATCHED subscribes before onActivate returns, so a topic registered right afterwards
+        // counts as a change.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             offeredTopics.map { catalog() }.distinctUntilChanged().drop(1).collect { messenger.trySend(TopicsChanged(it)) }
         }
     }
 
     override fun onDeactivate() {
+        isDisabledByHost = true
         activeScope.value?.cancel()
         activeScope.value = null
     }
@@ -232,8 +241,15 @@ class JetWhaleCustomViewsAgentPlugin(private val namespace: String) : JetWhaleAg
     }
 
     private fun sendEvent(topic: String, payload: JsonElement) {
-        if (activeScope.value == null) return
-        messenger.sendOrQueue(TopicEvent(topic = topic, payload = payload))
+        if (isDisabledByHost) return
+        val boundMessenger = try {
+            messenger
+        } catch (_: IllegalStateException) {
+            // messenger throws until the app registers the plugin with JetWhale; until then an
+            // event has nowhere to go.
+            return
+        }
+        boundMessenger.sendOrQueue(TopicEvent(topic = topic, payload = payload))
     }
 
     private fun <P> decodePayload(topic: String, serializer: KSerializer<P>, payload: JsonElement): P = try {
@@ -272,7 +288,10 @@ class TopicEventSender<P> internal constructor(
 ) {
     private var closed = false
 
-    /** Sends [payload]; the host keeps it as the topic's latest value. Held while the host is away. */
+    /**
+     * Sends [payload]; the host keeps it as the topic's latest value. Held while the host is away,
+     * including before it first connects, and dropped while the host has the plugin disabled.
+     */
     fun send(payload: P) {
         if (!closed) sendPayload(payload)
     }
@@ -371,12 +390,16 @@ private fun SerialDescriptor.toJsonSchema(enclosingClassSerialNames: MutableSet<
     }
     val type = schema["type"] ?: return schema
     if (!isNullable) return schema
-    // JSON Schema checks enum separately from type, so a nullable enum lists null too.
+    val types = type as? JsonArray ?: JsonArray(listOf(type))
+    if (JsonPrimitive("null") in types) return schema
+    // JSON Schema checks enum apart from type, so a nullable enum lists null too.
     val nullableEnum = (schema["enum"] as? JsonArray)?.let { "enum" to JsonArray(it + JsonNull) }
-    return JsonObject(schema + ("type" to JsonArray(listOf(type, JsonPrimitive("null")))) + listOfNotNull(nullableEnum))
+    return JsonObject(schema + ("type" to JsonArray(types + JsonPrimitive("null"))) + listOfNotNull(nullableEnum))
 }
 
 private fun SerialDescriptor.classSchema(enclosingClassSerialNames: MutableSet<String>): JsonObject {
+    // kotlinx.serialization writes a value class as the value it wraps.
+    if (isInline) return getElementDescriptor(0).toJsonSchema(enclosingClassSerialNames)
     // kotlinx.serialization appends "?" to the serialName of a nullable descriptor.
     val classSerialName = serialName.removeSuffix("?")
     if (!enclosingClassSerialNames.add(classSerialName)) return typeOnlySchema("object")

@@ -1,22 +1,36 @@
 package com.kitakkun.jetwhale.plugins.customviews.agent
 
+import com.kitakkun.jetwhale.agent.sdk.messaging.JetWhaleOfflineCapableMessenger
+import com.kitakkun.jetwhale.agent.sdk.messaging.OfflineSendPolicy
 import com.kitakkun.jetwhale.annotations.InternalJetWhaleApi
 import com.kitakkun.jetwhale.plugins.customviews.protocol.EventTopic
+import com.kitakkun.jetwhale.plugins.customviews.protocol.RequestTopic
 import com.kitakkun.jetwhale.plugins.customviews.protocol.TopicEvent
 import com.kitakkun.jetwhale.plugins.customviews.protocol.TopicRequest
+import com.kitakkun.jetwhale.plugins.customviews.protocol.TopicsChanged
+import com.kitakkun.jetwhale.protocol.messaging.DefaultJetWhaleMessagingFormat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.StringFormat
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.serializer
+import kotlin.jvm.JvmInline
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(InternalJetWhaleApi::class)
 class JetWhaleCustomViewsAgentPluginTest {
@@ -175,6 +189,111 @@ class JetWhaleCustomViewsAgentPluginTest {
             replySchema,
         )
     }
+
+    @Test
+    fun `value classes are described by the value they wrap`() {
+        plugin.onRequest<Unit, Order>(topic = "order") { error("not called") }
+
+        val replySchema = plugin.catalog().requestTopics.single().replySchema
+
+        assertEquals<JsonElement?>(
+            Json.parseToJsonElement(
+                """
+                {"type":"object","properties":{
+                  "id":{"type":"string"},
+                  "previousId":{"type":["string","null"]},
+                  "wrappedId":{"type":"string"},
+                  "note":{"type":["string","null"]},
+                  "nullableNote":{"type":["string","null"]}
+                },"required":["id","previousId","wrappedId","note","nullableNote"]}
+                """,
+            ),
+            replySchema,
+        )
+    }
+
+    @Test
+    fun `an event the app sends before the host first connects is queued`() {
+        val messenger = RecordingMessenger()
+        plugin.bindMessenger(messenger)
+
+        plugin.declareEvent<UsersChanged>(topic = "users/changed").send(UsersChanged(userId = 7))
+
+        assertEquals(listOf(TopicEvent(topic = "users/changed", payload = Json.parseToJsonElement("""{"userId":7}""")) to OfflineSendPolicy.QUEUE), messenger.topicEventsWithPolicy)
+    }
+
+    @Test
+    fun `an event the app sends while the host has the plugin disabled is dropped`() {
+        val messenger = RecordingMessenger()
+        plugin.bindMessenger(messenger)
+        plugin.dispatchActivate()
+        plugin.dispatchDeactivate()
+
+        plugin.declareEvent<UsersChanged>(topic = "users/changed").send(UsersChanged(userId = 7))
+
+        assertEquals(emptyList(), messenger.topicEventsWithPolicy)
+    }
+
+    @Test
+    fun `an event sent before the plugin is registered is dropped without failing`() {
+        val sender = plugin.declareEvent<UsersChanged>(topic = "users/changed")
+        sender.send(UsersChanged(userId = 1))
+        val messenger = RecordingMessenger()
+        plugin.bindMessenger(messenger)
+
+        sender.send(UsersChanged(userId = 2))
+
+        assertEquals(listOf(Json.parseToJsonElement("""{"userId":2}""")), messenger.topicEventsWithPolicy.map { it.first.payload })
+    }
+
+    @Test
+    fun `a topic registered right after the host enables the plugin is pushed`() = runTest {
+        val messenger = RecordingMessenger()
+        plugin.bindMessenger(messenger)
+        plugin.dispatchActivate()
+
+        plugin.onRequest(topic = "users/list") { JsonPrimitive("users") }
+
+        withContext(Dispatchers.Default) {
+            withTimeout(5.seconds) {
+                while (messenger.topicsChanged.isEmpty()) delay(10)
+            }
+        }
+        assertEquals(listOf("users/list"), messenger.topicsChanged.last().catalog.requestTopics.map(RequestTopic::topic))
+        plugin.dispatchDeactivate()
+    }
+
+    private class RecordingMessenger : JetWhaleOfflineCapableMessenger {
+        val topicEventsWithPolicy = mutableListOf<Pair<TopicEvent, OfflineSendPolicy>>()
+        val topicsChanged = mutableListOf<TopicsChanged>()
+
+        override val payloadFormat: StringFormat = DefaultJetWhaleMessagingFormat
+
+        override fun sendRaw(messageType: String, payload: String, policy: OfflineSendPolicy): Boolean {
+            when (messageType) {
+                serializer<TopicEvent>().descriptor.serialName -> topicEventsWithPolicy += payloadFormat.decodeFromString<TopicEvent>(serializer(), payload) to policy
+                serializer<TopicsChanged>().descriptor.serialName -> topicsChanged += payloadFormat.decodeFromString<TopicsChanged>(serializer(), payload)
+            }
+            return true
+        }
+
+        override suspend fun requestRaw(messageType: String, payload: String, timeout: Duration?): String = error("the agent sends no requests")
+    }
+
+    @Serializable
+    @JvmInline
+    private value class OrderId(val value: String)
+
+    @Serializable
+    @JvmInline
+    private value class WrappedOrderId(val orderId: OrderId)
+
+    @Serializable
+    @JvmInline
+    private value class Note(val text: String?)
+
+    @Serializable
+    private data class Order(val id: OrderId, val previousId: OrderId?, val wrappedId: WrappedOrderId, val note: Note, val nullableNote: Note?)
 
     @Serializable
     private data class ResetPassword(val userId: String)
