@@ -82,7 +82,7 @@ class DiffCoverage(
         return when {
             verifying.isNotEmpty() -> HunkVerdict(HunkKind.Covered, verifying.joinToString(transform = ItemRecord::qualifiedId))
             citing.isEmpty() -> HunkVerdict(HunkKind.Uncovered, "no item cites it")
-            else -> HunkVerdict(HunkKind.Uncovered, "cited by ${citing.joinToString { "${it.qualifiedId} (${it.outcome.name.lowercase()}${it.platforms.takeIf(List<String>::isNotEmpty)?.joinToString(prefix = " on ").orEmpty()})" }}, none verified it on ${platforms.joinToString()}")
+            else -> HunkVerdict(HunkKind.Uncovered, "cited by ${citing.joinToString { "${it.qualifiedId} (${it.outcome.name.lowercase()}${it.platforms.takeIf(List<String>::isNotEmpty)?.joinToString(prefix = " on ").orEmpty()})" }}, none verified it" + if ("*" in platforms) "" else " on ${platforms.joinToString()}")
         }
     }
 }

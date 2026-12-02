@@ -1,0 +1,126 @@
+package com.kitakkun.jetwhale.host.appqa.report
+
+import com.kitakkun.jetwhale.host.appqa.record.AttemptRecord
+import com.kitakkun.jetwhale.host.appqa.record.EnvironmentSection
+import com.kitakkun.jetwhale.host.appqa.record.FeaturesSection
+import com.kitakkun.jetwhale.host.appqa.record.ItemOutcome
+import com.kitakkun.jetwhale.host.appqa.record.ItemRecord
+import com.kitakkun.jetwhale.host.appqa.record.RunPhase
+import com.kitakkun.jetwhale.host.appqa.record.RunRecord
+import com.kitakkun.jetwhale.host.appqa.record.StepOutcome
+import com.kitakkun.jetwhale.host.appqa.record.StepRecord
+import com.kitakkun.jetwhale.host.appqa.record.StopReason
+import com.kitakkun.jetwhale.host.appqa.record.StopRecord
+import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class MarkdownReportTest {
+    private val report = MarkdownReport(labels = mapOf("bug" to "bug", "ux-concern" to "design"))
+
+    @Test
+    fun `a stopped item the evaluator categorized is a finding with its category and stop`() {
+        val stoppedItem = itemRecord("counts", ItemOutcome.Stopped, attemptRecord(1, stepRecord(StepOutcome.Stopped, failures = emptyList(), stop = StopRecord(StopReason.UntilTimeout, "waited for the count", emptyList()))))
+        val evaluation = Evaluation(items = listOf(ItemEvaluation(id = "s/counts", category = "bug", severity = "major", summary = "Each click counts two.")))
+
+        val markdown = report.render(runRecord(stoppedItem), evaluation, judgment = null, disputes = null)
+
+        val findings = markdown.substringAfter("### Findings").substringBefore("###")
+        assertContains(findings, "`s/counts` stopped — bug, major")
+        assertContains(findings, "until-timeout: waited for the count")
+    }
+
+    @Test
+    fun `a label equal to its category is not repeated, and a different one is shown beside it`() {
+        val bugItem = itemRecord("a", ItemOutcome.Failed, attemptRecord(1, stepRecord(StepOutcome.Failed, failures = listOf("expected x"), stop = null)))
+        val uxConcernItem = itemRecord("b", ItemOutcome.Failed, attemptRecord(1, stepRecord(StepOutcome.Failed, failures = listOf("expected y"), stop = null)))
+        val evaluation = Evaluation(items = listOf(ItemEvaluation(id = "s/a", category = "bug"), ItemEvaluation(id = "s/b", category = "ux-concern")))
+
+        val markdown = report.render(runRecord(bugItem, uxConcernItem), evaluation, judgment = null, disputes = null)
+
+        assertFalse("bug (bug)" in markdown, markdown)
+        assertContains(markdown, "ux-concern (design)")
+    }
+
+    @Test
+    fun `a disputed item is a finding with the supervisor's reason`() {
+        val stoppedItem = itemRecord("dialog", ItemOutcome.Stopped, attemptRecord(1, stepRecord(StepOutcome.Stopped, failures = emptyList(), stop = StopRecord(StopReason.NotFound, "no close button", emptyList()))))
+
+        val markdown = report.render(runRecord(stoppedItem), evaluation = null, judgment = null, disputes = Disputes(items = listOf(ItemDispute(id = "s/dialog", reason = "the button now reads Dismiss"))))
+
+        assertContains(markdown.substringAfter("### Findings"), "disputed: the button now reads Dismiss")
+    }
+
+    @Test
+    fun `a flaky item shows the first attempt's failure once, marked with its attempt`() {
+        val flakyItem = itemRecord(
+            "flaky",
+            ItemOutcome.Flaky,
+            attemptRecord(1, stepRecord(StepOutcome.Failed, failures = listOf("expected 1 -> saw 2"), stop = null)),
+            attemptRecord(2, stepRecord(StepOutcome.Passed, failures = emptyList(), stop = null)),
+        )
+
+        val findings = report.render(runRecord(flakyItem), evaluation = null, judgment = null, disputes = null).substringAfter("### Findings").substringBefore("###")
+
+        assertEquals(1, Regex("attempt 1: expected 1 -> saw 2").findAll(findings).count(), findings)
+        assertTrue("&gt;" !in findings, findings)
+    }
+
+    private fun runRecord(vararg items: ItemRecord) = RunRecord(
+        schemaVersion = 1,
+        runId = "r",
+        phase = RunPhase.Done,
+        startedAtEpochMillis = 0,
+        finishedAtEpochMillis = 1,
+        scenarios = emptyList(),
+        environment = EnvironmentSection(hostVersion = "0", actors = emptyMap(), capabilities = emptyList(), guard = ""),
+        features = FeaturesSection(disabled = emptyList(), budgetsHit = emptyList()),
+        preflight = emptyList(),
+        items = items.toList(),
+        videos = emptyList(),
+        hostChanges = emptyList(),
+        aborted = null,
+        revision = null,
+        coverage = null,
+        unitTestCandidates = emptyList(),
+    )
+
+    private fun itemRecord(id: String, outcome: ItemOutcome, vararg attempts: AttemptRecord) = ItemRecord(
+        scenarioId = "s",
+        id = id,
+        title = id,
+        intent = id,
+        sources = emptyList(),
+        actors = emptyList(),
+        platforms = emptyList(),
+        plan = emptyList(),
+        outcome = outcome,
+        attempts = attempts.toList(),
+        cleanup = emptyList(),
+        skipReason = null,
+        skipNeeds = null,
+        blockedReason = null,
+        itemSha256 = "",
+        sourceFileSha256 = emptyMap(),
+    )
+
+    private fun attemptRecord(number: Int, vararg steps: StepRecord) = AttemptRecord(attempt = number, startedAtEpochMillis = 0, endedAtEpochMillis = 1, states = emptyList(), steps = steps.toList())
+
+    private fun stepRecord(outcome: StepOutcome, failures: List<String>, stop: StopRecord?) = StepRecord(
+        index = 0,
+        on = "app",
+        sentence = "",
+        startedAtEpochMillis = 0,
+        endedAtEpochMillis = 1,
+        outcome = outcome,
+        failures = failures,
+        stop = stop,
+        captured = emptyMap(),
+        operations = emptyList(),
+        evidence = emptyList(),
+        judgedByCoordinates = false,
+        localeSensitive = false,
+    )
+}

@@ -34,6 +34,17 @@ data class ItemEvaluation(
     val confidence: String? = null,
 )
 
+/**
+ * `disputes.json`, written by the orchestrator when the supervisor replies that an item's
+ * expectation itself looks wrong. The evaluator settles each one; the report lists them.
+ */
+@Serializable
+data class Disputes(val items: List<ItemDispute> = emptyList())
+
+/** @property id The item's `scenario/item` id. */
+@Serializable
+data class ItemDispute(val id: String, val reason: String, val attempt: Int? = null)
+
 /** `judgment.json`, written by the judge: an explanation of the computed verdict, never an override. */
 @Serializable
 data class Judgment(

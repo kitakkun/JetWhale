@@ -18,7 +18,7 @@ data class WrittenReport(val record: RunRecord, val markdownFile: Path, val html
 
 /**
  * Finishes a run's report from its directory: computes coverage against a diff, folds in the
- * evaluator's and judge's files, and writes `report.md`. Works on a live run and on a past one alike.
+ * evaluator's, judge's and orchestrator's files, and writes `report.md`. Works on a live run and on a past one alike.
  */
 class ScenarioReportWriter {
     /**
@@ -38,7 +38,12 @@ class ScenarioReportWriter {
         } else {
             record.copy(coverage = coverage, phase = RunPhase.Done, finishedAtEpochMillis = record.finishedAtEpochMillis ?: System.currentTimeMillis())
         }
-        val markdown = MarkdownReport(config?.labels.orEmpty()).render(renderedRecord, readAgentFile<Evaluation>(runDirectory, "evaluation.json"), readAgentFile<Judgment>(runDirectory, "judgment.json"))
+        val markdown = MarkdownReport(config?.labels.orEmpty()).render(
+            renderedRecord,
+            readAgentFile<Evaluation>(runDirectory, "evaluation.json"),
+            readAgentFile<Judgment>(runDirectory, "judgment.json"),
+            readAgentFile<Disputes>(runDirectory, "disputes.json"),
+        )
         val markdownFile = Files.writeString(runDirectory.resolve("report.md"), markdown)
         return WrittenReport(renderedRecord, markdownFile, htmlFile = null)
     }

@@ -13,10 +13,10 @@ import com.kitakkun.jetwhale.host.appqa.record.StepRecord
  */
 class MarkdownReport(private val labels: Map<String, String>) {
 
-    fun render(record: RunRecord, evaluation: Evaluation?, judgment: Judgment?): String = buildString {
+    fun render(record: RunRecord, evaluation: Evaluation?, judgment: Judgment?, disputes: Disputes?): String = buildString {
         appendSummary(record)
         appendPreflight(record)
-        appendFindings(record, evaluation)
+        appendFindings(record, evaluation, disputes)
         appendBlocked(record)
         appendSkipped(record)
         appendCoverage(record)
@@ -51,21 +51,35 @@ class MarkdownReport(private val labels: Map<String, String>) {
         appendLine()
     }
 
-    private fun StringBuilder.appendFindings(record: RunRecord, evaluation: Evaluation?) {
-        val failed = record.items.filter { it.outcome == ItemOutcome.Failed || it.outcome == ItemOutcome.Flaky }
-        if (failed.isEmpty()) return
+    /**
+     * Failed and flaky items, and every item the evaluator categorized or the supervisor disputed,
+     * whatever its outcome: a stopped item can still be a finding.
+     */
+    private fun StringBuilder.appendFindings(record: RunRecord, evaluation: Evaluation?, disputes: Disputes?) {
+        val evaluations = evaluation?.items.orEmpty().associateBy(ItemEvaluation::id)
+        val disputesByItemId = disputes?.items.orEmpty().associateBy(ItemDispute::id)
+        val findings = record.items.filter { it.outcome == ItemOutcome.Failed || it.outcome == ItemOutcome.Flaky || it.qualifiedId in evaluations || it.qualifiedId in disputesByItemId }
+        if (findings.isEmpty()) return
         appendLine("### Findings")
         appendLine()
-        val evaluations = evaluation?.items.orEmpty().associateBy(ItemEvaluation::id)
-        failed.sortedBy { severityRank(evaluations[it.qualifiedId]?.severity) }.forEach { item ->
-            val itemEvaluation = evaluations[item.qualifiedId]
-            val categoryText = itemEvaluation?.category?.let { category -> labels[category]?.let { "$category ($it)" } ?: category } ?: if (item.outcome == ItemOutcome.Flaky) "flaky" else "not yet categorized"
-            appendLine("- **${escape(item.title)}** `${item.qualifiedId}` — $categoryText${itemEvaluation?.severity?.let { ", $it" }.orEmpty()}")
-            itemEvaluation?.summary?.takeIf(String::isNotBlank)?.let { appendLine("  - ${escape(it)}") }
-            itemEvaluation?.basis?.takeIf(List<String>::isNotEmpty)?.let { appendLine("  - basis: ${it.joinToString(transform = ::escape)}${itemEvaluation.confidence?.let { confidence -> " (confidence: $confidence)" }.orEmpty()}") }
-            item.attempts.lastOrNull()?.steps?.flatMap(StepRecord::failures)?.forEach { appendLine("  - ${escape(it)}") }
+        findings.sortedBy { severityRank(evaluations[it.qualifiedId]?.severity) }.forEach { item ->
+            appendFinding(item, evaluations[item.qualifiedId], disputesByItemId[item.qualifiedId])
         }
         appendLine()
+    }
+
+    private fun StringBuilder.appendFinding(item: ItemRecord, itemEvaluation: ItemEvaluation?, dispute: ItemDispute?) {
+        val categoryText = itemEvaluation?.category?.let { category -> labels[category]?.takeIf { it != category }?.let { "$category ($it)" } ?: category }
+            ?: if (item.outcome == ItemOutcome.Flaky) "flaky" else "not yet categorized"
+        appendLine("- **${escape(item.title)}** `${item.qualifiedId}` ${item.outcome.name.lowercase()} — $categoryText${itemEvaluation?.severity?.let { ", $it" }.orEmpty()}")
+        dispute?.let { appendLine("  - disputed: ${escape(it.reason)}") }
+        itemEvaluation?.summary?.takeIf(String::isNotBlank)?.let { appendLine("  - ${escape(it)}") }
+        itemEvaluation?.basis?.takeIf(List<String>::isNotEmpty)?.let { appendLine("  - basis: ${it.joinToString(transform = ::escape)}${itemEvaluation.confidence?.let { confidence -> " (confidence: $confidence)" }.orEmpty()}") }
+        item.attempts.forEach { attempt ->
+            val prefix = if (item.attempts.size > 1) "attempt ${attempt.attempt}: " else ""
+            attempt.steps.flatMap(StepRecord::failures).forEach { appendLine("  - $prefix${escape(it)}") }
+            attempt.steps.mapNotNull(StepRecord::stop).forEach { appendLine("  - $prefix${it.reason.wireName}: ${escape(it.message)}") }
+        }
     }
 
     private fun severityRank(severity: String?): Int = when (severity) {
@@ -164,7 +178,7 @@ class MarkdownReport(private val labels: Map<String, String>) {
     }
 
     /** App text, evidence and agent text are shown as text; anything that would render as markup is escaped. */
-    private fun escape(text: String): String = text.replace("<", "&lt;").replace(">", "&gt;").replace("\n", " ")
+    private fun escape(text: String): String = text.replace("<", "\\<").replace("\n", " ")
 }
 
 private const val MAX_CANDIDATES_SHOWN = 5

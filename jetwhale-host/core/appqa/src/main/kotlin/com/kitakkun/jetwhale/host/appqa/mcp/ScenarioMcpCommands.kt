@@ -158,7 +158,7 @@ class RenderScenarioReportCommand(private val runService: AppQaRunService) : Hos
     override val name: String = "jetwhale.renderScenarioReport"
     override val group: McpHostToolGroup = McpHostToolGroup.APP_QA
     override val description: String =
-        "App QA: finishes a run's report from its run directory — computes diff coverage when a diff is given, folds in evaluation.json and judgment.json when present, writes report.md, and marks a finished run done; a run still going keeps going and gets a progress report. " +
+        "App QA: finishes a run's report from its run directory — computes diff coverage when a diff is given, folds in evaluation.json, judgment.json and disputes.json when present, writes report.md, and marks a finished run done; a run still going keeps going and gets a progress report. " +
             "Returns {verdict, markdown}. The verdict is computed, never taken from the evaluator or judge."
 
     private val runDirectory by string("Absolute path to the run directory.")
