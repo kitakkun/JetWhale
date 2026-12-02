@@ -130,7 +130,9 @@ internal class ReadStateCommand(private val browser: CustomViewsBrowser) : JetWh
                     putJsonObject(name) {
                         when (val value = runtime.dataValue(name)) {
                             is DataValue.Loading -> put("state", "loading")
+
                             is DataValue.Waiting -> put("state", "waiting for the first '${value.topic}' event")
+
                             is DataValue.Loaded -> {
                                 put("state", "loaded")
                                 put("value", value.value)

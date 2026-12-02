@@ -34,8 +34,8 @@ class KeptTopicsTest {
     fun `over the byte budget, unread topics lose their latest values first, least recently updated first`() {
         val kept = KeptTopics(maxPayloadBytes = 100, maxTopics = 10, maxTotalBytes = 30)
 
-        kept.record("old", text("aaaaaaaa"), declared = true, readTopics = setOf("read"))
         kept.record("read", text("bbbbbbbb"), declared = true, readTopics = setOf("read"))
+        kept.record("old", text("aaaaaaaa"), declared = true, readTopics = setOf("read"))
         kept.record("newer", text("cccccccc"), declared = true, readTopics = setOf("read"))
         kept.record("newest", text("dddddddd"), declared = true, readTopics = setOf("read"))
 

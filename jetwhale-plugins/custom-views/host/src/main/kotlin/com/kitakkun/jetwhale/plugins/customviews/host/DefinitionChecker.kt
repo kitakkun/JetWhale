@@ -1,7 +1,7 @@
 package com.kitakkun.jetwhale.plugins.customviews.host
 
-import com.kitakkun.jetwhale.plugins.customviews.protocol.RequestTopic
 import com.kitakkun.jetwhale.plugins.customviews.protocol.EventTopic
+import com.kitakkun.jetwhale.plugins.customviews.protocol.RequestTopic
 import com.kitakkun.jetwhale.plugins.customviews.protocol.TopicCatalog
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -100,6 +100,7 @@ internal class DefinitionChecker(
         val event = sourceObject["event"]
         when {
             request != null && event != null -> error(at, "a data source has either request or event, not both")
+
             request != null -> {
                 checkKeys(sourceObject, at, setOf("request", "payload", "refreshOn"))
                 val topic = topicName(request, "$at/request") ?: return
@@ -174,7 +175,11 @@ internal class DefinitionChecker(
         when (value) {
             is JsonObject -> value.forEach { (key, element) ->
                 val elementAt = "$at/${pointerKey(key)}"
-                if (key != "type" && element is JsonObject && element["type"] is JsonPrimitive) checkNode(element, elementAt, scope) else if (key != "type") checkNodesInside(element, elementAt, scope)
+                if (key != "type" && element is JsonObject && element["type"] is JsonPrimitive) {
+                    checkNode(element, elementAt, scope)
+                } else if (key != "type") {
+                    checkNodesInside(element, elementAt, scope)
+                }
             }
 
             is JsonArray -> value.forEachIndexed { index, element ->
@@ -241,6 +246,7 @@ internal class DefinitionChecker(
     private fun Problems.checkAction(value: JsonElement, at: String, scope: Scope) {
         when (value) {
             is JsonArray -> value.forEachIndexed { index, action -> if (action is JsonArray) error("$at/$index", "a list of actions holds action objects") else checkAction(action, "$at/$index", scope) }
+
             is JsonPrimitive -> {
                 val path = (value.toPropValue() as? PropValue.Bound)?.path
                 val param = path?.takeIf { it.root == PathRoot.PARAMS && it.steps.isEmpty() }?.name?.let { scope.params?.get(it) }
@@ -249,7 +255,9 @@ internal class DefinitionChecker(
 
             is JsonObject -> when {
                 "send" in value && "set" in value -> error(at, "an action either sends or sets, not both")
+
                 "send" in value -> checkSendAction(value, at, scope)
+
                 "set" in value -> {
                     checkKeys(value, at, setOf("set", "value"))
                     val name = (value["set"] as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
@@ -307,7 +315,9 @@ internal class DefinitionChecker(
     private fun Problems.checkPath(parsed: PropValue, at: String, scope: Scope) {
         when (parsed) {
             is PropValue.BadPath -> error(at, parsed.reason)
+
             is PropValue.Literal -> Unit
+
             is PropValue.Bound -> {
                 val path = parsed.path
                 val rootSchema = when (path.root) {

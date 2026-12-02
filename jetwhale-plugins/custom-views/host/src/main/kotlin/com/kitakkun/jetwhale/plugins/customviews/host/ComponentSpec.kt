@@ -84,16 +84,22 @@ internal fun ComponentSpec.propsSchema(): JsonObject = buildJsonObject {
 private fun PropSpec.schema(): JsonObject = buildJsonObject {
     when (val type = type) {
         is PropType.Text -> put("type", "string")
+
         is PropType.Number -> put("type", "number")
+
         is PropType.Bool -> put("type", "boolean")
+
         is PropType.Value -> Unit
+
         is PropType.LocalTarget -> {
             put("type", "string")
             put("pattern", "^\\\$local\\.[^.\\[]+\$")
         }
 
         is PropType.Action -> put("x-action", true)
+
         is PropType.Child -> put("x-component", true)
+
         is PropType.Children -> {
             put("type", "array")
             putJsonObject("items") { put("x-component", true) }

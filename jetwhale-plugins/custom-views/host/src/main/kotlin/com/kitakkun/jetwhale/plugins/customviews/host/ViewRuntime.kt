@@ -5,8 +5,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import com.kitakkun.jetwhale.plugins.customviews.protocol.TopicCatalog
 import com.kitakkun.jetwhale.protocol.messaging.JetWhaleMessagingException
@@ -91,8 +91,11 @@ internal class EvaluationScope(
     private fun resolvePath(path: ValuePath): Resolved {
         val root: Resolved = when (path.root) {
             PathRoot.DATA -> if (!readsData) Resolved.Missing("a component sees no \$data") else runtime.dataValue(path.name.orEmpty()).toResolved()
+
             PathRoot.LOCAL -> locals[path.name]?.let(Resolved::Found) ?: Resolved.Missing("'${path.name}' is not a local value")
+
             PathRoot.ITEM -> if (hasItem) Resolved.Found(item ?: JsonNull) else Resolved.Missing("\$. is used outside a repeating component")
+
             PathRoot.PARAMS -> when (val param = params?.get(path.name)) {
                 null -> Resolved.Found(JsonNull)
                 is ParamValue.Value -> param.resolved
@@ -288,6 +291,7 @@ internal class ViewRuntime(
     private suspend fun perform(action: JsonElement, scope: EvaluationScope) {
         when (action) {
             is JsonArray -> action.forEach { perform(it, scope) }
+
             is JsonPrimitive -> {
                 val name = ((action.toPropValue() as? PropValue.Bound)?.path)?.takeIf { it.root == PathRoot.PARAMS }?.name
                 val param = scope.params?.get(name) as? ParamValue.Action ?: throw ActionFailure("'${action.content}' is not an action")
@@ -296,6 +300,7 @@ internal class ViewRuntime(
 
             is JsonObject -> when {
                 "send" in action -> send(action, scope)
+
                 "set" in action -> {
                     val name = (action["set"] as? JsonPrimitive)?.contentOrNull ?: throw ActionFailure("set names no local value")
                     val value = (scope.resolve(action["value"]) as? Resolved.Found)?.value ?: JsonNull
@@ -335,6 +340,7 @@ internal class ViewRuntime(
             }
 
             catalog?.receivedEvents?.any { it.topic == topic } == true -> if (!client.sendEvent(topic, payload)) throw ActionFailure("'$topic' could not be sent")
+
             else -> throw ActionFailure("the app offers no request or event '$topic'")
         }
     }

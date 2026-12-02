@@ -9,8 +9,8 @@ repository.
 
 **Works with:** Android, iOS, macOS, desktop (JVM) and the web.
 
-![Custom Views: the app's views and components on the left, and the selected Users view on the right, a filtered table of the app's users with the selected user's details and a Reset password button](../images/custom-views/views-light.webp){.light-only width=688}
-![Custom Views: the app's views and components on the left, and the selected Users view on the right, a filtered table of the app's users with the selected user's details and a Reset password button](../images/custom-views/views-dark.webp){.dark-only width=688}
+![Custom Views: the app's views and components on the left, each with where it came from, and the selected Orders view on the right, the app's orders in a table with one selected, its details and a Cancel order button](../images/custom-views/views-light.webp){.light-only width=688}
+![Custom Views: the app's views and components on the left, each with where it came from, and the selected Orders view on the right, the app's orders in a table with one selected, its details and a Cancel order button](../images/custom-views/views-dark.webp){.dark-only width=688}
 
 ## Setup
 

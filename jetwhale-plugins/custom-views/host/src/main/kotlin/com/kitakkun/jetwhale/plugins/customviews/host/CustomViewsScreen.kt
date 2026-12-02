@@ -137,6 +137,7 @@ internal data class BundleStatus(val message: String, val tone: JwTone)
 
 private fun ImportResult.toBundleStatus(): BundleStatus = when {
     imported -> BundleStatus("Imported: ${(added.map { "$it (new)" } + replaced.map { "$it (replaced)" }).joinToString().ifEmpty { "nothing" }}", JwTone.Success)
+
     else -> BundleStatus(
         (refusal ?: "Nothing was imported") + problems.filterValues { it.errors.isNotEmpty() }.entries.joinToString(prefix = ". ") { (definition, check) -> "$definition: ${check.errors.first().message}" }.takeIf { problems.values.any { it.errors.isNotEmpty() } }.orEmpty(),
         JwTone.Error,
@@ -244,6 +245,7 @@ private fun ViewDetail(stored: StoredDefinition, runtime: ViewRuntime?, checkPro
                 }
 
                 1 -> ProblemList(checkProblems, runtime?.problems.orEmpty())
+
                 else -> DefinitionJson(stored.definition)
             }
         }
