@@ -22,16 +22,19 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.awaitApplication
 import ch.qos.logback.classic.Level
+import com.kitakkun.jetwhale.host.appqa.AppQaProject
 import com.kitakkun.jetwhale.host.appqa.record.RUN_JSON_FILE_NAME
 import com.kitakkun.jetwhale.host.appqa.record.RUN_RECORD_JSON
 import com.kitakkun.jetwhale.host.appqa.report.ScenarioReportWriter
 import com.kitakkun.jetwhale.host.appqa.report.overallVerdict
+import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioPlanRenderer
 import com.kitakkun.jetwhale.host.cli.AppQaDiff
 import com.kitakkun.jetwhale.host.cli.CommandLineArgumentsParser
 import com.kitakkun.jetwhale.host.cli.JetWhaleLogLevel
 import com.kitakkun.jetwhale.host.component.InitializingDialog
 import com.kitakkun.jetwhale.host.component.ShuttingDownDialog
 import com.kitakkun.jetwhale.host.di.JetWhaleAppGraph
+import com.kitakkun.jetwhale.host.headless.AppQaExitCode
 import com.kitakkun.jetwhale.host.instance.HostInstance
 import com.kitakkun.jetwhale.host.instance.HostInstanceClaim
 import com.kitakkun.jetwhale.host.model.AdditionalPluginDirectories
@@ -62,12 +65,11 @@ import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.milliseconds
 import ch.qos.logback.classic.Logger as LogbackLogger
 
-private val DefaultWindowSize = DpSize(1280.dp, 800.dp)
-
 fun main(args: Array<String>) = runBlocking {
     defaultToSystemAppearance(System.getProperties())
     val cliOptions = CommandLineArgumentsParser().parse(args)
     cliOptions.appQaReportDirectory?.let { runDirectory -> exitProcess(writeAppQaReport(runDirectory, cliOptions.appQaDiff)) }
+    cliOptions.appQaPlanScenarioPath?.let { scenarioPath -> exitProcess(printAppQaPlan(scenarioPath)) }
     val hostInstance = claimLauncherInstance()
 
     if (cliOptions.headless) {
@@ -175,6 +177,8 @@ private fun PersistedWindowState?.toWindowState(): WindowState {
         },
     )
 }
+
+private val DefaultWindowSize = DpSize(1280.dp, 800.dp)
 
 @Composable
 private fun ApplicationScope.JetWhaleMainWindow(
@@ -324,4 +328,17 @@ private fun writeAppQaReport(runDirectory: String, diff: AppQaDiff?): Int {
     Files.writeString(directory.resolve(RUN_JSON_FILE_NAME), RUN_RECORD_JSON.encodeToString(writtenReport.record))
     println("JetWhale app QA: verdict: ${writtenReport.record.overallVerdict().label}; report: ${writtenReport.markdownFile}")
     return 0
+}
+
+/** `--app-qa-plan`: prints the scenarios' plan as Markdown, or their problems, and exits. */
+private fun printAppQaPlan(scenarioPathText: String): Int {
+    val scenarioPath = Path.of(scenarioPathText).toAbsolutePath().normalize()
+    if (!Files.exists(scenarioPath)) return AppQaExitCode.Refused.code.also { System.err.println("$scenarioPath does not exist") }
+    val project = AppQaProject.containing(scenarioPath) ?: return AppQaExitCode.Refused.code.also { System.err.println("no .jetwhale/app-qa directory contains $scenarioPath") }
+    val configReading = project.readConfig()
+    val scenarioReadings = configReading.config?.let { project.readScenarios(listOf(scenarioPath), it, previousRunDirectory = null) }
+    val problems = configReading.problems + scenarioReadings?.problems.orEmpty()
+    problems.forEach { System.err.println("${it.file}${it.problem.at}: ${it.problem.message}") }
+    scenarioReadings?.scenarios?.forEach { println(ScenarioPlanRenderer(includesActorNames = it.scenario.actors.size > 1).renderScenario(it.scenario)) }
+    return if (problems.isEmpty()) 0 else AppQaExitCode.Refused.code
 }
