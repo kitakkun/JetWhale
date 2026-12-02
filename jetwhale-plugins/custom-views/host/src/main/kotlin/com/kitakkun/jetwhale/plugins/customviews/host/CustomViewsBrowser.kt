@@ -3,6 +3,7 @@ package com.kitakkun.jetwhale.plugins.customviews.host
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import com.kitakkun.jetwhale.host.sdk.JetWhalePluginStorage
 import com.kitakkun.jetwhale.plugins.customviews.protocol.TopicCatalog
@@ -94,12 +95,23 @@ internal class CustomViewsBrowser(
             it.loadDefinitions()
             Snapshot.withMutableSnapshot { store = it }
             scope.launch { it.loadDefinitionsAsTheyChange() }
+            scope.launch {
+                snapshotFlow { it.definitions }.collect {
+                    closeOutdatedRuntimes()
+                    updateHistorySizes()
+                }
+            }
         }
         if (catalog.bundle != lastAppBundle) {
             lastAppBundle = catalog.bundle
             catalog.bundle?.let { saveAppBundleDefinitions(it, store) }
         }
         updateHistorySizes()
+    }
+
+    @Synchronized
+    private fun closeOutdatedRuntimes() {
+        runtimes.filter { (id, runtime) -> definitions.view(id)?.definition != runtime.definition }.keys.toList().forEach { runtimes.remove(it)?.close() }
     }
 
     private suspend fun saveAppBundleDefinitions(bundle: JsonObject, store: DefinitionStore) {

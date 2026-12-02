@@ -148,6 +148,20 @@ class CustomViewsBrowserTest {
     }
 
     @Test
+    fun `a history view saved in one session of an app makes another session of it keep history`() = runTest {
+        val storage = InMemoryPluginStorage()
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler))
+        val first = CustomViewsBrowser(FakeTopicClient(shopCatalog, replies = emptyMap()), storage, scope, FixedClock(0)).apply { loadCatalog() }
+        val second = CustomViewsBrowser(FakeTopicClient(shopCatalog, replies = emptyMap()), storage, scope, FixedClock(0)).apply { loadCatalog() }
+
+        first.putView(json("""{"id": "log", "data": {"changes": {"event": "users/changed", "keep": 2}}, "root": {"type": "CodeBlock", "value": "${'$'}data.changes"}}"""))
+        advanceUntilIdle()
+        listOf("a", "b").forEach { second.recordTopicEventAndRefreshViews(TopicEvent("users/changed", JsonPrimitive(it))) }
+
+        assertEquals(listOf(JsonPrimitive("a"), JsonPrimitive("b")), second.keptTopics["users/changed"]?.history)
+    }
+
+    @Test
     fun `a view reading a topic's history gets only as many entries as it keeps`() = runTest {
         val browser = loadedBrowser(FakeTopicClient(shopCatalog, replies = emptyMap()))
         browser.putView(json("""{"id": "recent", "data": {"changes": {"event": "users/changed", "keep": 2}}, "root": {"type": "CodeBlock", "value": "${'$'}data.changes"}}"""))

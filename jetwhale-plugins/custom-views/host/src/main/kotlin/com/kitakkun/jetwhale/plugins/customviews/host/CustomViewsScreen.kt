@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -316,7 +318,9 @@ private fun ProblemList(check: CheckResult, runtimeProblems: List<CheckProblem>)
 
 @Composable
 private fun DefinitionJson(definition: JsonObject) {
-    JwCodeBlock(text = AnnotatedString(prettyJson.encodeToString(JsonObject.serializer(), definition)), modifier = Modifier.fillMaxSize().padding(JwSpacing.medium), copyLabel = "Copy")
+    Box(Modifier.fillMaxSize().padding(JwSpacing.medium).verticalScroll(rememberScrollState())) {
+        JwCodeBlock(text = AnnotatedString(prettyJson.encodeToString(JsonObject.serializer(), definition)), copyLabel = "Copy")
+    }
 }
 
 private val prettyJson = Json { prettyPrint = true }
