@@ -213,6 +213,13 @@ class JetWhaleCustomViewsAgentPluginTest {
     }
 
     @Test
+    fun `a value class that holds itself is described once and left open inside`() {
+        plugin.onRequest<Unit, SelfNestingValue>(topic = "nesting") { error("not called") }
+
+        assertEquals<JsonElement?>(Json.parseToJsonElement("""{"type":"array","items":{}}"""), plugin.catalog().requestTopics.single().replySchema)
+    }
+
+    @Test
     fun `an event the app sends before the host first connects is queued`() {
         val messenger = RecordingMessenger()
         plugin.bindMessenger(messenger)
@@ -294,6 +301,10 @@ class JetWhaleCustomViewsAgentPluginTest {
 
     @Serializable
     private data class Order(val id: OrderId, val previousId: OrderId?, val wrappedId: WrappedOrderId, val note: Note, val nullableNote: Note?)
+
+    @Serializable
+    @JvmInline
+    private value class SelfNestingValue(val nestedValues: List<SelfNestingValue>)
 
     @Serializable
     private data class ResetPassword(val userId: String)

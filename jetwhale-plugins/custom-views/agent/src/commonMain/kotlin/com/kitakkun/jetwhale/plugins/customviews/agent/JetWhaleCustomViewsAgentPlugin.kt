@@ -400,12 +400,12 @@ private fun SerialDescriptor.toJsonSchema(enclosingClassSerialNames: MutableSet<
 }
 
 private fun SerialDescriptor.classSchema(enclosingClassSerialNames: MutableSet<String>): JsonObject {
-    // kotlinx.serialization writes a value class as the value it wraps.
-    if (isInline) return getElementDescriptor(0).toJsonSchema(enclosingClassSerialNames)
     // kotlinx.serialization appends "?" to the serialName of a nullable descriptor.
     val classSerialName = serialName.removeSuffix("?")
-    if (!enclosingClassSerialNames.add(classSerialName)) return typeOnlySchema("object")
+    if (!enclosingClassSerialNames.add(classSerialName)) return if (isInline) JsonObject(emptyMap()) else typeOnlySchema("object")
     try {
+        // kotlinx.serialization writes a value class as the value it wraps.
+        if (isInline) return getElementDescriptor(0).toJsonSchema(enclosingClassSerialNames)
         return buildJsonObject {
             put("type", "object")
             putJsonObject("properties") {
