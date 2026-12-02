@@ -3,8 +3,6 @@ package com.kitakkun.jetwhale.host.appqa.run
 import com.kitakkun.jetwhale.host.appqa.config.ProcessCommand
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.runInterruptible
@@ -19,12 +17,15 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /** The outcome of one request or command, with its output shaped for a JSON Pointer to read. */
 data class ServiceCallResult(
@@ -84,27 +85,19 @@ class ExternalServices(private val projectDirectory: File) {
         val process = runCatching {
             ProcessBuilder(arguments).directory(directory).redirectErrorStream(false).start()
         }.getOrElse { return ServiceCallResult(succeeded = false, request = requestJson, output = errorOutput("could not start: ${it.message}")) }
-        val finished: ProcessOutput? = withTimeoutOrNull(timeoutMillis) {
-            withContext(Dispatchers.IO) {
-                coroutineScope {
-                    // A child process blocks once the OS pipe buffer of its stdout or stderr fills,
-                    // so both are drained while it runs.
-                    val stdout = async { process.inputStream.bufferedReader().readText() }
-                    val stderr = async { process.errorStream.bufferedReader().readText() }
-                    val exitCode = try {
-                        runInterruptible { process.waitFor() }
-                    } catch (e: CancellationException) {
-                        // The readers above return only once the process's pipes close, and this scope
-                        // waits for them, so the process is killed here, before the scope ends.
-                        process.descendants().forEach(ProcessHandle::destroyForcibly)
-                        process.destroyForcibly()
-                        throw e
-                    }
-                    ProcessOutput(exitCode = exitCode, stdout = stdout.await(), stderr = stderr.await())
-                }
+        val stdout = process.inputStream.readTextOnOwnThread()
+        val stderr = process.errorStream.readTextOnOwnThread()
+        val finished: ProcessOutput? = try {
+            withTimeoutOrNull(timeoutMillis) {
+                val exitCode = runInterruptible(Dispatchers.IO) { process.waitFor() }
+                ProcessOutput(exitCode = exitCode, stdout = stdout.await(), stderr = stderr.await())
             }
+        } catch (e: CancellationException) {
+            destroyProcessTreeForcibly(process)
+            throw e
         }
         if (finished == null) {
+            destroyProcessTreeForcibly(process)
             process.waitFor(5, TimeUnit.SECONDS)
             return ServiceCallResult(succeeded = false, request = requestJson, output = errorOutput("timed out after $timeoutMillis ms"))
         }
@@ -120,6 +113,11 @@ class ExternalServices(private val projectDirectory: File) {
     }
 
     private class ProcessOutput(val exitCode: Int, val stdout: String, val stderr: String)
+
+    private fun destroyProcessTreeForcibly(process: Process) {
+        process.descendants().forEach(ProcessHandle::destroyForcibly)
+        process.destroyForcibly()
+    }
 
     /**
      * Starts a process that keeps running, and waits until its output prints [ProcessCommand.readyLine]
@@ -170,6 +168,17 @@ class ExternalServices(private val projectDirectory: File) {
 }
 
 private const val BACKGROUND_POLL_MILLIS = 250L
+
+/**
+ * Reads the stream to its end on a thread of its own, while the process runs: a process blocks once
+ * the OS pipe buffer of its output fills. A grandchild can hold the pipe open after the process exits,
+ * so a caller that stops waiting leaves the read behind instead of waiting for it.
+ */
+private fun InputStream.readTextOnOwnThread(): CompletableFuture<String> {
+    val text = CompletableFuture<String>()
+    thread(isDaemon = true, name = "app-qa-command-output") { text.complete(runCatching { bufferedReader().use { it.readText() } }.getOrDefault("")) }
+    return text
+}
 
 /** A body or stdout that parses as JSON is that JSON, so a JSON Pointer can reach inside it. */
 fun parseIfJson(text: String): JsonElement {
