@@ -11,6 +11,9 @@ import com.kitakkun.jetwhale.host.appqa.scenario.Scenario
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioItem
 import com.kitakkun.jetwhale.host.appqa.scenario.SkipReason
 import com.kitakkun.jetwhale.host.appqa.target.TargetResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import java.nio.file.Path
 
@@ -41,25 +44,38 @@ class ScenarioRunner(
 ) {
     private var abortReason: String? = null
 
+    /**
+     * Runs [scenarios] and closes the record. A cancelled run still undoes what preflight changed and
+     * closes its record as done, aborted, before the cancellation goes on.
+     */
     suspend fun run(scenarios: List<LoadedScenario>): RunRecord {
-        store.update { it.copy(phase = RunPhase.Preflight) }
-        val preflightResult = preflight.runChecks(scenarios)
-        store.update { record ->
-            record.copy(
-                phase = RunPhase.Running,
-                preflight = preflightResult.records,
-                environment = record.environment.copy(actors = preflightResult.bindingResults.values.filterIsInstance<ActorBindingResult.Bound>().flatMap { it.environment.entries }.associate { it.key to it.value }),
-            )
-        }
-        scenarios.forEach { loaded -> runScenario(loaded.scenario, preflightResult) }
-        val undone = preflight.undoFixes(preflightResult)
-        store.update { record ->
-            record.copy(
-                phase = if (config.features.evaluator && record.items.any { it.outcome == ItemOutcome.Failed }) RunPhase.Evaluating else RunPhase.Done,
-                finishedAtEpochMillis = System.currentTimeMillis(),
-                aborted = abortReason,
-                hostChanges = record.hostChanges + undone,
-            )
+        var cancelled = false
+        try {
+            store.update { it.copy(phase = RunPhase.Preflight) }
+            val preflightResult = preflight.runChecks(scenarios)
+            store.update { record ->
+                record.copy(
+                    phase = RunPhase.Running,
+                    preflight = preflightResult.records,
+                    environment = record.environment.copy(actors = preflightResult.bindingResults.values.filterIsInstance<ActorBindingResult.Bound>().flatMap { it.environment.entries }.associate { it.key to it.value }),
+                )
+            }
+            scenarios.forEach { loaded -> runScenario(loaded.scenario, preflightResult) }
+        } catch (e: CancellationException) {
+            cancelled = true
+            throw e
+        } finally {
+            withContext(NonCancellable) {
+                val undone = preflight.undoFixes()
+                store.update { record ->
+                    record.copy(
+                        phase = if (!cancelled && config.features.evaluator && record.items.any { it.outcome == ItemOutcome.Failed }) RunPhase.Evaluating else RunPhase.Done,
+                        finishedAtEpochMillis = System.currentTimeMillis(),
+                        aborted = abortReason ?: "cancelled".takeIf { cancelled },
+                        hostChanges = record.hostChanges + undone,
+                    )
+                }
+            }
         }
         return store.recordFlow.value
     }
@@ -69,20 +85,25 @@ class ScenarioRunner(
         val actors = (bindingResult as? ActorBindingResult.Bound)?.actors
         val videoActors = actors?.takeIf { config.features.video }?.targets?.filter { (actor, target) -> actors.bindings[actor]?.deviceSerial != null && target.startVideo() is TargetResult.Done }.orEmpty()
         val videoStartedAt = System.currentTimeMillis()
-        scenario.items.filter { it.isSelected(scenario.id) }.forEach { item ->
-            val blockedReason = blockedReasonOf(scenario.id, item, bindingResult, preflightResult)
-            when {
-                blockedReason != null -> finishWithoutRunning(scenario.id, item, ItemOutcome.Blocked, blockedReason, skipReason = null)
-                actors != null -> runItem(scenario.id, item, actors)
+        try {
+            scenario.items.filter { it.isSelected(scenario.id) }.forEach { item ->
+                val blockedReason = blockedReasonOf(scenario.id, item, bindingResult, preflightResult)
+                when {
+                    blockedReason != null -> finishWithoutRunning(scenario.id, item, ItemOutcome.Blocked, blockedReason, skipReason = null)
+                    actors != null -> runItem(scenario.id, item, actors)
+                }
+            }
+        } finally {
+            withContext(NonCancellable) {
+                videoActors.forEach { (actor, target) ->
+                    target.stopVideo(runDirectory.resolve("videos/${scenario.id}-$actor.mp4"))?.let { path ->
+                        store.update { it.copy(videos = it.videos + VideoRecord(actor = actor, path = runDirectory.relativize(path).toString(), startedAtEpochMillis = videoStartedAt)) }
+                    }
+                }
+                val restored = actors?.targets?.values?.flatMap { it.restoreHostState() }.orEmpty()
+                if (restored.isNotEmpty()) store.update { it.copy(hostChanges = it.hostChanges + restored) }
             }
         }
-        videoActors.forEach { (actor, target) ->
-            target.stopVideo(runDirectory.resolve("videos/${scenario.id}-$actor.mp4"))?.let { path ->
-                store.update { it.copy(videos = it.videos + VideoRecord(actor = actor, path = runDirectory.relativize(path).toString(), startedAtEpochMillis = videoStartedAt)) }
-            }
-        }
-        val restored = actors?.targets?.values?.flatMap { it.restoreHostState() }.orEmpty()
-        if (restored.isNotEmpty()) store.update { it.copy(hostChanges = it.hostChanges + restored) }
     }
 
     private fun blockedReasonOf(scenarioId: String, item: ScenarioItem, bindingResult: ActorBindingResult?, preflightResult: PreflightResult): String? = when {

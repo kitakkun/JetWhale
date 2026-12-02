@@ -36,12 +36,10 @@ sealed interface ActorBindingResult {
 /** A failed check, and which items it blocks. */
 class PreflightBlocker(val checkName: String, val blocks: (scenarioId: String, item: ScenarioItem) -> Boolean)
 
-/** @property startedProcesses Processes a fix started, stopped when the run ends. */
 class PreflightResult(
     val records: List<PreflightCheckRecord>,
     val bindingResults: Map<String, ActorBindingResult>,
     val blockers: List<PreflightBlocker>,
-    val startedProcesses: List<Process>,
 )
 
 /**
@@ -76,14 +74,16 @@ class Preflight(
             records = enabledRecords,
             bindingResults = bindingResults,
             blockers = blockers.filter { blocker -> enabledRecords.any { it.name == blocker.checkName && !it.passed } },
-            startedProcesses = startedProcesses.toList(),
         )
     }
 
-    /** Stops what the fixes started and turns off the plugins they turned on; says what it undid. */
-    suspend fun undoFixes(result: PreflightResult): List<String> {
-        result.startedProcesses.forEach(services::stopBackground)
-        return result.startedProcesses.map { "a process preflight started (pid ${it.pid()}): stopped" } + fixes.restorePlugins()
+    /**
+     * Stops what the fixes started and turns off the plugins they turned on, including those of checks
+     * a cancellation cut short; says what it undid.
+     */
+    suspend fun undoFixes(): List<String> {
+        startedProcesses.forEach(services::stopBackground)
+        return startedProcesses.map { "a process preflight started (pid ${it.pid()}): stopped" } + fixes.restorePlugins()
     }
 
     private suspend fun checkScenarioActors(loaded: LoadedScenario): ActorBindingResult {
