@@ -4,6 +4,9 @@ import com.kitakkun.jetwhale.host.appqa.target.PluginToolCaller
 import com.kitakkun.jetwhale.host.model.DebugWebSocketServer
 import com.kitakkun.jetwhale.host.model.DebugWebSocketServerStatus
 import com.kitakkun.jetwhale.host.model.EnabledPluginsRepository
+import com.kitakkun.jetwhale.host.model.McpHostToolGroup
+import com.kitakkun.jetwhale.host.model.McpPermissionsRepository
+import com.kitakkun.jetwhale.host.model.McpToolPermission
 import com.kitakkun.jetwhale.host.model.PluginFactoryRepository
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
@@ -21,7 +24,8 @@ interface PreflightFixes {
 
     /**
      * Turns [pluginId] on when it is installed but off and waits for [probeTool] to be offered in
-     * [sessionId]; returns what it did, or null when that cannot help.
+     * [sessionId]; returns what it did, or null when that cannot help or the "Manage plugins"
+     * permission, which turning a plugin on needs, is not granted.
      */
     suspend fun enablePlugin(pluginId: String, sessionId: String, probeTool: String): String?
 
@@ -39,6 +43,7 @@ class HostPreflightFixes(
     private val enabledPluginsRepository: EnabledPluginsRepository,
     private val pluginFactoryRepository: PluginFactoryRepository,
     private val debugWebSocketServer: DebugWebSocketServer,
+    private val permissionsRepository: McpPermissionsRepository,
 ) : PreflightFixes {
     private val pluginIdsEnabledByRun = mutableSetOf<String>()
 
@@ -46,6 +51,7 @@ class HostPreflightFixes(
 
     override suspend fun enablePlugin(pluginId: String, sessionId: String, probeTool: String): String? {
         if (pluginId !in pluginFactoryRepository.loadedPlugins || enabledPluginsRepository.isPluginEnabled(pluginId)) return null
+        if (!permissionsRepository.permissionsFlow.value.allows(McpToolPermission.HostGroup(McpHostToolGroup.MANAGE_PLUGINS), pluginId = null)) return null
         enabledPluginsRepository.setPluginEnabled(pluginId, enabled = true)
         pluginIdsEnabledByRun += pluginId
         val offered = withTimeoutOrNull(PLUGIN_READY_TIMEOUT_MILLIS) {

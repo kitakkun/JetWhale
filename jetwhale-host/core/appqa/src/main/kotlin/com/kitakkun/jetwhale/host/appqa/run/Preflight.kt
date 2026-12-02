@@ -134,7 +134,7 @@ class Preflight(
                 val probeSessionId = if (plugin.hostScoped) HostSession.ID else sessionId
                 val fix = if (fixes.isToolOffered(probeSessionId, plugin.probeTool)) null else fixes.enablePlugin(pluginId = plugin.pluginId, sessionId = probeSessionId, probeTool = plugin.probeTool)
                 val name = "plugin:${plugin.pluginId}@$actor"
-                val problem = if (fixes.isToolOffered(probeSessionId, plugin.probeTool)) null else "${plugin.pluginId} is not on in $actor's session; enable it in the host"
+                val problem = if (fixes.isToolOffered(probeSessionId, plugin.probeTool)) null else "${plugin.pluginId} is not on in $actor's session; enable it in the host (a run turns a plugin on only with the \"Manage plugins\" permission)"
                 recordCheck(name = name, problem = problem, fix = fix)
                 blockers += PreflightBlocker(name) { blockedScenarioId, item -> blockedScenarioId == scenarioId && actor in item.actorsUsed }
             }
