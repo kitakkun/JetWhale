@@ -4,16 +4,17 @@ import com.kitakkun.jetwhale.host.appqa.AppQaProject
 import com.kitakkun.jetwhale.host.appqa.AppQaRunService
 import com.kitakkun.jetwhale.host.appqa.RunRequest
 import com.kitakkun.jetwhale.host.appqa.RunStart
+import com.kitakkun.jetwhale.host.appqa.config.AppQaConfig
 import com.kitakkun.jetwhale.host.appqa.config.ProcessCommand
 import com.kitakkun.jetwhale.host.appqa.matchesSession
 import com.kitakkun.jetwhale.host.appqa.record.RunPhase
 import com.kitakkun.jetwhale.host.appqa.report.OverallVerdict
 import com.kitakkun.jetwhale.host.appqa.report.overallVerdict
 import com.kitakkun.jetwhale.host.appqa.run.ExternalServices
+import com.kitakkun.jetwhale.host.appqa.run.LoadedScenario
 import com.kitakkun.jetwhale.host.appqa.run.ResolutionScope
 import com.kitakkun.jetwhale.host.appqa.run.TemplateResolver
 import com.kitakkun.jetwhale.host.appqa.run.UnresolvedReferenceException
-import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
 import com.kitakkun.jetwhale.host.appqa.scenario.TemplatedText
 import com.kitakkun.jetwhale.host.appqa.scenario.actorBindingsOver
 import com.kitakkun.jetwhale.host.cli.AppQaDiff
@@ -67,8 +68,7 @@ class HeadlessAppQaRunner(
         )
         try {
             if (commandsAllowed) environment.runCommands(config.setup + config.launch) else log("project commands are not permitted; setup and launch are skipped")
-            val actors = scenarioReadings.scenarios.flatMap { it.scenario.actorBindingsOver(config.actors).entries }.associate { it.key to it.value }
-            awaitActors(actors, config.sessionWaitMillis)
+            awaitActors(scenarioReadings.scenarios, config)
             return runScenarios(scenarioPath, options, diff, commandsAllowed)
         } finally {
             if (commandsAllowed) {
@@ -101,8 +101,13 @@ class HeadlessAppQaRunner(
         }
     }
 
-    /** Waits until every actor of every scenario has a session it could bind to, or the time is up. */
-    private suspend fun awaitActors(actors: Map<String, ActorBinding>, waitMillis: Long) {
+    /**
+     * Waits until every actor of every scenario has a session it could bind to, or the config's session
+     * wait is up. Actors are told apart as `scenario/actor`, since actor names are each scenario's own.
+     */
+    private suspend fun awaitActors(scenarios: List<LoadedScenario>, config: AppQaConfig) {
+        val actors = scenarios.flatMap { loaded -> loaded.scenario.actorBindingsOver(config.actors).map { (actor, binding) -> "${loaded.scenario.id}/$actor" to binding } }.toMap()
+        val waitMillis = config.sessionWaitMillis
         fun missingIn(sessions: List<DebugSession>): List<String> = actors.filter { (_, binding) -> sessions.filter(DebugSession::isActive).none(binding::matchesSession) }.keys.sorted()
         val connected = withTimeoutOrNull(waitMillis) { debugSessionRepository.debugSessionsFlow.first { missingIn(it).isEmpty() } }
         val missing = if (connected == null) missingIn(debugSessionRepository.debugSessionsFlow.first()) else emptyList()
