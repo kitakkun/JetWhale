@@ -111,7 +111,7 @@ class ScenarioRunFactory(
             boundSessions.entries.groupBy({ it.value.id }, { it.key }).filterValues { it.size > 1 }.entries.firstOrNull()?.let { (_, sharing) ->
                 return ActorBindingResult.Ambiguous("actors ${sharing.joinToString()} match the same session; bind each to its own")
             }
-            sessionLocks.hold(boundSessions.values.map(DebugSession::id), runId)
+            if (!sessionLocks.tryHold(boundSessions.values.map(DebugSession::id), runId)) return bind(actors)
             val targets = boundSessions.mapValues { (actor, session) -> AppScenarioTarget(session, actors.getValue(actor).deviceSerial, toolCaller, evidenceCollector) }
             return ActorBindingResult.Bound(
                 actors = BoundActors(

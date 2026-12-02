@@ -16,9 +16,12 @@ class RunSessionLocks {
     @Synchronized
     fun isHeldByAnotherRun(sessionId: String, runId: String): Boolean = holdingRunIdBySessionId[sessionId].let { it != null && it != runId }
 
+    /** Holds every one of [sessionIds] for [runId] unless another run holds any of them; returns whether it did. */
     @Synchronized
-    fun hold(sessionIds: Collection<String>, runId: String) {
+    fun tryHold(sessionIds: Collection<String>, runId: String): Boolean {
+        if (sessionIds.any { isHeldByAnotherRun(it, runId) }) return false
         sessionIds.forEach { holdingRunIdBySessionId[it] = runId }
+        return true
     }
 
     @Synchronized
