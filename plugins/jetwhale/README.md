@@ -1,9 +1,10 @@
 # JetWhale plugin for Claude Code
 
-Skills for developing [JetWhale](https://github.com/kitakkun/JetWhale) host plugins.
+Skills for [JetWhale](https://github.com/kitakkun/JetWhale): verifying apps through it, and developing its host plugins.
 
 | Skill | What it covers |
 |---|---|
+| `/jetwhale:app-qa` | Verifying a change in an app that integrates the JetWhale agent: scenarios written from the diff, run through the host, reported with a computed verdict and evidence. Agents `app-qa-writer`, `-supervisor`, `-evaluator` and `-judge` come with it |
 | `/jetwhale:plugin-qa` | Driving a host plugin's real UI through the debug tool's MCP server — screenshots, gestures, persisted state, restart restore, and a headless debuggee to drive it against |
 | `/jetwhale:migrate-to-jw` | Moving a plugin's UI from plain Material 3 onto `jetwhale-host-ui` (the `Jw*` components) — dependency, component mapping, color and spacing rules, tests, verification |
 

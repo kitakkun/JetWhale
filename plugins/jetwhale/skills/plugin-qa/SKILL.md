@@ -5,6 +5,8 @@ description: Drive a JetWhale host plugin's real UI from an agent — launch the
 
 # Plugin QA
 
+To verify an app that integrates the JetWhale agent rather than a host plugin's UI, use `app-qa`.
+
 How to verify a host plugin's UI **for real** instead of stopping at "it compiles and the unit tests
 pass". The JetWhale debug tool exposes an MCP server whose tools operate on a plugin's Compose
 scene, so an agent can drive the actual UI and look at the result.
