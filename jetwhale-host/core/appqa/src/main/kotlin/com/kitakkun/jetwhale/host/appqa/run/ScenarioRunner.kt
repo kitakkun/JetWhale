@@ -14,6 +14,7 @@ import com.kitakkun.jetwhale.host.appqa.target.TargetResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import java.nio.file.Path
 
@@ -69,7 +70,7 @@ class ScenarioRunner(
             throw e
         } finally {
             withContext(NonCancellable) {
-                val undone = preflight.undoFixes()
+                val undone = withTimeoutOrNull(HOST_RESTORE_TIMEOUT_MILLIS) { preflight.undoFixes() } ?: listOf("undoing preflight's fixes did not finish within ${HOST_RESTORE_TIMEOUT_MILLIS / 1000} s")
                 val unfinishedReason = when {
                     completed -> null
                     cancelled -> "cancelled"
@@ -103,13 +104,16 @@ class ScenarioRunner(
             }
         } finally {
             withContext(NonCancellable) {
-                videoActors.forEach { (actor, target) ->
-                    target.stopVideo(runDirectory.resolve("videos/${scenario.id}-$actor.mp4"))?.let { path ->
-                        store.update { it.copy(videos = it.videos + VideoRecord(actor = actor, path = runDirectory.relativize(path).toString(), startedAtEpochMillis = videoStartedAt)) }
+                val videosStoppedAndHostRestored = withTimeoutOrNull(HOST_RESTORE_TIMEOUT_MILLIS) {
+                    videoActors.forEach { (actor, target) ->
+                        target.stopVideo(runDirectory.resolve("videos/${scenario.id}-$actor.mp4"))?.let { path ->
+                            store.update { it.copy(videos = it.videos + VideoRecord(actor = actor, path = runDirectory.relativize(path).toString(), startedAtEpochMillis = videoStartedAt)) }
+                        }
                     }
+                    val restored = actors?.targets?.values?.flatMap { it.restoreHostState() }.orEmpty()
+                    if (restored.isNotEmpty()) store.update { it.copy(hostChanges = it.hostChanges + restored) }
                 }
-                val restored = actors?.targets?.values?.flatMap { it.restoreHostState() }.orEmpty()
-                if (restored.isNotEmpty()) store.update { it.copy(hostChanges = it.hostChanges + restored) }
+                if (videosStoppedAndHostRestored == null) store.update { it.copy(hostChanges = it.hostChanges + "${scenario.id}: stopping videos and restoring the host did not finish within ${HOST_RESTORE_TIMEOUT_MILLIS / 1000} s") }
             }
         }
     }
@@ -156,3 +160,5 @@ class ScenarioRunner(
 
     private fun ScenarioItem.isSelected(scenarioId: String): Boolean = itemIds == null || id in itemIds || "$scenarioId/$id" in itemIds
 }
+
+private const val HOST_RESTORE_TIMEOUT_MILLIS = 30_000L
