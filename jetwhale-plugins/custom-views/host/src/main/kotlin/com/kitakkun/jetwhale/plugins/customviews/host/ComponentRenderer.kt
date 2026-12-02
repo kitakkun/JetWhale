@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -92,6 +94,7 @@ internal class ComponentRenderer(
     fun Node(node: JsonElement?, scope: EvaluationScope, at: String, modifier: Modifier = Modifier) {
         val nodeObject = node as? JsonObject
         val type = (nodeObject?.get("type") as? JsonPrimitive)?.contentOrNull
+        if (nodeObject?.get("visible")?.let { scope.resolve(it).isTruthyValue() } == false) return
         Box(modifier) {
             if (nodeObject == null || type == null) {
                 InlineProblem(scope, at, "a component is an object with a type")
@@ -105,9 +108,8 @@ internal class ComponentRenderer(
     private fun VisibleNode(type: String, props: NodeProps) {
         val spec = BUILT_IN_COMPONENTS_BY_NAME[type] ?: jsonComponents[type]?.let(::jsonComponentSpec)
         props.node.keys
-            .filter { name -> name != "type" && spec?.prop(name)?.let { it.perItem || it.type == PropType.Action } != true }
+            .filter { name -> name != "type" && name != "visible" && spec?.prop(name)?.let { it.perItem || it.type == PropType.Action } != true }
             .forEach { name -> ReportWhenMissing(props.scope, "${props.at}/$name", name, props.resolve(name)) }
-        if ("visible" in props.node && !props.resolve("visible").isTruthyValue()) return
         when (type) {
             in LAYOUT_TYPES -> LayoutNode(type, props)
             in COLLECTION_TYPES -> CollectionNode(type, props)
@@ -147,10 +149,18 @@ internal class ComponentRenderer(
     private fun CollectionNode(type: String, props: NodeProps) {
         when (type) {
             "KeyValueList" -> WithValue(props, "entries") { KeyValueList(it, props) }
+
             "Table" -> WithValue(props, "rows") { Table(it, props) }
+
             "Tree" -> WithValue(props, "items") { Tree(it, props) }
+
             "List" -> WithValue(props, "items") { ItemList(it, props) }
-            "CodeBlock" -> WithValue(props, "value") { JwCodeBlock(text = AnnotatedString(formatter.formatBlock(it)), wrap = props.isTrue("wrap", default = false), copyLabel = "Copy") }
+
+            "CodeBlock" -> WithValue(props, "value") {
+                Box(Modifier.verticalScroll(rememberScrollState())) {
+                    JwCodeBlock(text = AnnotatedString(formatter.formatBlock(it)), wrap = props.isTrue("wrap", default = false), copyLabel = "Copy")
+                }
+            }
         }
     }
 

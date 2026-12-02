@@ -151,6 +151,25 @@ class ComponentRendererTest {
     }
 
     @Test
+    fun `a hidden component reports nothing about the values it would show`() = runComposeUiTest {
+        val runtime = show(
+            json(
+                """
+                {"id": "v", "local": {"selected": null},
+                 "root": {"type": "Column", "children": [
+                   {"type": "Text", "text": "Shown"},
+                   {"type": "Text", "text": "${'$'}local.selected.name", "visible": "${'$'}local.selected"}
+                 ]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+
+        onNodeWithText("Shown").assertExists()
+        assertEquals(emptyList(), runtime.problems.toList())
+    }
+
+    @Test
     fun `a table's filter searches the row fields a local value names`() = runComposeUiTest {
         show(
             json(

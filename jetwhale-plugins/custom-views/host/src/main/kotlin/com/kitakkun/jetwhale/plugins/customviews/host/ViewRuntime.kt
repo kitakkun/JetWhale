@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -156,6 +158,8 @@ internal class ViewRuntime(
 
     var confirmation: DestructiveConfirmation? by mutableStateOf(null)
         private set
+
+    private val confirmationMutex = Mutex()
 
     var started: Boolean by mutableStateOf(false)
         private set
@@ -325,12 +329,14 @@ internal class ViewRuntime(
             requestTopic != null -> {
                 var confirmed = false
                 if (requestTopic.destructive) {
-                    val pending = DestructiveConfirmation(topic, requestTopic.description)
-                    Snapshot.withMutableSnapshot { confirmation = pending }
-                    confirmed = try {
-                        pending.answer.await()
-                    } finally {
-                        Snapshot.withMutableSnapshot { confirmation = null }
+                    confirmed = confirmationMutex.withLock {
+                        val pending = DestructiveConfirmation(topic, requestTopic.description)
+                        Snapshot.withMutableSnapshot { confirmation = pending }
+                        try {
+                            pending.answer.await()
+                        } finally {
+                            Snapshot.withMutableSnapshot { confirmation = null }
+                        }
                     }
                     if (!confirmed) throw ActionFailure("'$topic' was not sent: it is destructive and was not confirmed")
                 }
