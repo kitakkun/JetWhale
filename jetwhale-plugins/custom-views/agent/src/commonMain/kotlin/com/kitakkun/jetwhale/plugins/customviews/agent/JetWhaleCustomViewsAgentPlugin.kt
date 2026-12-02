@@ -286,6 +286,7 @@ class TopicEventSender<P> internal constructor(
     private val registration: TopicRegistration,
     private val sendPayload: (P) -> Unit,
 ) {
+    @Volatile
     private var closed = false
 
     /**
