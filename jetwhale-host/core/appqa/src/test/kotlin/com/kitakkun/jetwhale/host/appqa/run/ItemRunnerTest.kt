@@ -3,6 +3,7 @@ package com.kitakkun.jetwhale.host.appqa.run
 import com.kitakkun.jetwhale.host.appqa.config.EvidenceSettings
 import com.kitakkun.jetwhale.host.appqa.record.AttemptRecord
 import com.kitakkun.jetwhale.host.appqa.record.ItemOutcome
+import com.kitakkun.jetwhale.host.appqa.record.StepRecord
 import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
 import com.kitakkun.jetwhale.host.appqa.scenario.Condition
 import com.kitakkun.jetwhale.host.appqa.scenario.NodeSelector
@@ -10,12 +11,14 @@ import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioItem
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioStep
 import com.kitakkun.jetwhale.host.appqa.scenario.StepAction
 import com.kitakkun.jetwhale.host.appqa.target.NodeTreeCapture
+import com.kitakkun.jetwhale.host.appqa.target.ScenarioTarget
 import com.kitakkun.jetwhale.host.appqa.target.TargetResult
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class ItemRunnerTest {
     @Test
@@ -48,6 +51,48 @@ class ItemRunnerTest {
 
         assertEquals(ItemOutcome.Skipped, precondition?.outcome)
         assertEquals("the environment lacks device", precondition?.reason)
+    }
+
+    @Test
+    fun `an app whose session ends during an item fails it, saying the session ended`() = runBlocking<Unit> {
+        val itemRun = runTapThenExpectDone(SessionEndedByTapTarget(connectedAtStart = true))
+
+        assertEquals(ItemOutcome.Failed, itemRun.outcome)
+        val failures = itemRun.attempts.first().steps.flatMap(StepRecord::failures)
+        assertTrue(failures.any { it.startsWith("$SESSION_ENDED: ") }, failures.toString())
+    }
+
+    @Test
+    fun `an item that starts after the app's session ended is blocked`() = runBlocking<Unit> {
+        val itemRun = runTapThenExpectDone(SessionEndedByTapTarget(connectedAtStart = false))
+
+        assertEquals(ItemOutcome.Blocked, itemRun.outcome)
+    }
+
+    private suspend fun runTapThenExpectDone(target: ScenarioTarget): ItemRunner.ItemRun {
+        val runDirectory = Files.createTempDirectory("jetwhale-item-runner-test")
+        val runParts = UnconfiguredRunParts(runDirectory)
+        val stepExecutor = runParts.stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()))
+        return runParts.itemRunnerWithFlakyRetry(stepExecutor).run(
+            item = tapThenExpectDoneItem(),
+            actors = BoundActors(targets = mapOf(ACTOR to target), sessionIds = mapOf(ACTOR to "session-1"), bindings = emptyMap(), unboundActors = emptySet(), capabilities = emptyMap()),
+            evidenceDirectory = runDirectory.resolve("evidence"),
+            onAttemptChanged = {},
+        )
+    }
+
+    /** An app that is gone once tapped: its session ends and its UI tree can no longer be read. */
+    private class SessionEndedByTapTarget(connectedAtStart: Boolean) : FakeScenarioTarget() {
+        private var isConnected = connectedAtStart
+
+        override suspend fun isSessionConnected(): Boolean = isConnected
+
+        override suspend fun tap(x: Int, y: Int): TargetResult {
+            isConnected = false
+            return super.tap(x, y)
+        }
+
+        override suspend fun captureNodeTree(): NodeTreeCapture = if (isConnected) super.captureNodeTree() else NodeTreeCapture.Unavailable("'getNodeTree' is not offered in session 'session-1'")
     }
 
     private class NodeShownOnSecondTapTarget : FakeScenarioTarget() {

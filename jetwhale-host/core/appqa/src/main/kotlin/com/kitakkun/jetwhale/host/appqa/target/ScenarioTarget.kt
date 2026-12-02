@@ -13,6 +13,9 @@ interface ScenarioTarget {
     /** Capabilities this target offers, such as `plugin:<id>` or `device`, for `requires`. */
     suspend fun capabilities(): Set<String>
 
+    /** Whether the app's session is still connected: false once the app crashed or disconnected. */
+    suspend fun isSessionConnected(): Boolean
+
     /** What the run manifest records about the environment: device, OS, app and the like. */
     suspend fun describeEnvironment(): JsonObject
 

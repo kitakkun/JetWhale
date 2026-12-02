@@ -3,6 +3,7 @@ package com.kitakkun.jetwhale.host.appqa.report
 import com.kitakkun.jetwhale.host.appqa.record.ItemOutcome
 import com.kitakkun.jetwhale.host.appqa.record.ItemRecord
 import com.kitakkun.jetwhale.host.appqa.record.RunRecord
+import com.kitakkun.jetwhale.host.appqa.record.StateRunRecord
 import com.kitakkun.jetwhale.host.appqa.record.StepRecord
 
 /**
@@ -77,6 +78,7 @@ class MarkdownReport(private val labels: Map<String, String>) {
         itemEvaluation?.basis?.takeIf(List<String>::isNotEmpty)?.let { appendLine("  - basis: ${it.joinToString(transform = ::escape)}${itemEvaluation.confidence?.let { confidence -> " (confidence: $confidence)" }.orEmpty()}") }
         item.attempts.forEach { attempt ->
             val prefix = if (item.attempts.size > 1) "attempt ${attempt.attempt}: " else ""
+            attempt.states.filterNot(StateRunRecord::reached).forEach { appendLine("  - ${prefix}state ${it.state} on ${it.on}: ${escape(it.detail)}") }
             attempt.steps.flatMap(StepRecord::failures).forEach { appendLine("  - $prefix${escape(it)}") }
             attempt.steps.mapNotNull(StepRecord::stop).forEach { appendLine("  - $prefix${it.reason.wireName}: ${escape(it.message)}") }
         }

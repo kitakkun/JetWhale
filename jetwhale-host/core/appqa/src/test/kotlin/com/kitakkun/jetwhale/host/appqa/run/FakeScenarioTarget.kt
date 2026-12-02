@@ -16,6 +16,8 @@ import java.nio.file.Path
 open class FakeScenarioTarget : ScenarioTarget {
     override suspend fun capabilities(): Set<String> = emptySet()
 
+    override suspend fun isSessionConnected(): Boolean = true
+
     override suspend fun describeEnvironment(): JsonObject = JsonObject(emptyMap())
 
     override suspend fun captureNodeTree(): NodeTreeCapture = NodeTreeCapture.Captured(roots = emptyList(), json = JsonArray(emptyList()))

@@ -102,7 +102,7 @@ class ScenarioRunFactory(
         private val parts = RunParts(config, project, commandsAllowed)
         private val evidenceDirectory: Path = Files.createDirectories(project.runsDirectory.resolve("steps").resolve(System.currentTimeMillis().toString()))
         private val actorBinding = config.actors.values.singleOrNull { it.matchesSession(session) }
-        private val targets = mapOf(DEFAULT_ACTOR to AppScenarioTarget(session, actorBinding?.deviceSerial, toolCaller, evidenceCollector))
+        private val targets = mapOf(DEFAULT_ACTOR to AppScenarioTarget(session, actorBinding?.deviceSerial, toolCaller, evidenceCollector, debugSessionRepository))
         private val stepExecutor = stepExecutorFor(config, parts, evidenceDirectory)
 
         suspend fun runStep(step: ScenarioStep): StepResult = stepExecutor.runStep(step, index = 0, binding = StepBinding(targets) { DEFAULT_ACTOR }, scope = ResolutionScope.Scenario, evidenceDirectory = evidenceDirectory)
@@ -166,7 +166,7 @@ class ScenarioRunFactory(
                 return ActorBindingResult.Ambiguous("actors ${sharing.joinToString()} match the same session; bind each to its own")
             }
             if (!sessionLocks.tryHold(boundSessions.values.map(DebugSession::id), runId)) return bind(actors)
-            val targets = boundSessions.mapValues { (actor, session) -> AppScenarioTarget(session, actors.getValue(actor).deviceSerial, toolCaller, evidenceCollector) }
+            val targets = boundSessions.mapValues { (actor, session) -> AppScenarioTarget(session, actors.getValue(actor).deviceSerial, toolCaller, evidenceCollector, debugSessionRepository) }
             return ActorBindingResult.Bound(
                 actors = BoundActors(
                     targets = targets,

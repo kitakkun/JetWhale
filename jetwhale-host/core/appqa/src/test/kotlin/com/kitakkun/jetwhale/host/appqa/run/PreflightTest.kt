@@ -186,6 +186,7 @@ class PreflightTest {
 
     private object NothingTarget : ScenarioTarget {
         override suspend fun capabilities(): Set<String> = emptySet()
+        override suspend fun isSessionConnected(): Boolean = true
         override suspend fun describeEnvironment(): JsonObject = JsonObject(emptyMap())
         override suspend fun captureNodeTree(): NodeTreeCapture = NodeTreeCapture.Unavailable("none")
         override suspend fun performNodeAction(node: TargetNode, action: NodeActionRequest): TargetResult = TargetResult.Refused("none")

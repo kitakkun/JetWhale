@@ -75,8 +75,12 @@ class ItemRunner(
 
     private class AttemptResult(val record: AttemptRecord, val outcome: ItemOutcome, val blockedReason: String?, val skipReason: SkipReason?, val guardViolation: String?)
 
-    /** One attempt's records as they grow, and how it ended. */
-    private class Attempt(val number: Int, private val onChanged: (AttemptRecord) -> Unit) {
+    /**
+     * One attempt's records as they grow, and how it ended.
+     *
+     * @property actorsConnectedAtStart The actors whose session was connected when the attempt began.
+     */
+    private class Attempt(val number: Int, val actorsConnectedAtStart: List<String>, private val onChanged: (AttemptRecord) -> Unit) {
         private val startedAt = System.currentTimeMillis()
         private val stateRecords = mutableListOf<StateRunRecord>()
         private val stepRecords = mutableListOf<StepRecord>()
@@ -104,8 +108,12 @@ class ItemRunner(
         )
     }
 
+    /**
+     * Runs one attempt. An app whose session was connected when the attempt began and ends during it
+     * crashed or disconnected, which fails the attempt rather than stopping or blocking it.
+     */
     private suspend fun runAttempt(item: ScenarioItem, actors: BoundActors, evidenceDirectory: Path, attemptNumber: Int, onChanged: (AttemptRecord) -> Unit): AttemptResult {
-        val attempt = Attempt(attemptNumber, onChanged)
+        val attempt = Attempt(attemptNumber, actorsConnectedAtStart = item.actorsUsed.filter { actors.targets[it]?.isSessionConnected() == true }, onChanged)
         return reachStates(item, actors, evidenceDirectory, attempt) ?: runSteps(item, actors, evidenceDirectory, attempt)
     }
 
@@ -113,6 +121,11 @@ class ItemRunner(
     private suspend fun reachStates(item: ScenarioItem, actors: BoundActors, evidenceDirectory: Path, attempt: Attempt): AttemptResult? {
         for (ref in item.given) {
             val stateOutcome = stateReacher.reach(ref, actors.targets, actors.bindings, evidenceDirectory)
+            val sessionEndedFailure = if (stateOutcome.record.reached) null else sessionEndedFailureOf(attempt, actors)
+            if (sessionEndedFailure != null) {
+                attempt.addState(stateOutcome.record.copy(detail = "$sessionEndedFailure; ${stateOutcome.record.detail}"))
+                return attempt.endedResult(ItemOutcome.Failed, blockedReason = null, skipReason = null, guardViolation = null)
+            }
             attempt.addState(stateOutcome.record)
             stateOutcome.guardViolation?.let { return attempt.endedResult(ItemOutcome.Blocked, blockedReason = "guard: $it", skipReason = null, guardViolation = it) }
             stateOutcome.unsupportedPlatformReason?.let { return attempt.endedResult(ItemOutcome.Skipped, blockedReason = it, skipReason = SkipReason.PlatformUnavailable, guardViolation = null) }
@@ -125,6 +138,11 @@ class ItemRunner(
         for ((index, step) in item.steps.withIndex()) {
             if (attempt.elapsedMillis > itemWallMillis) return attempt.endedResult(ItemOutcome.Blocked, blockedReason = "budget: the item ran past ${itemWallMillis / 1000} s", skipReason = null, guardViolation = null)
             val result = stepExecutor.runStep(step, index, StepBinding(actors.targets) { it }, ResolutionScope.Scenario, evidenceDirectory.resolve("step-%02d".format(index)))
+            val sessionEndedFailure = if (result.record.outcome == StepOutcome.Passed) null else sessionEndedFailureOf(attempt, actors)
+            if (sessionEndedFailure != null) {
+                attempt.addStep(result.record.copy(outcome = StepOutcome.Failed, failures = result.record.failures + sessionEndedFailure, stop = null))
+                return attempt.endedResult(ItemOutcome.Failed, blockedReason = null, skipReason = null, guardViolation = null)
+            }
             attempt.addStep(result.record)
             result.guardViolation?.let { return attempt.endedResult(ItemOutcome.Blocked, blockedReason = "guard: $it", skipReason = null, guardViolation = it) }
             when (result.record.outcome) {
@@ -136,7 +154,15 @@ class ItemRunner(
         }
         return attempt.endedResult(ItemOutcome.Passed, blockedReason = null, skipReason = null, guardViolation = null)
     }
+
+    /** Says which of the attempt's connected actors no longer have a session, as a failure; null while all do. */
+    private suspend fun sessionEndedFailureOf(attempt: Attempt, actors: BoundActors): String? = attempt.actorsConnectedAtStart.filterNot { actors.targets.getValue(it).isSessionConnected() }
+        .takeIf { it.isNotEmpty() }
+        ?.let { "$SESSION_ENDED: the session of ${it.joinToString()} ended; the app crashed or disconnected" }
 }
+
+/** How a step failure starts when an app's session ended during the step. */
+const val SESSION_ENDED = "session-ended"
 
 /**
  * Decides from the item and the environment alone whether it is skipped before it starts: an actor

@@ -1,7 +1,9 @@
 package com.kitakkun.jetwhale.host.appqa.target
 
 import com.kitakkun.jetwhale.host.model.DebugSession
+import com.kitakkun.jetwhale.host.model.DebugSessionRepository
 import com.kitakkun.jetwhale.host.model.HostSession
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -35,6 +37,7 @@ class AppScenarioTarget(
     private val deviceSerial: String?,
     private val toolCaller: PluginToolCaller,
     private val evidenceCollector: EvidenceCollector,
+    private val debugSessionRepository: DebugSessionRepository,
 ) : ScenarioTarget {
     private var mockConfigBeforeRun: JsonObject? = null
     private var mockConfigSnapshotTaken = false
@@ -43,6 +46,8 @@ class AppScenarioTarget(
         debugSession.installedPlugins.forEach { add("plugin:${it.pluginId}") }
         if (deviceSerial != null) add("device")
     }
+
+    override suspend fun isSessionConnected(): Boolean = debugSessionRepository.debugSessionsFlow.first().any { it.id == debugSession.id && it.isActive }
 
     override suspend fun describeEnvironment(): JsonObject = buildJsonObject {
         put("sessionId", debugSession.id)
