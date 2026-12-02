@@ -23,6 +23,12 @@ data class Scenario(
 )
 
 /**
+ * The bindings this scenario runs with: every actor in [defaults], and each of the scenario's own
+ * actors with what its binding leaves out taken from the default of the same name.
+ */
+fun Scenario.actorBindingsOver(defaults: Map<String, ActorBinding>): Map<String, ActorBinding> = defaults + actors.mapValues { (actor, binding) -> defaults[actor]?.let(binding::withDefaultsFrom) ?: binding }
+
+/**
  * Which session an actor drives. Every attribute given has to match, and exactly one session may
  * match; two actors never share one.
  *
@@ -39,7 +45,18 @@ data class ActorBinding(
     val deviceSerial: String?,
     val androidPackage: String?,
     val requires: List<String>,
-)
+) {
+    /** This binding, with each attribute it leaves out taken from [defaults] and both sets of requirements. */
+    fun withDefaultsFrom(defaults: ActorBinding): ActorBinding = ActorBinding(
+        appName = appName ?: defaults.appName,
+        sessionName = sessionName ?: defaults.sessionName,
+        deviceName = deviceName ?: defaults.deviceName,
+        deviceId = deviceId ?: defaults.deviceId,
+        deviceSerial = deviceSerial ?: defaults.deviceSerial,
+        androidPackage = androidPackage ?: defaults.androidPackage,
+        requires = (defaults.requires + requires).distinct(),
+    )
+}
 
 /** A named state to reach on an actor, with its arguments. */
 data class StateRef(val on: String, val state: String, val args: Map<String, TemplatedText>)

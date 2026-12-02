@@ -6,6 +6,7 @@ import com.kitakkun.jetwhale.host.appqa.record.PreflightCheckRecord
 import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioItem
 import com.kitakkun.jetwhale.host.appqa.scenario.TemplatedText
+import com.kitakkun.jetwhale.host.appqa.scenario.actorBindingsOver
 import com.kitakkun.jetwhale.host.model.HostSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -87,7 +88,7 @@ class Preflight(
 
     private suspend fun checkScenarioActors(loaded: LoadedScenario): ActorBindingResult {
         val scenario = loaded.scenario
-        val wanted = config.actors + scenario.actors
+        val wanted = scenario.actorBindingsOver(config.actors)
         var bindingResult = withTimeoutOrNull(CHECK_TIMEOUT_MILLIS) { binder.bind(wanted) }
         val unbound = (bindingResult as? ActorBindingResult.Bound)?.actors?.unboundActors.orEmpty()
         val fix = if (unbound.isNotEmpty()) fixUnboundActors(unbound, wanted) else null

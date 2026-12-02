@@ -15,6 +15,7 @@ import com.kitakkun.jetwhale.host.appqa.run.TemplateResolver
 import com.kitakkun.jetwhale.host.appqa.run.UnresolvedReferenceException
 import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
 import com.kitakkun.jetwhale.host.appqa.scenario.TemplatedText
+import com.kitakkun.jetwhale.host.appqa.scenario.actorBindingsOver
 import com.kitakkun.jetwhale.host.cli.AppQaDiff
 import com.kitakkun.jetwhale.host.cli.AppQaRunOptions
 import com.kitakkun.jetwhale.host.model.DebugSession
@@ -66,7 +67,7 @@ class HeadlessAppQaRunner(
         )
         try {
             if (commandsAllowed) environment.runCommands(config.setup + config.launch) else log("project commands are not permitted; setup and launch are skipped")
-            val actors = scenarioReadings.scenarios.flatMap { (config.actors + it.scenario.actors).entries }.associate { it.key to it.value }
+            val actors = scenarioReadings.scenarios.flatMap { it.scenario.actorBindingsOver(config.actors).entries }.associate { it.key to it.value }
             awaitActors(actors, config.sessionWaitMillis)
             return runScenarios(scenarioPath, options, diff, commandsAllowed)
         } finally {
