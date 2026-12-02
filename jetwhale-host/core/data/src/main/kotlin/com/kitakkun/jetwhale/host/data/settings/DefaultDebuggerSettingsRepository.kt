@@ -37,7 +37,7 @@ class DefaultDebuggerSettingsRepository(
     private val portOverrides = MutableStateFlow(launchPortOverrides)
 
     override val adbAutoPortMappingEnabledFlow = dataStore.data
-        .map { it[KEY_ADB_AUTO_PORT_MAPPING_ENABLED] ?: DEFAULT_ADB_AUTO_PORT_MAPPING_ENABLED }
+        .map { (it[KEY_ADB_AUTO_PORT_MAPPING_ENABLED] ?: DEFAULT_ADB_AUTO_PORT_MAPPING_ENABLED) && !adbAutoPortMappingDisabledForProcess }
         .stateIn(
             scope = coroutineScope,
             started = SharingStarted.Eagerly,
@@ -95,7 +95,14 @@ class DefaultDebuggerSettingsRepository(
             initialValue = DEFAULT_FOLLOW_AI_OPERATION_ENABLED,
         )
 
-    override suspend fun readAdbAutoPortMappingEnabled(): Boolean = dataStore.data.first()[KEY_ADB_AUTO_PORT_MAPPING_ENABLED] ?: DEFAULT_ADB_AUTO_PORT_MAPPING_ENABLED
+    override suspend fun readAdbAutoPortMappingEnabled(): Boolean = (dataStore.data.first()[KEY_ADB_AUTO_PORT_MAPPING_ENABLED] ?: DEFAULT_ADB_AUTO_PORT_MAPPING_ENABLED) && !adbAutoPortMappingDisabledForProcess
+
+    /**
+     * A host started with `-Djetwhale.adbAutoPortMapping=false` never touches attached devices, whatever
+     * its settings say: the app QA host-under-test drives no device.
+     */
+    private val adbAutoPortMappingDisabledForProcess: Boolean
+        get() = System.getProperty("jetwhale.adbAutoPortMapping") == "false"
 
     override suspend fun updateAdbAutoPortMappingEnabled(enabled: Boolean) {
         dataStore.edit { prefs ->

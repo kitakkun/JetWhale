@@ -97,6 +97,7 @@ tasks.register<JavaExec>("runHostUnderTest") {
             listOf(
                 "-Djetwhale.qa.runnerPort=${runnerPort.get()}",
                 "-Djetwhale.appDataDir=${appDataDir.get().asFile.absolutePath}",
+                "-Djetwhale.adbAutoPortMapping=false",
             )
         },
     )
