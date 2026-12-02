@@ -16,7 +16,7 @@ Prove what a change does, and try to break it. You orchestrate; the runner decid
 
 ## Files
 
-`.jetwhale/app-qa/` in the project: `config.json` ([schema](schemas/config.schema.json)), `project.md` (read it first), `scenarios/` (kept items), `work/` and `runs/` (gitignored). Scenarios follow [their schema](schemas/scenario.schema.json). Without that directory, stop and say so.
+`.jetwhale/app-qa/` in the project: `config.json` ([schema](schemas/config.schema.json)), `project.md` (read it first), `scenarios/` (kept items), `work/` and `runs/` (gitignored). Scenarios follow [their schema](schemas/scenario.schema.json). Without that directory, run the `app-qa-setup` skill first.
 
 ## Flow
 
