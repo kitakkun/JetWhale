@@ -1,0 +1,55 @@
+package com.kitakkun.jetwhale.host.appqa
+
+import com.kitakkun.jetwhale.host.appqa.json.DocumentProblem
+import kotlinx.serialization.json.Json
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class ScenarioRevisionCheckTest {
+    private val original = """
+        {"items": [{"id": "a", "source": [{"spec": "s#1"}], "given": ["home"],
+          "steps": [{"do": {"node": {"text": "Go"}, "action": "Click"}, "expect": [{"node": {"testTag": "done"}}]}]}]}
+    """.trimIndent()
+
+    private val check = ScenarioRevisionCheck()
+
+    @Test
+    fun `changing a selector, a wait and inserting a navigation step is allowed`() {
+        val revised = """
+            {"items": [{"id": "a", "source": [{"spec": "s#1"}], "given": ["home"],
+              "steps": [{"do": {"node": {"testTag": "list"}, "action": "ScrollToIndex", "index": 3}},
+                        {"do": {"node": {"testTag": "go"}, "action": "Click"}, "timeoutMillis": 9000, "expect": [{"node": {"testTag": "done"}}]}]}]}
+        """.trimIndent()
+
+        assertEquals(emptyList(), check.problemsOf(Json.parseToJsonElement(original), Json.parseToJsonElement(revised)))
+    }
+
+    @Test
+    fun `changing an expect is rejected`() {
+        val revised = original.replace("\"testTag\": \"done\"", "\"testTag\": \"anything\"")
+
+        val problems = check.problemsOf(Json.parseToJsonElement(original), Json.parseToJsonElement(revised))
+
+        assertEquals(listOf("/items/0/steps"), problems.map(DocumentProblem::at))
+    }
+
+    @Test
+    fun `changing source or given is rejected`() {
+        val revised = original.replace("s#1", "s#2").replace("\"home\"", "\"elsewhere\"")
+
+        val problems = check.problemsOf(Json.parseToJsonElement(original), Json.parseToJsonElement(revised))
+
+        assertEquals(setOf("/items/0/source", "/items/0/given"), problems.map(DocumentProblem::at).toSet())
+    }
+
+    @Test
+    fun `adding or removing an item is rejected`() {
+        val revised = """{"items": [{"id": "b"}]}"""
+
+        val messages = check.problemsOf(Json.parseToJsonElement(original), Json.parseToJsonElement(revised)).map(DocumentProblem::message)
+
+        assertTrue(messages.any { it.contains("cannot add item 'b'") }, messages.toString())
+        assertTrue(messages.any { it.contains("cannot remove item 'a'") }, messages.toString())
+    }
+}

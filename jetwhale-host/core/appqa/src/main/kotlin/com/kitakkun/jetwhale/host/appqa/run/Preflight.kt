@@ -1,0 +1,223 @@
+package com.kitakkun.jetwhale.host.appqa.run
+
+import com.kitakkun.jetwhale.host.appqa.config.AppQaConfig
+import com.kitakkun.jetwhale.host.appqa.config.ProcessCommand
+import com.kitakkun.jetwhale.host.appqa.record.PreflightCheckRecord
+import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
+import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioItem
+import com.kitakkun.jetwhale.host.appqa.scenario.TemplatedText
+import com.kitakkun.jetwhale.host.model.HostSession
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import java.net.InetAddress
+import java.nio.file.Files
+import java.nio.file.Path
+
+/** Binds a scenario's actors to sessions. */
+fun interface ActorBinder {
+    suspend fun bind(actors: Map<String, ActorBinding>): ActorBindingResult
+}
+
+sealed interface ActorBindingResult {
+    /** @property environment What each bound actor's target reports about itself. */
+    data class Bound(val actors: BoundActors, val environment: Map<String, JsonObject>) : ActorBindingResult
+
+    /** Several sessions match an actor, or two actors match the same one; the scenario cannot run. */
+    data class Ambiguous(val message: String) : ActorBindingResult
+}
+
+/** A failed check, and which items it blocks. */
+class PreflightBlocker(val checkName: String, val blocks: (scenarioId: String, item: ScenarioItem) -> Boolean)
+
+/** @property startedProcesses Processes a fix started, stopped when the run ends. */
+class PreflightResult(
+    val records: List<PreflightCheckRecord>,
+    val bindingResults: Map<String, ActorBindingResult>,
+    val blockers: List<PreflightBlocker>,
+    val startedProcesses: List<Process>,
+)
+
+/**
+ * Finds what would stop items before any runs, quickly: checks have short timeouts, and a failed
+ * check gets one fix attempt, never a loop. A check that still fails blocks only the items that
+ * depend on it; the rest run.
+ *
+ * @param configText The config as written, to find the environment variables it refers to.
+ */
+class Preflight(
+    private val config: AppQaConfig,
+    private val configText: String,
+    private val binder: ActorBinder,
+    private val operationRunner: OperationRunner,
+    private val fixes: PreflightFixes,
+    private val services: ExternalServices,
+    private val commandsAllowed: Boolean,
+    private val runDirectory: Path,
+) {
+    private val records = mutableListOf<PreflightCheckRecord>()
+    private val blockers = mutableListOf<PreflightBlocker>()
+    private val startedProcesses = mutableListOf<Process>()
+
+    suspend fun runChecks(scenarios: List<LoadedScenario>): PreflightResult {
+        val bindingResults = withTimeoutOrNull(config.preflight.timeoutMillis) { scenarios.associate { it.scenario.id to checkScenarioActors(it) } }.orEmpty()
+        checkProjectOps()
+        checkEnvironmentVariables(scenarios)
+        checkAllowedHosts()
+        recordCheck(name = "runDirectory", problem = runDirectoryProblem(), fix = null)
+        val enabledRecords = records.filter { it.name.substringBefore(':') !in config.preflight.disabledChecks && it.name !in config.preflight.disabledChecks }
+        return PreflightResult(
+            records = enabledRecords,
+            bindingResults = bindingResults,
+            blockers = blockers.filter { blocker -> enabledRecords.any { it.name == blocker.checkName && !it.passed } },
+            startedProcesses = startedProcesses.toList(),
+        )
+    }
+
+    /** Stops what the fixes started and turns off the plugins they turned on; says what it undid. */
+    suspend fun undoFixes(result: PreflightResult): List<String> {
+        result.startedProcesses.forEach(services::stopBackground)
+        return result.startedProcesses.map { "a process preflight started (pid ${it.pid()}): stopped" } + fixes.restorePlugins()
+    }
+
+    private suspend fun checkScenarioActors(loaded: LoadedScenario): ActorBindingResult {
+        val scenario = loaded.scenario
+        val wanted = config.actors + scenario.actors
+        var bindingResult = withTimeoutOrNull(CHECK_TIMEOUT_MILLIS) { binder.bind(wanted) }
+        val unbound = (bindingResult as? ActorBindingResult.Bound)?.actors?.unboundActors.orEmpty()
+        val fix = if (unbound.isNotEmpty()) fixUnboundActors(unbound, wanted) else null
+        if (fix != null) bindingResult = waitForBinding(wanted) ?: bindingResult
+        val name = "actors:${scenario.id}"
+        recordCheck(name = name, problem = bindingProblem(bindingResult), fix = fix, passedDetail = bindingSummary(bindingResult))
+        blockers += PreflightBlocker(name) { scenarioId, _ -> scenarioId == scenario.id }
+        (bindingResult as? ActorBindingResult.Bound)?.let { checkPlugins(scenario.id, PluginNeeds(scenario).byActor(it.actors), it.actors) }
+        return bindingResult ?: ActorBindingResult.Ambiguous("no answer while binding actors")
+    }
+
+    /** Restores `adb reverse` for unbound Android actors, or launches the app; returns what it did. */
+    private suspend fun fixUnboundActors(unbound: Set<String>, bindings: Map<String, ActorBinding>): String? {
+        val reversed = unbound.mapNotNull { actor -> bindings[actor]?.deviceSerial?.let { fixes.restoreAdbReverse(it, services) } }
+        val launched = if (commandsAllowed && config.launch.isNotEmpty()) startProcesses("launch", config.launch.map { it to it.arguments.map(TemplatedText::template) }) else null
+        return (reversed + listOfNotNull(launched)).takeIf { it.isNotEmpty() }?.joinToString("; ")
+    }
+
+    private suspend fun startProcesses(logFilePrefix: String, commands: List<Pair<ProcessCommand, List<String>>>): String = commands.mapIndexed { index, (command, arguments) ->
+        services.startBackground(command, arguments, runDirectory.resolve("$logFilePrefix-$index.log").toFile()).fold(
+            onSuccess = { process ->
+                startedProcesses += process
+                "started ${arguments.first()}"
+            },
+            onFailure = { "${arguments.first()} failed: ${it.message}" },
+        )
+    }.joinToString("; ")
+
+    private suspend fun waitForBinding(bindings: Map<String, ActorBinding>): ActorBindingResult? = withTimeoutOrNull(config.sessionWaitMillis) {
+        var result = binder.bind(bindings)
+        while (result is ActorBindingResult.Bound && result.actors.unboundActors.isNotEmpty()) {
+            delay(SESSION_POLL_MILLIS)
+            result = binder.bind(bindings)
+        }
+        result
+    }
+
+    /** Checks that every actor has the plugins the scenario drives it through, enabling one that is off. */
+    private suspend fun checkPlugins(scenarioId: String, needed: Map<String, List<PluginNeed>>, actors: BoundActors) {
+        needed.forEach { (actor, plugins) ->
+            val sessionId = actors.sessionIds[actor] ?: return@forEach
+            plugins.forEach { plugin ->
+                val probeSessionId = if (plugin.hostScoped) HostSession.ID else sessionId
+                val fix = if (fixes.isToolOffered(probeSessionId, plugin.probeTool)) null else fixes.enablePlugin(pluginId = plugin.pluginId, sessionId = probeSessionId, probeTool = plugin.probeTool)
+                val name = "plugin:${plugin.pluginId}@$actor"
+                val problem = if (fixes.isToolOffered(probeSessionId, plugin.probeTool)) null else "${plugin.pluginId} is not on in $actor's session; enable it in the host"
+                recordCheck(name = name, problem = problem, fix = fix)
+                blockers += PreflightBlocker(name) { blockedScenarioId, item -> blockedScenarioId == scenarioId && actor in item.actorsUsed }
+            }
+        }
+    }
+
+    private suspend fun checkProjectOps() {
+        config.preflight.ops.forEach { call ->
+            var outcome = withTimeoutOrNull(CHECK_TIMEOUT_MILLIS) { operationRunner.runOp(call, ResolutionScope.Scenario, target = null) }
+            val fix = if (outcome?.succeeded != true && commandsAllowed && config.setup.isNotEmpty()) rerunSetup() else null
+            if (fix != null) outcome = withTimeoutOrNull(CHECK_TIMEOUT_MILLIS) { operationRunner.runOp(call, ResolutionScope.Scenario, target = null) }
+            val problem = when {
+                outcome == null -> "no answer within ${CHECK_TIMEOUT_MILLIS / 1000} s"
+                outcome.succeeded -> null
+                else -> outcome.blockedReason ?: "failed: ${outcome.output}"
+            }
+            recordCheck("op:${call.op}", problem = problem, fix = fix)
+            blockers += PreflightBlocker("op:${call.op}") { _, _ -> true }
+        }
+    }
+
+    private suspend fun rerunSetup(): String {
+        val background = config.setup.filter(ProcessCommand::background)
+        val foregroundSummaries = config.setup.filterNot(ProcessCommand::background).map { command ->
+            val result = operationRunner.runCommand(command, ResolutionScope.Scenario, label = "setup ${command.arguments.first().template}")
+            "${command.arguments.first().template} ${if (result.succeeded) "ran" else "failed"}"
+        }
+        return (foregroundSummaries + startProcesses("setup", background.map { it to it.arguments.map(TemplatedText::template) })).joinToString("; ", prefix = "reran setup: ")
+    }
+
+    private fun checkEnvironmentVariables(scenarios: List<LoadedScenario>) {
+        val byItem = scenarios.flatMap { loaded -> loaded.itemJson.map { (id, json) -> "${loaded.scenario.id}/$id" to envReferencesIn(json.toString()) } }.toMap()
+        val byConfig = envReferencesIn(configText)
+        val referenced = byItem.values.flatten().toSet() + byConfig
+        if (referenced.isEmpty()) return
+        val missing = referenced.filter { System.getenv(it) == null }.toSet()
+        recordCheck("env", problem = missing.takeIf { it.isNotEmpty() }?.let { "not set: ${it.sorted().joinToString()}" }, fix = null)
+        val dependencyResolver = ItemDependencyResolver(config)
+        blockers += PreflightBlocker("env") { scenarioId, item ->
+            byItem["$scenarioId/${item.id}"].orEmpty().any(missing::contains) ||
+                (byConfig.any(missing::contains) && (item.given.isNotEmpty() || dependencyResolver.dependenciesOf(item).ops.isNotEmpty()))
+        }
+    }
+
+    private fun envReferencesIn(text: String): Set<String> = ENV_REFERENCE.findAll(text).map { it.groupValues[1] }.toSet()
+
+    /** Resolves each allowed host name. One that does not resolve is reported but blocks nothing. */
+    private suspend fun checkAllowedHosts() {
+        val hosts = config.allowedHosts.orEmpty().filterNot { it.startsWith("*.") }
+        val resolved = coroutineScope {
+            hosts.map { host -> async { host to withTimeoutOrNull(CHECK_TIMEOUT_MILLIS) { runInterruptible(Dispatchers.IO) { runCatching { InetAddress.getByName(host) }.isSuccess } } } }.awaitAll()
+        }
+        resolved.forEach { (host, resolves) -> recordCheck("host:$host", problem = if (resolves == true) null else "$host does not resolve from this machine", fix = null) }
+    }
+
+    private fun runDirectoryProblem(): String? {
+        val writable = runCatching { Files.isWritable(Files.createDirectories(runDirectory)) }.getOrDefault(false)
+        val freeBytes = runCatching { Files.getFileStore(runDirectory).usableSpace }.getOrDefault(0L)
+        return when {
+            !writable -> "the run directory is not writable"
+            freeBytes < MIN_FREE_BYTES -> "only ${freeBytes / (1024 * 1024)} MB free"
+            else -> null
+        }
+    }
+
+    /** Records a check; [problem] is why it failed, or null when it passed. */
+    private fun recordCheck(name: String, problem: String?, fix: String?, passedDetail: String = "ok") {
+        records += PreflightCheckRecord(name = name, passed = problem == null, detail = problem ?: passedDetail, fixAttempted = fix, durationMillis = 0)
+    }
+
+    private fun bindingProblem(bindingResult: ActorBindingResult?): String? = when (bindingResult) {
+        null -> "no answer within ${CHECK_TIMEOUT_MILLIS / 1000} s"
+        is ActorBindingResult.Ambiguous -> bindingResult.message
+        is ActorBindingResult.Bound -> null
+    }
+
+    private fun bindingSummary(bindingResult: ActorBindingResult?): String {
+        val actors = (bindingResult as? ActorBindingResult.Bound)?.actors ?: return "ok"
+        return actors.targets.keys.sorted().joinToString(prefix = "bound: ").ifEmpty { "no actor bound" } +
+            actors.unboundActors.takeIf { it.isNotEmpty() }?.let { "; no session for ${it.sorted().joinToString()} (their items are skipped)" }.orEmpty()
+    }
+}
+
+private val ENV_REFERENCE = Regex("\\$\\{env\\.([A-Za-z_][A-Za-z0-9_]*)}")
+private const val CHECK_TIMEOUT_MILLIS = 5_000L
+private const val SESSION_POLL_MILLIS = 1_000L
+private const val MIN_FREE_BYTES = 100L * 1024 * 1024

@@ -1,0 +1,221 @@
+package com.kitakkun.jetwhale.host.appqa.mcp
+
+import com.kitakkun.jetwhale.host.appqa.AppQaProject
+import com.kitakkun.jetwhale.host.appqa.AppQaRunService
+import com.kitakkun.jetwhale.host.appqa.FileProblem
+import com.kitakkun.jetwhale.host.appqa.RunRequest
+import com.kitakkun.jetwhale.host.appqa.RunStart
+import com.kitakkun.jetwhale.host.appqa.ScenarioRevisionCheck
+import com.kitakkun.jetwhale.host.appqa.record.ItemRecord
+import com.kitakkun.jetwhale.host.appqa.record.PreflightCheckRecord
+import com.kitakkun.jetwhale.host.appqa.record.RunRecord
+import com.kitakkun.jetwhale.host.appqa.record.StepRecord
+import com.kitakkun.jetwhale.host.appqa.report.overallVerdict
+import com.kitakkun.jetwhale.host.appqa.run.LoadedScenario
+import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioPlanRenderer
+import com.kitakkun.jetwhale.host.mcp.HostMcpCommand
+import com.kitakkun.jetwhale.host.mcp.JetWhaleMcpTool
+import com.kitakkun.jetwhale.host.model.McpHostToolGroup
+import com.kitakkun.jetwhale.host.model.McpPermissionsRepository
+import com.kitakkun.jetwhale.host.model.McpToolPermission
+import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArgumentException
+import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.binding
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.isRegularFile
+
+@Inject
+@ContributesIntoSet(AppScope::class, binding = binding<JetWhaleMcpTool>())
+class ValidateScenarioCommand : HostMcpCommand() {
+    override val name: String = "jetwhale.validateScenario"
+    override val group: McpHostToolGroup = McpHostToolGroup.APP_QA
+    override val description: String =
+        "App QA: checks a scenario file (or a directory of them) and the project's .jetwhale/app-qa/config.json without running anything. " +
+            "Returns {valid, errors, warnings, plan}: every problem with its file and a JSON Pointer, and the scenario rendered as one sentence per step. " +
+            "Pass revisionOf (a previous run directory) to also check that a revision changes only how items are reached, never their expect, source or given."
+
+    private val scenario by string("Absolute path to a scenario .json file, or a directory of them, inside a project's .jetwhale/app-qa.")
+    private val revisionOf by stringOrNull("Absolute path to the run directory whose scenario this revises.")
+
+    override suspend fun execute(arguments: JetWhaleMcpArguments): String {
+        val path = Path.of(arguments[scenario])
+        val project = AppQaProject.containing(path) ?: throw JetWhaleMcpArgumentException("no .jetwhale/app-qa directory contains $path")
+        val configReading = project.readConfig()
+        val config = configReading.config ?: return problemsJson(configReading.problems, emptyList(), plan = null)
+        val readings = project.readScenarios(path, config)
+        val revisionProblems = arguments[revisionOf]?.let { previousRunPath -> revisionProblemsOf(readings.scenarios.map(LoadedScenario::path), Path.of(previousRunPath)) }.orEmpty()
+        val plan = readings.scenarios.joinToString("\n") { ScenarioPlanRenderer(includesActorNames = it.scenario.actors.size > 1).renderScenario(it.scenario) }
+        return problemsJson(readings.problems + revisionProblems, readings.warnings, plan)
+    }
+
+    private fun revisionProblemsOf(paths: List<Path>, previousRunDirectory: Path): List<FileProblem> = paths.flatMap { path ->
+        val original = previousRunDirectory.resolve("scenarios").resolve(path.fileName)
+        if (!original.isRegularFile()) return@flatMap emptyList()
+        ScenarioRevisionCheck().problemsOf(original = Json.parseToJsonElement(Files.readString(original)), revised = Json.parseToJsonElement(Files.readString(path)))
+            .map { FileProblem(path.toString(), it) }
+    }
+}
+
+@Inject
+@ContributesIntoSet(AppScope::class, binding = binding<JetWhaleMcpTool>())
+class ListScenarioVocabularyCommand : HostMcpCommand() {
+    override val name: String = "jetwhale.listScenarioVocabulary"
+    override val group: McpHostToolGroup = McpHostToolGroup.APP_QA
+    override val description: String =
+        "App QA: lists what a scenario may refer to in this project — states and ops with their parameters, account names (never their values), the built-ins and the node actions. Read it before writing a scenario."
+
+    private val project by string("Absolute path to the project directory, or any path inside it.")
+
+    override suspend fun execute(arguments: JetWhaleMcpArguments): String {
+        val appQaProject = AppQaProject.containing(Path.of(arguments[project])) ?: throw JetWhaleMcpArgumentException("no .jetwhale/app-qa directory contains ${arguments[project]}")
+        val configReading = appQaProject.readConfig()
+        val config = configReading.config ?: return problemsJson(configReading.problems, emptyList(), plan = null)
+        return appQaProject.describeVocabulary(config).toString()
+    }
+}
+
+@Inject
+@ContributesIntoSet(AppScope::class, binding = binding<JetWhaleMcpTool>())
+class RunScenarioCommand(
+    private val runService: AppQaRunService,
+    private val permissionsRepository: McpPermissionsRepository,
+) : HostMcpCommand() {
+    override val name: String = "jetwhale.runScenario"
+    override val group: McpHostToolGroup = McpHostToolGroup.APP_QA
+    override val description: String =
+        "App QA: runs a scenario (or a directory of them) against the connected apps and returns {runId, runDirectory} at once; " +
+            "follow it with jetwhale.getScenarioRun. The run writes run.json and its evidence under the project's .jetwhale/app-qa/runs/<runId>/. " +
+            "Commands in the project's config run only when the \"Run project commands\" permission is granted."
+
+    private val scenario by string("Absolute path to a scenario .json file, or a directory of them.")
+    private val items by stringListOrNull("Item ids to run, plain or 'scenario/item'. Runs every item if omitted.")
+    private val revisionOf by stringOrNull("The run directory this is a revision of; the revision is checked first.")
+    private val capabilities by stringListOrNull("Capabilities this environment offers beyond the detected ones, e.g. 'platform:android'.")
+
+    override suspend fun execute(arguments: JetWhaleMcpArguments): String {
+        val request = RunRequest(
+            scenarioPath = Path.of(arguments[scenario]),
+            itemIds = arguments[items]?.toSet(),
+            previousRunDirectory = arguments[revisionOf]?.let(Path::of),
+            declaredCapabilities = arguments[capabilities].orEmpty().toSet(),
+            commandsAllowed = permissionsRepository.permissionsFlow.value.allows(McpToolPermission.HostGroup(McpHostToolGroup.RUN_PROJECT_COMMANDS), pluginId = null),
+        )
+        return when (val start = runService.startRun(request)) {
+            is RunStart.Refused -> problemsJson(start.problems, emptyList(), plan = null)
+
+            is RunStart.Started -> buildJsonObject {
+                put("runId", start.runId)
+                put("runDirectory", start.runDirectory.toString())
+            }.toString()
+        }
+    }
+}
+
+@Inject
+@ContributesIntoSet(AppScope::class, binding = binding<JetWhaleMcpTool>())
+class GetScenarioRunCommand(private val runService: AppQaRunService) : HostMcpCommand() {
+    override val name: String = "jetwhale.getScenarioRun"
+    override val group: McpHostToolGroup = McpHostToolGroup.APP_QA
+    override val description: String =
+        "App QA: where a run stands — phase, the computed verdict, and each item's outcome with its failures, or why it stopped (with every candidate node when a selector was ambiguous) or was blocked. " +
+            "waitSeconds holds the call until the run finishes or the time is up. The full record is run.json in the run directory."
+
+    private val runId by string("The id jetwhale.runScenario returned.")
+    private val waitSeconds by intOrNull("Wait up to this many seconds (at most 120) for the run to finish. Returns at once if omitted.")
+
+    override suspend fun execute(arguments: JetWhaleMcpArguments): String {
+        val waitMillis = (arguments[waitSeconds] ?: 0).coerceIn(0, MAX_WAIT_SECONDS) * 1000L
+        val record = runService.awaitRun(arguments[runId], waitMillis) ?: throw JetWhaleMcpArgumentException("no run '${arguments[runId]}' in this host")
+        return summaryJson(record).toString()
+    }
+}
+
+@Inject
+@ContributesIntoSet(AppScope::class, binding = binding<JetWhaleMcpTool>())
+class CancelScenarioRunCommand(private val runService: AppQaRunService) : HostMcpCommand() {
+    override val name: String = "jetwhale.cancelScenarioRun"
+    override val group: McpHostToolGroup = McpHostToolGroup.APP_QA
+    override val description: String = "App QA: stops a run. What it recorded so far stays in its run directory."
+
+    private val runId by string("The id jetwhale.runScenario returned.")
+
+    override suspend fun execute(arguments: JetWhaleMcpArguments): String = buildJsonObject { put("cancelled", runService.cancelRun(arguments[runId])) }.toString()
+}
+
+@Inject
+@ContributesIntoSet(AppScope::class, binding = binding<JetWhaleMcpTool>())
+class RenderScenarioReportCommand(private val runService: AppQaRunService) : HostMcpCommand() {
+    override val name: String = "jetwhale.renderScenarioReport"
+    override val group: McpHostToolGroup = McpHostToolGroup.APP_QA
+    override val description: String =
+        "App QA: finishes a run's report from its run directory — computes diff coverage when a diff is given, folds in evaluation.json and judgment.json when present, writes report.md and report/ (HTML), and marks the run done. " +
+            "Returns {verdict, markdown, html}. The verdict is computed, never taken from the evaluator or judge."
+
+    private val runDirectory by string("Absolute path to the run directory.")
+    private val diff by stringOrNull("Absolute path to a unified diff (git diff output) of the change under test, for coverage.")
+    private val diffBase by stringOrNull("What the diff is against, e.g. 'origin/main', for the report.")
+
+    override suspend fun execute(arguments: JetWhaleMcpArguments): String {
+        val writtenReport = runService.renderReport(Path.of(arguments[runDirectory]), arguments[diff]?.let(Path::of), arguments[diffBase])
+        return buildJsonObject {
+            put("verdict", writtenReport.record.overallVerdict().label)
+            put("markdown", writtenReport.markdownFile.toString())
+            writtenReport.htmlFile?.let { put("html", it.toString()) }
+        }.toString()
+    }
+}
+
+private const val MAX_WAIT_SECONDS = 120
+
+private fun problemsJson(errors: List<FileProblem>, warnings: List<FileProblem>, plan: String?): String = buildJsonObject {
+    put("valid", errors.isEmpty())
+    put("errors", JsonArray(errors.map(FileProblem::toJson)))
+    put("warnings", JsonArray(warnings.map(FileProblem::toJson)))
+    plan?.let { put("plan", it) }
+}.toString()
+
+private fun FileProblem.toJson(): JsonObject = buildJsonObject {
+    put("file", file)
+    put("at", problem.at)
+    put("message", problem.message)
+}
+
+/** The parts of a run record an agent acts on, without the evidence. */
+private fun summaryJson(record: RunRecord): JsonObject = buildJsonObject {
+    put("runId", record.runId)
+    put("phase", record.phase.name.lowercase())
+    put("verdict", record.overallVerdict().label)
+    record.aborted?.let { put("aborted", it) }
+    put("preflightFailures", JsonArray(record.preflight.filterNot(PreflightCheckRecord::passed).map { JsonPrimitive("${it.name}: ${it.detail}") }))
+    put("items", JsonArray(record.items.map(ItemRecord::toSummaryJson)))
+}
+
+private fun ItemRecord.toSummaryJson(): JsonObject = buildJsonObject {
+    put("id", qualifiedId)
+    put("outcome", outcome.name.lowercase())
+    blockedReason?.let { put("blockedReason", it) }
+    skipReason?.let { put("skipReason", it) }
+    val lastSteps = attempts.lastOrNull()?.steps.orEmpty()
+    lastSteps.flatMap(StepRecord::failures).takeIf { it.isNotEmpty() }?.let { failures -> put("failures", JsonArray(failures.map(::JsonPrimitive))) }
+    lastSteps.firstNotNullOfOrNull { step -> step.stop?.let { step.index to it } }?.let { (index, stop) ->
+        put(
+            "stop",
+            buildJsonObject {
+                put("step", index)
+                put("reason", stop.reason.name)
+                put("message", stop.message)
+                put("candidates", JsonArray(stop.candidates.map(::JsonPrimitive)))
+            },
+        )
+    }
+}

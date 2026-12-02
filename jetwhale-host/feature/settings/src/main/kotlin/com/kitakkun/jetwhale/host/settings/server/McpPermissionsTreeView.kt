@@ -20,9 +20,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.kitakkun.jetwhale.host.model.McpHostToolGroup
 import com.kitakkun.jetwhale.host.settings.Res
+import com.kitakkun.jetwhale.host.settings.mcp_permission_group_app_qa
 import com.kitakkun.jetwhale.host.settings.mcp_permission_group_manage_plugins
 import com.kitakkun.jetwhale.host.settings.mcp_permission_group_navigate
 import com.kitakkun.jetwhale.host.settings.mcp_permission_group_observe
+import com.kitakkun.jetwhale.host.settings.mcp_permission_group_run_project_commands
 import com.kitakkun.jetwhale.host.settings.mcp_permission_group_settings_and_servers
 import com.kitakkun.jetwhale.host.settings.mcp_permission_host_label
 import com.kitakkun.jetwhale.host.settings.mcp_permission_launch_override_note
@@ -225,6 +227,8 @@ private fun McpHostToolGroup.labelResource() = when (this) {
     McpHostToolGroup.NAVIGATE -> Res.string.mcp_permission_group_navigate
     McpHostToolGroup.MANAGE_PLUGINS -> Res.string.mcp_permission_group_manage_plugins
     McpHostToolGroup.SETTINGS_AND_SERVERS -> Res.string.mcp_permission_group_settings_and_servers
+    McpHostToolGroup.APP_QA -> Res.string.mcp_permission_group_app_qa
+    McpHostToolGroup.RUN_PROJECT_COMMANDS -> Res.string.mcp_permission_group_run_project_commands
 }
 
 private val INDENT_STEP = 24.dp

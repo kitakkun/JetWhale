@@ -107,6 +107,8 @@
     <string name="mcp_permission_group_navigate">Navigate — switch the main window to another screen</string>
     <string name="mcp_permission_group_manage_plugins">Manage plugins — enable, disable and install</string>
     <string name="mcp_permission_group_settings_and_servers">Settings &amp; servers — change settings, restart the debug server</string>
+    <string name="mcp_permission_group_app_qa">App QA — run app QA scenarios through the plugins\' tools and the config\'s HTTP requests</string>
+    <string name="mcp_permission_group_run_project_commands">Run project commands — run the commands a project\'s app QA config defines</string>
     <string name="mcp_permission_plugins_label">Plugins</string>
     <string name="mcp_permission_plugin_ui">UI</string>
     <string name="mcp_permission_plugin_inspect">Inspect — screenshot and semantics</string>

@@ -1,0 +1,49 @@
+package com.kitakkun.jetwhale.host.appqa.run
+
+import com.kitakkun.jetwhale.host.appqa.config.MaskingRules
+import com.kitakkun.jetwhale.host.appqa.scenario.TemplatedText
+import kotlinx.serialization.json.Json
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class EvidenceMaskerTest {
+    private val resolver = TemplateResolver(environmentVariables = mapOf("API_TOKEN" to "s3cr3t-token"), accounts = emptyMap())
+    private val masker = EvidenceMasker(
+        MaskingRules(
+            headers = setOf("authorization"),
+            jsonFields = setOf("password"),
+            jsonPointers = listOf("com.example.store#/session/id"),
+            patterns = listOf(Regex("\\b\\d{4}-\\d{4}-\\d{4}-\\d{4}\\b")),
+        ),
+        resolver::resolvedSecrets,
+    )
+
+    @Test
+    fun `a secret the run resolved is masked wherever it appears`() {
+        resolver.resolve(TemplatedText("Bearer \${env.API_TOKEN}"), ResolutionScope.Scenario)
+
+        assertEquals("typed *** into the field", masker.maskText("typed s3cr3t-token into the field"))
+    }
+
+    @Test
+    fun `headers, fields, pointers and patterns are masked in JSON, including JSON inside a body string`() {
+        val masked = masker.maskJson(
+            Json.parseToJsonElement(
+                """{"headers": {"Authorization": "Bearer x", "Accept": "json"}, "body": "{\"password\": \"hunter2\", \"card\": \"1234-5678-9012-3456\"}", "session": {"id": "abc"}}""",
+            ),
+            providerId = "com.example.store",
+        )
+
+        assertEquals(
+            """{"headers":{"Authorization":"***","Accept":"json"},"body":"{\"password\":\"***\",\"card\":\"***\"}","session":{"id":"***"}}""",
+            masked.toString(),
+        )
+    }
+
+    @Test
+    fun `a JSON Pointer rule applies only to its own provider`() {
+        val masked = masker.maskJson(Json.parseToJsonElement("""{"session": {"id": "abc"}}"""), providerId = "com.example.other")
+
+        assertEquals("""{"session":{"id":"abc"}}""", masked.toString())
+    }
+}

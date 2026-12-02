@@ -1,0 +1,73 @@
+package com.kitakkun.jetwhale.host.appqa.run
+
+import com.kitakkun.jetwhale.host.appqa.config.MaskingRules
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+private const val MASK = "***"
+
+/**
+ * Masks what a run writes down: the secrets it resolved, the config's header names, JSON keys and
+ * JSON Pointers, and its patterns. Masking cannot be turned off.
+ *
+ * A string that holds JSON, such as an HTTP body, is masked as JSON and written back as text.
+ */
+class EvidenceMasker(
+    private val rules: MaskingRules,
+    private val secrets: () -> List<String>,
+) {
+    fun maskText(text: String): String {
+        var masked = text
+        secrets().forEach { secret -> if (secret.isNotEmpty()) masked = masked.replace(secret, MASK) }
+        rules.patterns.forEach { pattern -> masked = pattern.replace(masked, MASK) }
+        return masked
+    }
+
+    /**
+     * @param providerId The provider the JSON came from, which selects the config's JSON Pointers
+     *   written as `providerId#/pointer`.
+     */
+    fun maskJson(element: JsonElement, providerId: String?): JsonElement {
+        val pointers = rules.jsonPointers.mapNotNull { rule ->
+            val provider = rule.substringBefore('#', missingDelimiterValue = "")
+            rule.substringAfter('#').takeIf { provider.isEmpty() || provider == providerId }
+        }.toSet()
+        return mask(element, "", pointers)
+    }
+
+    private fun mask(element: JsonElement, at: String, pointers: Set<String>): JsonElement {
+        if (at in pointers) return JsonPrimitive(MASK)
+        return when (element) {
+            is JsonObject -> JsonObject(
+                element.mapValues { (key, value) ->
+                    val childAt = "$at/${key.replace("~", "~0").replace("/", "~1")}"
+                    when {
+                        key in rules.jsonFields -> JsonPrimitive(MASK)
+                        key == "headers" && value is JsonObject -> maskHeaders(value)
+                        else -> mask(value, childAt, pointers)
+                    }
+                },
+            )
+
+            is JsonArray -> JsonArray(element.mapIndexed { index, value -> mask(value, "$at/$index", pointers) })
+
+            is JsonPrimitive -> if (element.isString) JsonPrimitive(maskStringValue(element.content)) else element
+        }
+    }
+
+    private fun maskHeaders(headers: JsonObject): JsonObject = JsonObject(
+        headers.mapValues { (name, value) -> if (name.lowercase() in rules.headers) JsonPrimitive(MASK) else mask(value, "", emptySet()) },
+    )
+
+    private fun maskStringValue(text: String): String {
+        val trimmed = text.trimStart()
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            val parsed = runCatching { Json.parseToJsonElement(text) }.getOrNull()
+            if (parsed != null) return mask(parsed, "", emptySet()).toString()
+        }
+        return maskText(text)
+    }
+}

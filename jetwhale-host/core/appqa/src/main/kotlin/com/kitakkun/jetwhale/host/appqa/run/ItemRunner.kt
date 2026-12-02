@@ -1,0 +1,182 @@
+package com.kitakkun.jetwhale.host.appqa.run
+
+import com.kitakkun.jetwhale.host.appqa.record.AttemptRecord
+import com.kitakkun.jetwhale.host.appqa.record.ItemOutcome
+import com.kitakkun.jetwhale.host.appqa.record.ItemRecord
+import com.kitakkun.jetwhale.host.appqa.record.OpRunRecord
+import com.kitakkun.jetwhale.host.appqa.record.StateRunRecord
+import com.kitakkun.jetwhale.host.appqa.record.StepOutcome
+import com.kitakkun.jetwhale.host.appqa.record.StepRecord
+import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
+import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioItem
+import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioSource
+import com.kitakkun.jetwhale.host.appqa.scenario.SkipReason
+import com.kitakkun.jetwhale.host.appqa.target.ScenarioTarget
+import java.nio.file.Path
+
+/**
+ * The actors a scenario's items run on, once bound to sessions.
+ *
+ * @property sessionIds Per bound actor, the session it drives.
+ * @property unboundActors Actors no session matched; items that use them are skipped.
+ * @property capabilities Per bound actor, what its environment offers.
+ */
+class BoundActors(
+    val targets: Map<String, ScenarioTarget>,
+    val sessionIds: Map<String, String>,
+    val bindings: Map<String, ActorBinding>,
+    val unboundActors: Set<String>,
+    val capabilities: Map<String, Set<String>>,
+)
+
+/**
+ * Why an item cannot run before it starts, decided from the item, the bound actors and the run so
+ * far; null when it can run.
+ */
+data class ItemPrecondition(val outcome: ItemOutcome, val reason: String, val skipReason: SkipReason?)
+
+/**
+ * Runs one item: reaches its states, runs its steps, retries a failure once when flaky retry is on,
+ * then runs its cleanup. Each change is handed to [onAttemptChanged] as it happens, so a live view
+ * fills in while the item runs.
+ */
+class ItemRunner(
+    private val stepExecutor: StepExecutor,
+    private val stateReacher: StateReacher,
+    private val operationRunner: OperationRunner,
+    private val flakyRetry: Boolean,
+    private val supervisorEnabled: Boolean,
+    private val itemWallMillis: Long,
+) {
+    /** @property guardViolation Set when the app called a host the guard does not allow; the run stops. */
+    data class ItemRun(val outcome: ItemOutcome, val attempts: List<AttemptRecord>, val cleanup: List<OpRunRecord>, val blockedReason: String?, val skipReason: SkipReason?, val guardViolation: String?)
+
+    suspend fun run(item: ScenarioItem, actors: BoundActors, evidenceDirectory: Path, onAttemptChanged: (List<AttemptRecord>) -> Unit): ItemRun {
+        val attempts = mutableListOf<AttemptRecord>()
+        var attemptResult = runAttempt(item, actors, evidenceDirectory.resolve("attempt-1"), attemptNumber = 1) { attempts.upsertAttemptAndNotify(it, onAttemptChanged) }
+        var outcome = attemptResult.outcome
+        if (outcome == ItemOutcome.Failed && flakyRetry) {
+            attempts += attemptResult.record
+            attemptResult = runAttempt(item, actors, evidenceDirectory.resolve("attempt-2"), attemptNumber = 2) { attempts.upsertAttemptAndNotify(it, onAttemptChanged) }
+            outcome = if (attemptResult.outcome == ItemOutcome.Passed) ItemOutcome.Flaky else ItemOutcome.Failed
+        }
+        attempts.upsertAttemptAndNotify(attemptResult.record, onAttemptChanged)
+        val cleanup = item.cleanup.map { operationRunner.runOp(it, ResolutionScope.Scenario, actors.targets.values.firstOrNull()).record }
+        val finalOutcome = if (outcome == ItemOutcome.Stopped && !supervisorEnabled) ItemOutcome.Blocked else outcome
+        val blockedReason = attemptResult.blockedReason ?: "stopped, and the supervisor is off (config)".takeIf { finalOutcome == ItemOutcome.Blocked && outcome == ItemOutcome.Stopped }
+        return ItemRun(finalOutcome, attempts.toList(), cleanup, blockedReason, attemptResult.skipReason, attemptResult.guardViolation)
+    }
+
+    private fun MutableList<AttemptRecord>.upsertAttemptAndNotify(record: AttemptRecord, onAttemptChanged: (List<AttemptRecord>) -> Unit) {
+        val index = indexOfFirst { it.attempt == record.attempt }
+        if (index >= 0) set(index, record) else add(record)
+        onAttemptChanged(toList())
+    }
+
+    private class AttemptResult(val record: AttemptRecord, val outcome: ItemOutcome, val blockedReason: String?, val skipReason: SkipReason?, val guardViolation: String?)
+
+    /** One attempt's records as they grow, and how it ended. */
+    private class Attempt(val number: Int, private val onChanged: (AttemptRecord) -> Unit) {
+        private val startedAt = System.currentTimeMillis()
+        private val stateRecords = mutableListOf<StateRunRecord>()
+        private val stepRecords = mutableListOf<StepRecord>()
+
+        val elapsedMillis: Long get() = System.currentTimeMillis() - startedAt
+
+        fun addState(record: StateRunRecord) {
+            stateRecords += record
+            onChanged(snapshot(ended = false))
+        }
+
+        fun addStep(record: StepRecord) {
+            stepRecords += record
+            onChanged(snapshot(ended = false))
+        }
+
+        fun endedResult(outcome: ItemOutcome, blockedReason: String?, skipReason: SkipReason?, guardViolation: String?) = AttemptResult(snapshot(ended = true), outcome, blockedReason, skipReason, guardViolation)
+
+        private fun snapshot(ended: Boolean) = AttemptRecord(
+            attempt = number,
+            startedAtEpochMillis = startedAt,
+            endedAtEpochMillis = System.currentTimeMillis().takeIf { ended },
+            states = stateRecords.toList(),
+            steps = stepRecords.toList(),
+        )
+    }
+
+    private suspend fun runAttempt(item: ScenarioItem, actors: BoundActors, evidenceDirectory: Path, attemptNumber: Int, onChanged: (AttemptRecord) -> Unit): AttemptResult {
+        val attempt = Attempt(attemptNumber, onChanged)
+        return reachStates(item, actors, evidenceDirectory, attempt) ?: runSteps(item, actors, evidenceDirectory, attempt)
+    }
+
+    /** Reaches the item's states; returns how the attempt ended when one could not be reached. */
+    private suspend fun reachStates(item: ScenarioItem, actors: BoundActors, evidenceDirectory: Path, attempt: Attempt): AttemptResult? {
+        for (ref in item.given) {
+            val stateOutcome = stateReacher.reach(ref, actors.targets, actors.bindings, evidenceDirectory)
+            attempt.addState(stateOutcome.record)
+            stateOutcome.unsupportedPlatformReason?.let { return attempt.endedResult(ItemOutcome.Skipped, blockedReason = it, skipReason = SkipReason.PlatformUnavailable, guardViolation = null) }
+            if (!stateOutcome.record.reached) return attempt.endedResult(ItemOutcome.Blocked, blockedReason = "state: ${ref.state} on ${ref.on}: ${stateOutcome.record.detail}", skipReason = null, guardViolation = null)
+        }
+        return null
+    }
+
+    private suspend fun runSteps(item: ScenarioItem, actors: BoundActors, evidenceDirectory: Path, attempt: Attempt): AttemptResult {
+        for ((index, step) in item.steps.withIndex()) {
+            if (attempt.elapsedMillis > itemWallMillis) return attempt.endedResult(ItemOutcome.Blocked, blockedReason = "budget: the item ran past ${itemWallMillis / 1000} s", skipReason = null, guardViolation = null)
+            val result = stepExecutor.runStep(step, index, StepBinding(actors.targets) { it }, ResolutionScope.Scenario, evidenceDirectory.resolve("step-%02d".format(index)))
+            attempt.addStep(result.record)
+            result.guardViolation?.let { return attempt.endedResult(ItemOutcome.Blocked, blockedReason = "guard: $it", skipReason = null, guardViolation = it) }
+            when (result.record.outcome) {
+                StepOutcome.Passed, StepOutcome.Running -> Unit
+                StepOutcome.Failed -> return attempt.endedResult(ItemOutcome.Failed, blockedReason = null, skipReason = null, guardViolation = null)
+                StepOutcome.Stopped -> return attempt.endedResult(ItemOutcome.Stopped, blockedReason = null, skipReason = null, guardViolation = null)
+                StepOutcome.Blocked -> return attempt.endedResult(ItemOutcome.Blocked, blockedReason = result.blockedReason, skipReason = null, guardViolation = null)
+            }
+        }
+        return attempt.endedResult(ItemOutcome.Passed, blockedReason = null, skipReason = null, guardViolation = null)
+    }
+}
+
+/** Decides from the item and the environment alone whether it is skipped before it starts. */
+fun ScenarioItem.preconditionIn(actors: BoundActors, declaredCapabilities: Set<String>): ItemPrecondition? {
+    skip?.let { return ItemPrecondition(ItemOutcome.Skipped, reason = it.needs, skipReason = it.reason) }
+    val unbound = actorsUsed intersect actors.unboundActors
+    if (unbound.isNotEmpty()) {
+        return ItemPrecondition(ItemOutcome.Skipped, reason = "no session for ${unbound.sorted().joinToString()}", skipReason = SkipReason.DevicesUnavailable)
+    }
+    val offered = declaredCapabilities + actorsUsed.flatMap { actors.capabilities[it].orEmpty() }
+    val missing = requires.filterNot(offered::contains)
+    if (missing.isEmpty()) return null
+    val skipReason = when {
+        missing.any { it.startsWith("hardware:") } -> SkipReason.HardwareUnavailable
+        missing.any { it.startsWith("platform:") } -> SkipReason.PlatformUnavailable
+        else -> SkipReason.DevicesUnavailable
+    }
+    return ItemPrecondition(ItemOutcome.Skipped, reason = "the environment lacks ${missing.joinToString()}", skipReason = skipReason)
+}
+
+/** An item that has not started: what the record shows for it until it runs. */
+fun pendingItemRecord(scenarioId: String, item: ScenarioItem, plan: List<String>, itemSha256: String, sourceFileSha256: Map<String, String>) = ItemRecord(
+    scenarioId = scenarioId,
+    id = item.id,
+    title = item.title,
+    intent = item.intent,
+    sources = item.sources.map(::sourceLabel),
+    actors = item.actorsUsed.toList(),
+    platforms = emptyList(),
+    plan = plan,
+    outcome = ItemOutcome.Pending,
+    attempts = emptyList(),
+    cleanup = emptyList(),
+    skipReason = null,
+    skipNeeds = null,
+    blockedReason = null,
+    itemSha256 = itemSha256,
+    sourceFileSha256 = sourceFileSha256,
+)
+
+fun sourceLabel(source: ScenarioSource): String = when (source) {
+    is ScenarioSource.DiffHunk -> "diff ${source.path}:${source.lines.first}-${source.lines.last}"
+    is ScenarioSource.SpecSection -> "spec ${source.ref}"
+    is ScenarioSource.PullRequestText -> "pr \"${source.quote}\""
+}

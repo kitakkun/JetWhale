@@ -1,0 +1,120 @@
+package com.kitakkun.jetwhale.host.appqa.scenario
+
+import com.kitakkun.jetwhale.host.appqa.json.DocumentProblem
+import kotlinx.serialization.json.Json
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ScenarioReaderTest {
+    private val reader = ScenarioReader(
+        ProjectVocabulary(
+            states = mapOf("loggedIn" to setOf("account")),
+            ops = mapOf("advanceOrder" to setOf("orderId")),
+            accounts = mapOf("alice" to setOf("email", "password")),
+            nodeActions = ScenarioReader.APP_NODE_ACTIONS,
+        ),
+    )
+
+    @Test
+    fun `a valid scenario reads into its model`() {
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = validItem())))
+
+        assertEquals(emptyList(), reading.errors)
+        assertEquals("cancel-order", assertNotNull(reading.value).items.single().id)
+    }
+
+    @Test
+    fun `every problem is reported with a JSON Pointer, not just the first`() {
+        val item = validItem().replace("\"intent\": \"Cancelling shows Cancelled.\",", "\"intnet\": \"typo\",")
+            .replace("\"action\": \"Click\"", "\"action\": \"Tap\"")
+
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = item)))
+
+        assertNull(reading.value)
+        val pointers = reading.errors.map(DocumentProblem::at)
+        assertTrue("/items/0/intnet" in pointers, pointers.toString())
+        assertTrue("/items/0/intent" in pointers, pointers.toString())
+        assertTrue("/items/0/steps/0/do/action" in pointers, pointers.toString())
+    }
+
+    @Test
+    fun `an unknown key is a syntax error with a suggestion`() {
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = validItem().replace("\"source\"", "\"sources\""))))
+
+        val error = reading.errors.first { it.at == "/items/0/sources" }
+        assertEquals("unknown key 'sources'; did you mean 'source'?", error.message)
+    }
+
+    @Test
+    fun `an undefined state is a vocabulary error that names the config section`() {
+        val item = validItem().replace("\"given\": []", "\"given\": [{\"state\": \"logedIn\", \"args\": {\"account\": \"alice\"}}]")
+
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = item)))
+
+        val error = reading.errors.first { it.at == "/items/0/given/0/state" }
+        assertEquals("state 'logedIn' is not defined; add it under 'states' in config.json; did you mean 'loggedIn'?", error.message)
+    }
+
+    @Test
+    fun `a reserved name that is not a built-in is rejected as such`() {
+        val item = validItem().replace("\"given\": []", "\"given\": [\"jetwhale.resetEverything\"]")
+
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = item)))
+
+        assertTrue(reading.errors.any { it.message.startsWith("state 'jetwhale.resetEverything' is not a built-in") }, reading.errors.toString())
+    }
+
+    @Test
+    fun `a built-in state is accepted`() {
+        val item = validItem().replace("\"given\": []", "\"given\": [\"jetwhale.clearAppData\"]")
+
+        assertEquals(emptyList(), reader.read(Json.parseToJsonElement(scenarioJson(items = item))).errors)
+    }
+
+    @Test
+    fun `another format version is refused with how to migrate`() {
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = validItem()).replace("\"formatVersion\": 1", "\"formatVersion\": 0")))
+
+        val error = reading.errors.single { it.at == "/formatVersion" }
+        assertTrue(error.message.contains("run the app-qa-setup skill again to migrate it"), error.message)
+    }
+
+    @Test
+    fun `a reference to a variable no earlier step captured is an error`() {
+        val item = validItem().replace("\"action\": \"Click\"", "\"action\": \"SetText\", \"text\": \"\${vars.orderId}\"")
+
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = item)))
+
+        assertTrue(reading.errors.any { it.message.startsWith("variable 'orderId' is not captured by an earlier step") }, reading.errors.toString())
+    }
+
+    @Test
+    fun `an item without any expect is refused, since expectations alone decide it`() {
+        val item = validItem().replace(", \"expect\": [{\"node\": {\"testTag\": \"status\"}, \"has\": {\"text\": \"Cancelled\"}}]", "")
+
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = item)))
+
+        assertTrue(reading.errors.any { it.at == "/items/0/steps" && it.message.contains("at least one 'expect'") }, reading.errors.toString())
+    }
+
+    @Test
+    fun `a selector on text is accepted with a locale warning`() {
+        val item = validItem().replace("{\"testTag\": \"cancel\"}", "{\"text\": \"Cancel\", \"role\": \"Button\"}")
+
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = item)))
+
+        assertEquals(emptyList(), reading.errors)
+        assertTrue(reading.warnings.any { it.at == "/items/0/steps/0/do/node" }, reading.warnings.toString())
+    }
+
+    private fun scenarioJson(items: String) = """{"formatVersion": 1, "id": "orders", "title": "Orders", "items": [$items]}"""
+
+    private fun validItem() = """
+        {"id": "cancel-order", "title": "Cancel an order", "intent": "Cancelling shows Cancelled.",
+         "source": [{"diff": "app/src/Order.kt:10-20"}], "given": [],
+         "steps": [{"do": {"node": {"testTag": "cancel"}, "action": "Click"}, "expect": [{"node": {"testTag": "status"}, "has": {"text": "Cancelled"}}]}]}
+    """.trimIndent()
+}

@@ -1,0 +1,104 @@
+package com.kitakkun.jetwhale.host.appqa.scenario
+
+/** The actor a scenario has when it declares none. */
+const val DEFAULT_ACTOR = "app"
+
+/**
+ * One scenario file: items that each check one expectation of the change under test.
+ *
+ * @property actors The apps the scenario drives, by name. A scenario that declares none drives one
+ *   actor, [DEFAULT_ACTOR], bound by the config's session settings.
+ * @property coveredByTests Diff hunks whose logic an existing unit test already covers, cited instead
+ *   of a UI item.
+ * @property unitTestCandidates Pure-logic expectations with no test yet, listed for a test to be
+ *   written rather than checked through the UI.
+ */
+data class Scenario(
+    val id: String,
+    val title: String,
+    val actors: Map<String, ActorBinding>,
+    val items: List<ScenarioItem>,
+    val coveredByTests: List<TestCitation>,
+    val unitTestCandidates: List<UnitTestCandidate>,
+)
+
+/**
+ * Which session an actor drives. Every attribute given has to match, and exactly one session may
+ * match; two actors never share one.
+ *
+ * @property deviceSerial The device's id in the Mirror plugin (an adb serial on Android), for
+ *   gestures, screenshots, video and the built-in states. Not matched against the session.
+ * @property androidPackage The app's package, for the built-in states on Android.
+ * @property requires Capabilities the actor's session has to offer, such as `plugin:<id>`.
+ */
+data class ActorBinding(
+    val appName: String?,
+    val sessionName: String?,
+    val deviceName: String?,
+    val deviceId: String?,
+    val deviceSerial: String?,
+    val androidPackage: String?,
+    val requires: List<String>,
+)
+
+/** A named state to reach on an actor, with its arguments. */
+data class StateRef(val on: String, val state: String, val args: Map<String, TemplatedText>)
+
+/**
+ * @property id Stable across edits of the scenario, and unique within the project's scenarios.
+ * @property intent One plain sentence of what the item shows, for a reviewer reading the JSON.
+ * @property given Named states that the runner reaches before the first step, so the item runs on
+ *   its own.
+ * @property requires Capabilities the environment has to offer; the runner skips the item when one
+ *   is missing.
+ * @property skip Set when the writer knows in advance the item cannot be verified here.
+ * @property cleanup Ops that run after the item whatever its outcome. They never change its verdict.
+ */
+data class ScenarioItem(
+    val id: String,
+    val title: String,
+    val intent: String,
+    val sources: List<ScenarioSource>,
+    val given: List<StateRef>,
+    val requires: List<String>,
+    val skip: SkipDeclaration?,
+    val steps: List<ScenarioStep>,
+    val cleanup: List<OpCall>,
+) {
+    /** Every actor the item's steps and states run on. */
+    val actorsUsed: Set<String>
+        get() = (steps.map(ScenarioStep::on) + given.map(StateRef::on)).toSet()
+}
+
+/** Where an item's expectation came from. */
+sealed interface ScenarioSource {
+    /** Lines of a file on the new side of the diff. */
+    data class DiffHunk(val path: String, val lines: IntRange) : ScenarioSource
+
+    /** A spec section, as `file#section`. */
+    data class SpecSection(val ref: String) : ScenarioSource
+
+    /** Words from the pull request or a linked issue. */
+    data class PullRequestText(val quote: String) : ScenarioSource
+}
+
+data class SkipDeclaration(val reason: SkipReason, val needs: String)
+
+enum class SkipReason(val wireName: String) {
+    PlatformUnavailable("platform-unavailable"),
+    HardwareUnavailable("hardware-unavailable"),
+    DevicesUnavailable("devices-unavailable"),
+    ExternalDependency("external-dependency"),
+    TimeDependent("time-dependent"),
+    NotObservable("not-observable"),
+    ForbiddenByGuard("forbidden-by-guard"),
+    ;
+
+    companion object {
+        fun ofWireName(wireName: String): SkipReason? = entries.firstOrNull { it.wireName == wireName }
+    }
+}
+
+data class TestCitation(val source: ScenarioSource.DiffHunk, val test: String)
+
+data class UnitTestCandidate(val source: ScenarioSource, val expectation: String)
