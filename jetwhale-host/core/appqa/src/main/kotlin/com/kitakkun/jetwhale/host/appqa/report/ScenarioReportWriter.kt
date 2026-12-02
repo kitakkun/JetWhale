@@ -22,7 +22,8 @@ data class WrittenReport(val record: RunRecord, val markdownFile: Path, val html
  */
 class ScenarioReportWriter {
     /**
-     * @param record The run as it stands; the caller persists the record this returns.
+     * @param record The run as it stands; the caller persists the record this returns. A run still
+     *   in preflight or running keeps its phase, so its report is a progress report.
      */
     fun write(runDirectory: Path, record: RunRecord, diffText: String?, diffBase: String?): WrittenReport {
         val config = AppQaProject.containing(runDirectory)?.readConfig()?.config ?: AppQaConfigReader().read(null).value
@@ -31,10 +32,15 @@ class ScenarioReportWriter {
         } else {
             record.coverage
         }
-        val finished = record.copy(coverage = coverage, phase = RunPhase.Done, finishedAtEpochMillis = record.finishedAtEpochMillis ?: System.currentTimeMillis())
-        val markdown = MarkdownReport(config?.labels.orEmpty()).render(finished, readAgentFile<Evaluation>(runDirectory, "evaluation.json"), readAgentFile<Judgment>(runDirectory, "judgment.json"))
+        val isRunning = record.phase == RunPhase.Preflight || record.phase == RunPhase.Running
+        val renderedRecord = if (isRunning) {
+            record.copy(coverage = coverage)
+        } else {
+            record.copy(coverage = coverage, phase = RunPhase.Done, finishedAtEpochMillis = record.finishedAtEpochMillis ?: System.currentTimeMillis())
+        }
+        val markdown = MarkdownReport(config?.labels.orEmpty()).render(renderedRecord, readAgentFile<Evaluation>(runDirectory, "evaluation.json"), readAgentFile<Judgment>(runDirectory, "judgment.json"))
         val markdownFile = Files.writeString(runDirectory.resolve("report.md"), markdown)
-        return WrittenReport(finished, markdownFile, htmlFile = null)
+        return WrittenReport(renderedRecord, markdownFile, htmlFile = null)
     }
 
     private fun scenariosOf(runDirectory: Path, config: AppQaConfig?): List<Scenario> {

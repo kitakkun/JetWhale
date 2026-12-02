@@ -121,15 +121,19 @@ class AppQaRunService(
     }
 
     /**
-     * Writes the report for a run directory, live or past; a run this host is tracking takes the
-     * finished record into its live view too.
+     * Writes the report for a run directory, live or past. A finished run this host is tracking takes
+     * the record into its live view too; a running one is left to its runner.
      */
     fun renderReport(runDirectory: Path, diffFile: Path?, diffBase: String?): WrittenReport {
         val trackedRun = runsFlow.value.firstOrNull { it.runDirectory == runDirectory.toAbsolutePath().normalize() }
         val record = trackedRun?.recordFlow?.value ?: ScenarioReportWriter.readRunRecord(runDirectory)
         val writtenReport = ScenarioReportWriter().write(runDirectory, record, diffFile?.let(Files::readString), diffBase)
         val store = stores[trackedRun?.runId]
-        if (store != null) store.update { writtenReport.record } else Files.writeString(runDirectory.resolve(RUN_JSON_FILE_NAME), RUN_RECORD_JSON.encodeToString(writtenReport.record))
+        when {
+            store == null -> Files.writeString(runDirectory.resolve(RUN_JSON_FILE_NAME), RUN_RECORD_JSON.encodeToString(writtenReport.record))
+            writtenReport.record.phase == RunPhase.Done -> store.update { writtenReport.record }
+            else -> Unit
+        }
         return writtenReport
     }
 
