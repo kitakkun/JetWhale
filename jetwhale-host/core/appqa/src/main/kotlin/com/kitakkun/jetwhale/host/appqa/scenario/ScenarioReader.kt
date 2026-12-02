@@ -32,7 +32,7 @@ class ScenarioReader(private val vocabulary: ProjectVocabulary) {
     }
 
     private fun JsonDocumentReader.readScenario(root: JsonObject, syntax: StepSyntax): Scenario {
-        checkKeys(root, "", setOf("\$schema", "formatVersion", "id", "title", "actors", "items", "coveredByTests", "unitTestCandidates"))
+        checkKeys(root, "", ScenarioFormatKeys.SCENARIO)
         checkFormatVersion(root)
         val actors = readActors(root)
         val scenario = Scenario(
@@ -80,7 +80,7 @@ class ScenarioReader(private val vocabulary: ProjectVocabulary) {
 
     private fun JsonDocumentReader.readItem(element: JsonElement, at: String, actors: Set<String>, syntax: StepSyntax): ScenarioItem? {
         val item = objectAt(element, at, "an item") ?: return null
-        checkKeys(item, at, setOf("id", "title", "intent", "hypothesis", "source", "given", "requires", "skip", "steps", "cleanup"))
+        checkKeys(item, at, ScenarioFormatKeys.ITEM)
         val context = StepContext(actors = actors, defaultActor = actors.singleOrNull() ?: DEFAULT_ACTOR, namespaces = SCENARIO_NAMESPACES, vocabulary = vocabulary)
         val result = ScenarioItem(
             id = requiredString(item, "id", at, what = "an item id").also { checkIdFormat(it, pointer(at, "id"), what = "item") },
@@ -242,7 +242,7 @@ class ScenarioReader(private val vocabulary: ProjectVocabulary) {
 
 /** Reads an actor's binding; the scenario and the config write them the same way. */
 fun JsonDocumentReader.readActorBinding(actor: JsonObject, at: String): ActorBinding {
-    checkKeys(actor, at, setOf("appName", "sessionName", "deviceName", "deviceId", "deviceSerial", "androidPackage", "requires"))
+    checkKeys(actor, at, ScenarioFormatKeys.ACTOR)
     return ActorBinding(
         appName = string(actor, "appName", at),
         sessionName = string(actor, "sessionName", at),
@@ -258,3 +258,12 @@ val SCENARIO_NAMESPACES = setOf("env", "vars", "accounts")
 private val ID_PATTERN = Regex("[a-z0-9][a-z0-9._-]*")
 private val DIFF_HUNK_PATTERN = Regex("(.+):(\\d+)(?:-(\\d+))?")
 private val CODE_LOCATION_PATTERN = Regex("([^:]+)(?::([1-9]\\d*)(?:-([1-9]\\d*))?)?")
+
+/** The keys each part of a scenario may have; the JSON Schema shipped with the app-qa skill lists the same. */
+object ScenarioFormatKeys {
+    val SCENARIO = setOf("\$schema", "formatVersion", "id", "title", "actors", "items", "coveredByTests", "unitTestCandidates")
+    val ITEM = setOf("id", "title", "intent", "hypothesis", "source", "given", "requires", "skip", "steps", "cleanup")
+    val ACTOR = setOf("appName", "sessionName", "deviceName", "deviceId", "deviceSerial", "androidPackage", "requires")
+    val STEP = setOf("on", "do", "until", "expect", "capture", "timeoutMillis", "note")
+    val SELECTOR = setOf("testTag", "text", "textContains", "contentDescription", "role", "resourceId", "within", "nth")
+}

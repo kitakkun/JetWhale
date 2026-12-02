@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kitakkun.github.io/JetWhale/schemas/app-qa/config.schema.json",
+  "title": "JetWhale app QA config",
+  "description": ".jetwhale/app-qa/config.json. Every feature is on unless its section says \"enabled\": false. The project's vocabulary (actors, accounts, states, ops) is defined only here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["formatVersion"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "formatVersion": { "const": 1 },
+    "actors": {
+      "description": "Defaults for a scenario's actors of the same name: what a scenario's binding leaves out comes from here, and requires lists merge. An actor no scenario names is never bound.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "scenario.schema.json#/$defs/actor",
+        "properties": { "launch": { "type": "array", "items": { "$ref": "#/$defs/process" }, "description": "Starts this actor's app, for an actor no session matches when one of its items is to run, and again when its session ends during a run." } },
+        "unevaluatedProperties": false
+      }
+    },
+    "session": { "type": "object", "additionalProperties": false, "properties": { "waitMillis": { "type": "integer", "minimum": 1, "description": "How long --app-qa-run waits for every actor's session, and preflight for a session after launching the app or an adb reverse. Default 120000." } } },
+    "steps": { "type": "object", "additionalProperties": false, "properties": { "timeoutMillis": { "type": "integer", "minimum": 1, "description": "A step's timeout unless it sets its own, given to each of its action, wait and expectations. Default 5000; 6 × it is an HTTP op's default." } } },
+    "capabilities": { "type": "array", "items": { "type": "string" }, "description": "Capabilities this environment declares, such as platform:android. A declared platform stands only for actors whose app reports none." },
+    "accounts": {
+      "description": "Test accounts by name; values may reference ${env.NAME}. Read as ${accounts.name.field}.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/projectName" },
+      "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
+    },
+    "states": {
+      "description": "Named states an item's 'given' reaches before it runs.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/projectName" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["recipe"],
+        "properties": {
+          "description": { "type": "string" },
+          "params": { "$ref": "#/$defs/params" },
+          "recipe": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "oneOf": [
+                { "$ref": "#/$defs/process", "properties": { "background": false, "readyLine": false }, "description": "Runs in the foreground: background and readyLine apply only in setup and an actor's launch." },
+                { "$ref": "scenario.schema.json#/$defs/opCall" },
+                { "type": "object", "additionalProperties": false, "required": ["steps"], "properties": { "steps": { "type": "array", "items": { "$ref": "#/$defs/stateStep" } } } },
+                { "type": "object", "additionalProperties": false, "required": ["tool"], "properties": { "tool": { "type": "string" }, "arguments": { "type": "object" } } }
+              ]
+            }
+          },
+          "check": { "$ref": "scenario.schema.json#/$defs/condition", "properties": { "on": false }, "description": "Holds once the state is reached, on the actor reaching it." }
+        }
+      }
+    },
+    "ops": {
+      "description": "Named operations on servers and services: an action in a step, and a condition in until and expect.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/projectName" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [{ "required": ["http"] }, { "required": ["command"] }, { "required": ["tool"] }],
+        "properties": {
+          "description": { "type": "string" },
+          "params": { "$ref": "#/$defs/params" },
+          "http": { "$ref": "scenario.schema.json#/$defs/http" },
+          "command": { "$ref": "#/$defs/arguments" },
+          "workingDirectory": { "type": "string", "description": "For command, relative to the project." },
+          "tool": { "type": "string" },
+          "arguments": { "type": "object", "description": "For tool." },
+          "timeoutMillis": { "type": "integer", "minimum": 1, "description": "For command, default 120000; for http, when http.timeoutMillis is absent. A tool op ignores it." }
+        }
+      }
+    },
+    "preflight": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timeoutMillis": { "type": "integer", "minimum": 1, "description": "Bounds the actor checks. Default 60000." },
+        "ops": { "type": "array", "items": { "$ref": "scenario.schema.json#/$defs/opCall" }, "description": "Project health checks, such as a backend's; each gets 5 s." },
+        "checks": { "$ref": "#/$defs/switches", "description": "By check name or prefix: actors:<scenarioId>, plugin:<pluginId>@<actor>, op:<name>, env, host:<name>, runDirectory." }
+      }
+    },
+    "setup": { "type": "array", "items": { "$ref": "#/$defs/process" }, "description": "Run by --app-qa-run before the app; also tried once when a preflight op fails." },
+    "teardown": { "type": "array", "items": { "$ref": "#/$defs/process", "properties": { "background": false, "readyLine": false } } },
+    "progress": { "$ref": "#/$defs/feature" },
+    "video": { "$ref": "#/$defs/feature" },
+    "supervisor": { "type": "object", "additionalProperties": false, "properties": { "enabled": { "type": "boolean" }, "maxAttemptsPerItem": { "type": "integer", "minimum": 1, "description": "Default 3." } } },
+    "evaluator": { "$ref": "#/$defs/feature" },
+    "judge": { "$ref": "#/$defs/feature" },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "exclude": { "type": "array", "items": { "type": "string" }, "description": "Path globs left out of coverage, each excluded hunk listed with its rule; ** crosses directories, * does not. Replaces the default list: **/*.md, docs/**, **/src/test/**, **/src/*Test/**, **/*.gradle.kts, gradle/**, .github/**, **/*.api, .jetwhale/**." },
+        "platforms": {
+          "description": "Path globs to the platforms a file builds for (names without platform:, or *). These come before the Kotlin Multiplatform source-set rules; the first match wins. An item's platforms are the platform: capabilities the run declares.",
+          "type": "object",
+          "additionalProperties": { "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }] }
+        }
+      }
+    },
+    "flakyRetry": { "$ref": "#/$defs/feature" },
+    "environmentGuard": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "enabled": { "type": "boolean" }, "allowedHosts": { "type": "array", "items": { "type": "string" }, "description": "Hosts the run's ops and HTTP calls, and the app's requests it sees, may reach; *.example.test matches example.test and its subdomains. Preflight checks that each named host resolves. Left out, nothing is guarded; [] refuses every host." } }
+    },
+    "unitTestCandidates": { "$ref": "#/$defs/feature" },
+    "scenarioPromotion": { "$ref": "#/$defs/feature" },
+    "probes": {
+      "description": "Items the writer adds to try to break the change.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "enabled": { "type": "boolean" }, "maxItems": { "type": "integer", "minimum": 0, "description": "Default 5." } }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "enabled": { "type": "boolean" }, "providers": { "$ref": "#/$defs/switches" }, "kinds": { "$ref": "#/$defs/switches" } }
+    },
+    "masking": {
+      "description": "Added to the secrets a run resolves, which are always masked.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": { "type": "array", "items": { "type": "string" }, "description": "Added to the built-in ones; compared ignoring case." },
+        "jsonFields": { "type": "array", "items": { "type": "string" }, "description": "Added to the built-in ones." },
+        "jsonPointers": { "type": "array", "items": { "type": "string", "description": "providerId#/pointer for one provider's evidence; #/pointer, or a bare pointer, for every JSON the run records." } },
+        "patterns": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "budgets": { "type": "object", "additionalProperties": false, "properties": { "itemWallMillis": { "type": "integer", "minimum": 1, "description": "Checked before each step. Default 300000." }, "runWallMillis": { "type": "integer", "minimum": 1, "description": "Checked before each item; the items left once it is past are blocked. Default 3600000." }, "rebindMillis": { "type": "integer", "minimum": 1, "description": "Each time an actor's session ends, how long its launch and the wait for a new session may take. Default 60000." } } },
+    "runs": { "type": "object", "additionalProperties": false, "properties": { "keep": { "type": "integer", "minimum": 1 } } },
+    "report": { "type": "object", "additionalProperties": false, "properties": { "outputs": { "type": "array", "items": { "enum": ["html", "markdown", "zip", "artifact"] }, "description": "report.md is always written; html adds report/, zip adds report/ and report.zip; artifact asks the app-qa skill to publish the report. Default [\"html\", \"markdown\"]." } } },
+    "models": {
+      "description": "Model aliases per agent role, overriding the agents' own.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "writer": { "type": "string" },
+        "supervisor": { "type": "string" },
+        "supervisorLastAttempt": { "type": "string" },
+        "evaluator": { "type": "string" },
+        "judge": { "type": "string" }
+      }
+    },
+    "labels": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bug": { "type": "string" },
+        "spec-outdated": { "type": "string" },
+        "spec-mismatch": { "type": "string" },
+        "unspecified-behavior": { "type": "string" },
+        "ux-concern": { "type": "string" }
+      }
+    }
+  },
+  "$defs": {
+    "stateStep": {
+      "description": "A scenario step, without actor references: a state runs on the actor that reaches it.",
+      "$ref": "scenario.schema.json#/$defs/step",
+      "properties": {
+        "on": false,
+        "until": { "properties": { "on": false } },
+        "expect": { "items": { "properties": { "on": false } } },
+        "capture": { "items": { "properties": { "on": false } } }
+      }
+    },
+    "projectName": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$", "not": { "pattern": "^jetwhale\\." } },
+    "feature": { "type": "object", "additionalProperties": false, "properties": { "enabled": { "type": "boolean" } } },
+    "switches": { "type": "object", "additionalProperties": { "$ref": "#/$defs/feature" } },
+    "params": { "type": "object", "additionalProperties": { "enum": ["text", "account"] } },
+    "arguments": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "An argument list, no shell; for a shell write [\"sh\", \"-c\", \"…\"]." },
+    "process": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command"],
+      "properties": {
+        "command": { "$ref": "#/$defs/arguments" },
+        "workingDirectory": { "type": "string", "description": "Relative to the project." },
+        "background": { "type": "boolean", "description": "In setup and an actor's launch: keep it running until the run or teardown ends it." },
+        "readyLine": { "type": "string", "description": "In setup and an actor's launch: a background process is ready once it prints this." },
+        "timeoutMillis": { "type": "integer", "minimum": 1, "description": "Default 120000; for a background process, the wait for its readyLine." }
+      }
+    }
+  }
+}

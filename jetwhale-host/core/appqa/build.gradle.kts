@@ -26,3 +26,9 @@ dependencies {
     testImplementation(libs.kotlinTest)
     testImplementation(libs.kotlinxCoroutinesTest)
 }
+
+tasks.test {
+    inputs.dir(rootProject.layout.projectDirectory.dir("plugins/jetwhale/skills/app-qa/schemas"))
+        .withPropertyName("appQaSchemas")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
