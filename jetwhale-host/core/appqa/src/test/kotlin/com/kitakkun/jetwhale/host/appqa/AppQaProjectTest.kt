@@ -22,7 +22,22 @@ class AppQaProjectTest {
         assertEquals(listOf("orders"), copies.scenarios.map { it.scenario.id })
         assertTrue(project.readScenarios(copiesDirectory, config).problems.any { it.problem.message.contains("ids are unique across the project's scenarios") })
     }
+
+    @Test
+    fun `two scenarios with one id are refused even when their item ids differ`() {
+        val project = AppQaProject(Files.createTempDirectory("jetwhale-app-qa-project-test"))
+        val scenariosDirectory = Files.createDirectories(project.scenariosDirectory)
+        Files.writeString(scenariosDirectory.resolve("orders.json"), SCENARIO_JSON)
+        Files.writeString(scenariosDirectory.resolve("orders-copy.json"), SCENARIO_JSON.replace("cancel-order", "cancel-order-again"))
+        val config = assertNotNull(project.readConfig().config)
+
+        val readings = project.readScenarios(scenariosDirectory, config)
+
+        assertTrue(readings.problems.any { it.problem.message.startsWith("scenario id 'orders' is also used in") }, readings.problems.toString())
+        assertEquals(emptyList(), readings.scenarios)
+    }
 }
+
 
 private val SCENARIO_JSON = """
     {"formatVersion": 1, "id": "orders", "title": "Orders", "items": [

@@ -71,11 +71,11 @@ class AppQaProject(val projectDirectory: Path) {
 
     /**
      * Reads the scenarios at [path], a file or a directory of `.json` files, checking each and the
-     * uniqueness of item ids across the project's committed scenarios.
+     * uniqueness of scenario and item ids across the project's committed scenarios.
      */
     fun readScenarios(path: Path, config: AppQaConfig): ScenarioReadings {
         val readings = readScenarioFiles(path, config)
-        val problems = readings.problems + duplicateItemIdProblems(readings.scenarios)
+        val problems = readings.problems + duplicateScenarioIdProblems(readings.scenarios) + duplicateItemIdProblems(readings.scenarios)
         return ScenarioReadings(readings.scenarios.takeIf { problems.isEmpty() }.orEmpty(), problems, readings.warnings)
     }
 
@@ -107,9 +107,17 @@ class AppQaProject(val projectDirectory: Path) {
         return ScenarioReadings(loadedScenarios, problems, warnings)
     }
 
+    private fun duplicateScenarioIdProblems(loadedScenarios: List<LoadedScenario>): List<FileProblem> {
+        val scenarioIdByFile = (committedScenarioFiles() + loadedScenarios.map(LoadedScenario::path)).distinct().associateWith { file ->
+            loadedScenarios.firstOrNull { it.path == file }?.scenario?.id ?: ((parse(file, mutableListOf()) as? JsonObject)?.get("id") as? JsonPrimitive)?.content
+        }
+        return scenarioIdByFile.entries.mapNotNull { (file, id) -> id?.let { it to file } }.groupBy({ it.first }, { it.second }).filterValues { it.size > 1 }.map { (id, files) ->
+            FileProblem(files.first().toString(), DocumentProblem("/id", "scenario id '$id' is also used in ${files.drop(1).joinToString()}; scenario ids are unique across the project's scenarios"))
+        }
+    }
+
     private fun duplicateItemIdProblems(loadedScenarios: List<LoadedScenario>): List<FileProblem> {
-        val committedScenarioFiles = if (scenariosDirectory.isDirectory()) Files.list(scenariosDirectory).use { stream -> stream.filter { it.extension == "json" }.toList() } else emptyList()
-        val idsByFile = (committedScenarioFiles + loadedScenarios.map(LoadedScenario::path)).distinct().associateWith { file ->
+        val idsByFile = (committedScenarioFiles() + loadedScenarios.map(LoadedScenario::path)).distinct().associateWith { file ->
             loadedScenarios.firstOrNull { it.path == file }?.scenario?.items?.map(ScenarioItem::id)
                 ?: parse(file, mutableListOf())?.let { ((it as? JsonObject)?.get("items") as? JsonArray).orEmpty().mapNotNull { item -> ((item as? JsonObject)?.get("id") as? JsonPrimitive)?.content } }.orEmpty()
         }
@@ -117,6 +125,8 @@ class AppQaProject(val projectDirectory: Path) {
             FileProblem(files.first().toString(), DocumentProblem("/items", "item id '$id' is also used in ${files.drop(1).joinToString()}; ids are unique across the project's scenarios"))
         }
     }
+
+    private fun committedScenarioFiles(): List<Path> = if (scenariosDirectory.isDirectory()) Files.list(scenariosDirectory).use { stream -> stream.filter { it.extension == "json" }.toList() } else emptyList()
 
     private fun parse(file: Path, problems: MutableList<FileProblem>): JsonElement? = try {
         Json.parseToJsonElement(file.readText())
