@@ -1,0 +1,143 @@
+package com.kitakkun.jetwhale.host.headless
+
+import com.kitakkun.jetwhale.host.appqa.AppQaProject
+import com.kitakkun.jetwhale.host.appqa.AppQaRunService
+import com.kitakkun.jetwhale.host.appqa.RunRequest
+import com.kitakkun.jetwhale.host.appqa.RunStart
+import com.kitakkun.jetwhale.host.appqa.config.ProcessCommand
+import com.kitakkun.jetwhale.host.appqa.matchesSession
+import com.kitakkun.jetwhale.host.appqa.record.RunPhase
+import com.kitakkun.jetwhale.host.appqa.report.OverallVerdict
+import com.kitakkun.jetwhale.host.appqa.report.overallVerdict
+import com.kitakkun.jetwhale.host.appqa.run.ExternalServices
+import com.kitakkun.jetwhale.host.appqa.run.ResolutionScope
+import com.kitakkun.jetwhale.host.appqa.run.TemplateResolver
+import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
+import com.kitakkun.jetwhale.host.appqa.scenario.TemplatedText
+import com.kitakkun.jetwhale.host.cli.AppQaDiff
+import com.kitakkun.jetwhale.host.cli.AppQaRunOptions
+import com.kitakkun.jetwhale.host.model.DebugSession
+import com.kitakkun.jetwhale.host.model.DebugSessionRepository
+import com.kitakkun.jetwhale.host.model.McpHostToolGroup
+import com.kitakkun.jetwhale.host.model.McpPermissionsRepository
+import com.kitakkun.jetwhale.host.model.McpToolPermission
+import dev.zacsweers.metro.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import java.nio.file.Files
+import java.nio.file.Path
+
+/** Exit codes of `--app-qa-run`, by the run's computed verdict. */
+enum class AppQaExitCode(val code: Int) {
+    Verified(0),
+    Failed(1),
+    Incomplete(2),
+
+    /** The scenarios or the config did not pass validation, or no project contains the path. */
+    Refused(3),
+}
+
+/**
+ * `--app-qa-run`: brings the project's environment up with its setup and launch commands, waits for
+ * an app to connect, runs the scenarios, writes the reports, tears the environment down, and answers
+ * with an exit code by the verdict. What it prints is for a CI log.
+ */
+@Inject
+class HeadlessAppQaRunner(
+    private val runService: AppQaRunService,
+    private val debugSessionRepository: DebugSessionRepository,
+    private val permissionsRepository: McpPermissionsRepository,
+) {
+    suspend fun run(options: AppQaRunOptions, diff: AppQaDiff?): AppQaExitCode {
+        val scenarioPath = Path.of(options.scenarioPath).toAbsolutePath().normalize()
+        val project = AppQaProject.containing(scenarioPath) ?: return refuse("no .jetwhale/app-qa directory contains $scenarioPath")
+        val config = project.readConfig().config ?: return refuse("the config has problems; run jetwhale.validateScenario for the list")
+        val commandsAllowed = permissionsRepository.permissionsFlow.value.allows(McpToolPermission.HostGroup(McpHostToolGroup.RUN_PROJECT_COMMANDS), pluginId = null)
+        val environment = ProjectEnvironment(
+            services = ExternalServices(project.projectDirectory.toFile()),
+            resolver = TemplateResolver(environmentVariables = System.getenv(), accounts = config.accounts),
+            logDirectory = Files.createDirectories(project.runsDirectory.resolve("environment")),
+        )
+        if (commandsAllowed) environment.runCommands(config.setup + config.launch) else log("project commands are not permitted; setup and launch are skipped")
+        try {
+            val actors = project.readScenarios(scenarioPath, config).scenarios.flatMap { (config.actors + it.scenario.actors).entries }.associate { it.key to it.value }
+            awaitActors(actors, config.sessionWaitMillis)
+            return runScenarios(scenarioPath, options, diff, commandsAllowed)
+        } finally {
+            if (commandsAllowed) {
+                environment.runCommandsInForeground(config.teardown)
+                environment.stopBackgroundProcesses()
+            }
+        }
+    }
+
+    private suspend fun runScenarios(scenarioPath: Path, options: AppQaRunOptions, diff: AppQaDiff?, commandsAllowed: Boolean): AppQaExitCode {
+        val request = RunRequest(scenarioPath = scenarioPath, itemIds = options.itemIds?.toSet(), previousRunDirectory = null, declaredCapabilities = options.capabilities.toSet(), commandsAllowed = commandsAllowed)
+        val start = runService.startRun(request)
+        if (start is RunStart.Refused) {
+            start.problems.forEach { log("${it.file}${it.problem.at}: ${it.problem.message}") }
+            return AppQaExitCode.Refused
+        }
+        start as RunStart.Started
+        log("run ${start.runId} in ${start.runDirectory}")
+        start.recordFlow.first { it.phase == RunPhase.Evaluating || it.phase == RunPhase.Done }
+        val writtenReport = runService.renderReport(start.runDirectory, diff?.diffFile?.let(Path::of), diff?.diffBase)
+        val verdict = writtenReport.record.overallVerdict()
+        log("verdict: ${verdict.label}; report: ${writtenReport.markdownFile}")
+        return when (verdict) {
+            OverallVerdict.Verified, OverallVerdict.VerifiedCoverageNotChecked -> AppQaExitCode.Verified
+            OverallVerdict.Failed -> AppQaExitCode.Failed
+            OverallVerdict.Incomplete, OverallVerdict.Running -> AppQaExitCode.Incomplete
+        }
+    }
+
+    /** Waits until every actor of every scenario has a session it could bind to, or the time is up. */
+    private suspend fun awaitActors(actors: Map<String, ActorBinding>, waitMillis: Long) {
+        fun missingIn(sessions: List<DebugSession>): List<String> = actors.filter { (_, binding) -> sessions.filter(DebugSession::isActive).none(binding::matchesSession) }.keys.sorted()
+        val connected = withTimeoutOrNull(waitMillis) { debugSessionRepository.debugSessionsFlow.first { missingIn(it).isEmpty() } }
+        val missing = if (connected == null) missingIn(debugSessionRepository.debugSessionsFlow.first()) else emptyList()
+        log(if (missing.isEmpty()) "every actor has a session: ${actors.keys.sorted().joinToString()}" else "no session within ${waitMillis / 1000} s for ${missing.joinToString()}; their items are skipped")
+    }
+
+    private fun refuse(reason: String): AppQaExitCode {
+        log(reason)
+        return AppQaExitCode.Refused
+    }
+
+    /** The processes `setup` and `launch` start, kept until `teardown`. */
+    private class ProjectEnvironment(private val services: ExternalServices, private val resolver: TemplateResolver, private val logDirectory: Path) {
+        private val backgroundProcesses = mutableListOf<Process>()
+
+        suspend fun runCommands(commands: List<ProcessCommand>) {
+            commands.forEachIndexed { index, command ->
+                val arguments = command.arguments.map { resolver.resolve(it, ResolutionScope.Scenario) }
+                if (command.background) {
+                    services.startBackground(command, arguments, logDirectory.resolve("process-$index.log").toFile())
+                        .onSuccess { backgroundProcesses += it }
+                        .onFailure { log("${command.arguments.first().template} did not start: ${it.message}") }
+                } else {
+                    val result = services.runCommand(arguments = arguments, displayArguments = command.arguments.map(TemplatedText::template), workingDirectory = command.workingDirectory, timeoutMillis = command.timeoutMillis)
+                    log("${command.arguments.first().template} ${if (result.succeeded) "ran" else "failed"}")
+                }
+            }
+        }
+
+        suspend fun runCommandsInForeground(commands: List<ProcessCommand>) {
+            commands.forEach { command ->
+                val arguments = command.arguments.map { resolver.resolve(it, ResolutionScope.Scenario) }
+                services.runCommand(arguments = arguments, displayArguments = command.arguments.map(TemplatedText::template), workingDirectory = command.workingDirectory, timeoutMillis = command.timeoutMillis)
+            }
+        }
+
+        fun stopBackgroundProcesses() {
+            backgroundProcesses.forEach(services::stopBackground)
+        }
+    }
+}
+
+/** Prefix of every line `--app-qa-run` prints, so a CI script can pick them out of the host's log. */
+private const val APP_QA_PREFIX = "JetWhale app QA:"
+
+private fun log(message: String) {
+    println("$APP_QA_PREFIX $message")
+}

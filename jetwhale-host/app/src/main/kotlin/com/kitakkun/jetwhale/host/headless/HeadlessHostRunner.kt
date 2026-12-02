@@ -58,8 +58,10 @@ class HeadlessHostRunner(
      * listeners it starts.
      *
      * @param onReady Runs once every listener is bound.
+     * @param task Run once ready instead of waiting to be stopped; the host shuts down after it and
+     *   exits with the code it returns.
      */
-    suspend fun run(onReady: () -> Unit): Int = coroutineScope {
+    suspend fun run(onReady: () -> Unit, task: (suspend () -> Int)?): Int = coroutineScope {
         installShutdownHook()
 
         val sceneHousekeepingJob = launch { disposeScenesForDepartedSessions() }
@@ -76,6 +78,13 @@ class HeadlessHostRunner(
 
         println("$READINESS_PREFIX ready")
         onReady()
+
+        if (task != null) {
+            val exitCode = task()
+            sceneHousekeepingJob.cancel()
+            shutdownAndAwait()
+            return@coroutineScope exitCode
+        }
 
         applicationLifecycleOwner.applicationStateFlow.first { it == ApplicationLifecycleOwner.ApplicationState.STOPPED }
         sceneHousekeepingJob.cancel()
