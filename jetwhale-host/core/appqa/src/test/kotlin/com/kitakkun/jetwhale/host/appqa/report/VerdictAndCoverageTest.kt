@@ -108,7 +108,7 @@ class VerdictAndCoverageTest {
         title = "s",
         actors = emptyMap(),
         items = itemSourcePaths.map { (id, path) ->
-            ScenarioItem(id = id, title = id, intent = id, sources = listOf(ScenarioSource.DiffHunk(path, 1..3)), given = emptyList(), requires = emptyList(), skip = null, steps = emptyList(), cleanup = emptyList())
+            ScenarioItem(id = id, title = id, intent = id, hypothesis = null, sources = listOf(ScenarioSource.DiffHunk(path, 1..3)), given = emptyList(), requires = emptyList(), skip = null, steps = emptyList(), cleanup = emptyList())
         },
         coveredByTests = emptyList(),
         unitTestCandidates = emptyList(),
@@ -148,6 +148,7 @@ class VerdictAndCoverageTest {
         id = id,
         title = id,
         intent = id,
+        hypothesis = null,
         sources = emptyList(),
         actors = emptyList(),
         platforms = platforms,

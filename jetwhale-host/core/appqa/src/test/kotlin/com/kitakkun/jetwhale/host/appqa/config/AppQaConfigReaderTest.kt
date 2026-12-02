@@ -4,8 +4,27 @@ import com.kitakkun.jetwhale.host.appqa.json.DocumentProblem
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class AppQaConfigReaderTest {
+    @Test
+    fun `probes are on with up to 5 items unless the config says otherwise`() {
+        val defaults = assertNotNull(AppQaConfigReader().read(null).value)
+        val configured = assertNotNull(AppQaConfigReader().read(Json.parseToJsonElement("""{"formatVersion": 1, "probes": {"enabled": false, "maxItems": 2}}""")).value)
+
+        assertEquals(true to 5, defaults.features.probes to defaults.budgets.maxProbeItems)
+        assertEquals(false to 2, configured.features.probes to configured.budgets.maxProbeItems)
+        assertTrue("probes: off (config)" in configured.disabledFeatures)
+    }
+
+    @Test
+    fun `a negative probe item count is refused`() {
+        val errors = AppQaConfigReader().read(Json.parseToJsonElement("""{"formatVersion": 1, "probes": {"maxItems": -1}}""")).errors
+
+        assertEquals(listOf("/probes/maxItems"), errors.map(DocumentProblem::at))
+    }
+
     @Test
     fun `a process or op timeout below 1 ms is refused`() {
         val configDocument = Json.parseToJsonElement(

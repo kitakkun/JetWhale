@@ -68,6 +68,17 @@ class MarkdownReportTest {
         assertTrue("&gt;" !in findings, findings)
     }
 
+    @Test
+    fun `a probe shows what it probes in its finding and in its details`() {
+        val probe = itemRecord("double-cancel", ItemOutcome.Failed, attemptRecord(1, stepRecord(StepOutcome.Failed, failures = listOf("expected no fee"), stop = null)))
+            .copy(hypothesis = "A second cancel tap charges a fee.")
+
+        val markdown = report.render(runRecord(probe), evaluation = null, judgment = null, disputes = null)
+
+        assertContains(markdown.substringAfter("### Findings").substringBefore("###"), "probes: A second cancel tap charges a fee.")
+        assertContains(markdown.substringAfter("<summary>Items"), "Probes: A second cancel tap charges a fee.")
+    }
+
     private fun runRecord(vararg items: ItemRecord) = RunRecord(
         schemaVersion = 1,
         runId = "r",
@@ -92,6 +103,7 @@ class MarkdownReportTest {
         id = id,
         title = id,
         intent = id,
+        hypothesis = null,
         sources = emptyList(),
         actors = emptyList(),
         platforms = emptyList(),

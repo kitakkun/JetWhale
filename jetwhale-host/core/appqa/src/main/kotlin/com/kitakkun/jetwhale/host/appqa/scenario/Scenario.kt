@@ -65,6 +65,8 @@ data class StateRef(val on: String, val state: String, val args: Map<String, Tem
 /**
  * @property id Stable across edits of the scenario, and unique within the project's scenarios.
  * @property intent One plain sentence of what the item shows, for a reviewer reading the JSON.
+ * @property hypothesis What the writer suspects might break; an item that has one is a probe, written
+ *   to try to break the change rather than to confirm it.
  * @property given Named states that the runner reaches before the first step, so the item runs on
  *   its own.
  * @property requires Capabilities the environment has to offer; the runner skips the item when one
@@ -76,6 +78,7 @@ data class ScenarioItem(
     val id: String,
     val title: String,
     val intent: String,
+    val hypothesis: String?,
     val sources: List<ScenarioSource>,
     val given: List<StateRef>,
     val requires: List<String>,

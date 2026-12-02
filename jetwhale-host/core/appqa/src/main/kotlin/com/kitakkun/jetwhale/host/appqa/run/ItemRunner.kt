@@ -193,6 +193,7 @@ fun pendingItemRecord(scenarioId: String, item: ScenarioItem, plan: List<String>
     id = item.id,
     title = item.title,
     intent = item.intent,
+    hypothesis = item.hypothesis,
     sources = item.sources.map(::sourceLabel),
     actors = item.actorsUsed.toList(),
     platforms = emptyList(),

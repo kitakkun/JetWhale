@@ -75,6 +75,13 @@ class AppQaProject(val projectDirectory: Path) {
         put("builtInStates", JsonArray(BuiltIns.states.keys.sorted().map(::JsonPrimitive)))
         put("nodeActions", JsonArray(ScenarioReader.APP_NODE_ACTIONS.sorted().map(::JsonPrimitive)))
         put("actorsInConfig", JsonArray(config.actors.keys.sorted().map(::JsonPrimitive)))
+        put(
+            "probes",
+            buildJsonObject {
+                put("enabled", config.features.probes)
+                put("maxItems", config.budgets.maxProbeItems)
+            },
+        )
     }
 
     private fun definitionJson(description: String?, params: Map<String, String>) = buildJsonObject {

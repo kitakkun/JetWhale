@@ -37,7 +37,7 @@ class ScenarioTest {
             timeoutMillis = null,
             note = null,
         )
-        val item = ScenarioItem(id = "share", title = "Sharing", intent = "Bob sees what Alice shares.", sources = emptyList(), given = emptyList(), requires = emptyList(), skip = null, steps = listOf(step), cleanup = emptyList())
+        val item = ScenarioItem(id = "share", title = "Sharing", intent = "Bob sees what Alice shares.", hypothesis = null, sources = emptyList(), given = emptyList(), requires = emptyList(), skip = null, steps = listOf(step), cleanup = emptyList())
 
         assertEquals(setOf("alice", "bob", "carol"), item.actorsUsed)
     }

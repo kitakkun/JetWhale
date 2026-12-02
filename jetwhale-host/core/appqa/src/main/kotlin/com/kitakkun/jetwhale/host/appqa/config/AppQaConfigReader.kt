@@ -103,7 +103,10 @@ class AppQaConfigReader {
         pullRequestComment = isEnabled(root, "prComment", setOf("enabled", "evidence")),
         unitTestCandidates = isEnabled(root, "unitTestCandidates", setOf("enabled")),
         scenarioPromotion = isEnabled(root, "scenarioPromotion", setOf("enabled")),
+        probes = isEnabled(root, "probes", PROBES_KEYS),
     )
+
+    private fun JsonDocumentReader.isEnabled(root: JsonObject, key: String, known: Set<String>): Boolean = boolean(section(root, key, known), "enabled", "/$key") ?: true
 
     private fun JsonDocumentReader.readEvidenceSettings(root: JsonObject): EvidenceSettings {
         val evidence = section(root, "evidence", setOf("enabled", "providers", "kinds"))
@@ -154,6 +157,9 @@ class AppQaConfigReader {
         val budgets = section(root, "budgets", setOf("itemWallMillis", "runWallMillis"))
         return Budgets(
             supervisorAttemptsPerItem = int(section(root, "supervisor", setOf("enabled", "maxAttemptsPerItem")), "maxAttemptsPerItem", "/supervisor") ?: DEFAULT_SUPERVISOR_ATTEMPTS,
+            maxProbeItems = int(section(root, "probes", PROBES_KEYS), "maxItems", "/probes")
+                ?.also { if (it < 0) addError("/probes/maxItems", "'maxItems' is 0 or more") }
+                ?: DEFAULT_MAX_PROBE_ITEMS,
             itemWallMillis = long(budgets, "itemWallMillis", "/budgets") ?: DEFAULT_ITEM_WALL_MILLIS,
             runWallMillis = long(budgets, "runWallMillis", "/budgets") ?: DEFAULT_RUN_WALL_MILLIS,
         )
@@ -194,8 +200,6 @@ class AppQaConfigReader {
         checkKeys(section, "/$key", known)
         return section
     }
-
-    private fun JsonDocumentReader.isEnabled(root: JsonObject, key: String, known: Set<String>): Boolean = boolean(section(root, key, known), "enabled", "/$key") ?: true
 
     private fun JsonDocumentReader.disabledNames(element: JsonElement?, at: String): Set<String> = objectAt(element, at, "a map of names to {\"enabled\": false}").orEmpty().mapNotNull { (name, setting) ->
         val settingAt = pointer(at, name)
@@ -310,10 +314,11 @@ val FINDING_CATEGORIES = listOf("bug", "spec-outdated", "spec-mismatch", "unspec
 private val DEFINITION_NAMESPACES = setOf("env", "args", "accounts")
 private val PROJECT_NAME_PATTERN = Regex("[A-Za-z][A-Za-z0-9_]*")
 private val COVERAGE_KEYS = setOf("enabled", "exclude", "platforms")
+private val PROBES_KEYS = setOf("enabled", "maxItems")
 private val TOP_LEVEL_KEYS = setOf(
     "\$schema", "formatVersion", "actors", "session", "steps", "capabilities", "accounts", "states", "ops", "preflight",
     "setup", "launch", "teardown", "progress", "video", "supervisor", "evaluator", "judge", "coverage", "flakyRetry",
-    "environmentGuard", "prComment", "unitTestCandidates", "scenarioPromotion", "evidence", "masking", "budgets", "runs",
+    "environmentGuard", "prComment", "unitTestCandidates", "scenarioPromotion", "probes", "evidence", "masking", "budgets", "runs",
     "report", "labels",
 )
 private const val DEFAULT_SESSION_WAIT_MILLIS = 120_000L
@@ -321,6 +326,7 @@ private const val DEFAULT_STEP_TIMEOUT_MILLIS = 5_000L
 private const val DEFAULT_PROCESS_TIMEOUT_MILLIS = 120_000L
 private const val DEFAULT_PREFLIGHT_TIMEOUT_MILLIS = 60_000L
 private const val DEFAULT_SUPERVISOR_ATTEMPTS = 3
+private const val DEFAULT_MAX_PROBE_ITEMS = 5
 private const val DEFAULT_ITEM_WALL_MILLIS = 300_000L
 private const val DEFAULT_RUN_WALL_MILLIS = 3_600_000L
 private const val DEFAULT_RUNS_TO_KEEP = 20

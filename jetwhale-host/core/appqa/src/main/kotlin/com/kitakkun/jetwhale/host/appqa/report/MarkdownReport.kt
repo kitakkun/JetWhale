@@ -73,6 +73,7 @@ class MarkdownReport(private val labels: Map<String, String>) {
         val categoryText = itemEvaluation?.category?.let { category -> labels[category]?.takeIf { it != category }?.let { "$category ($it)" } ?: category }
             ?: if (item.outcome == ItemOutcome.Flaky) "flaky" else "not yet categorized"
         appendLine("- **${escape(item.title)}** `${item.qualifiedId}` ${item.outcome.name.lowercase()} — $categoryText${itemEvaluation?.severity?.let { ", $it" }.orEmpty()}")
+        item.hypothesis?.let { appendLine("  - probes: ${escape(it)}") }
         dispute?.let { appendLine("  - disputed: ${escape(it.reason)}") }
         itemEvaluation?.summary?.takeIf(String::isNotBlank)?.let { appendLine("  - ${escape(it)}") }
         itemEvaluation?.basis?.takeIf(List<String>::isNotEmpty)?.let { appendLine("  - basis: ${it.joinToString(transform = ::escape)}${itemEvaluation.confidence?.let { confidence -> " (confidence: $confidence)" }.orEmpty()}") }
@@ -168,6 +169,7 @@ class MarkdownReport(private val labels: Map<String, String>) {
         appendLine("#### ${OUTCOME_MARKS[item.outcome]} `${item.qualifiedId}` ${escape(item.title)}")
         appendLine()
         appendLine("_${escape(item.intent)}_ — ${item.sources.joinToString(transform = ::escape)}")
+        item.hypothesis?.let { appendLine("Probes: ${escape(it)}") }
         appendLine()
         item.plan.forEach { appendLine("- ${escape(it)}") }
         item.attempts.forEach { attempt ->

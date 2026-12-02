@@ -77,12 +77,13 @@ class ScenarioReader(private val vocabulary: ProjectVocabulary) {
 
     private fun JsonDocumentReader.readItem(element: JsonElement, at: String, actors: Set<String>, syntax: StepSyntax): ScenarioItem? {
         val item = objectAt(element, at, "an item") ?: return null
-        checkKeys(item, at, setOf("id", "title", "intent", "source", "given", "requires", "skip", "steps", "cleanup"))
+        checkKeys(item, at, setOf("id", "title", "intent", "hypothesis", "source", "given", "requires", "skip", "steps", "cleanup"))
         val context = StepContext(actors = actors, defaultActor = actors.singleOrNull() ?: DEFAULT_ACTOR, namespaces = SCENARIO_NAMESPACES, vocabulary = vocabulary)
         val result = ScenarioItem(
             id = requiredString(item, "id", at, what = "an item id").also { checkIdFormat(it, pointer(at, "id"), what = "item") },
             title = requiredString(item, "title", at, what = "an item title"),
             intent = requiredString(item, "intent", at, what = "an item intent: one plain sentence of what it shows"),
+            hypothesis = string(item, "hypothesis", at)?.also { if (it.isBlank()) addError(pointer(at, "hypothesis"), "a hypothesis is one plain sentence of what might break; leave it out for an item that confirms the change") },
             sources = readSources(item, at),
             given = arrayAt(item["given"], pointer(at, "given"), "'given'").orEmpty().mapIndexedNotNull { index, entry ->
                 readStateRef(entry, "${pointer(at, "given")}/$index", context, syntax)

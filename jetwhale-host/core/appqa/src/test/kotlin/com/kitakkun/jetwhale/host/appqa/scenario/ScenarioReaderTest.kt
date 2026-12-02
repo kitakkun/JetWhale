@@ -27,6 +27,17 @@ class ScenarioReaderTest {
     }
 
     @Test
+    fun `an item with a hypothesis reads as a probe, and a blank hypothesis is refused`() {
+        val probe = validItem().replace("\"intent\": \"Cancelling shows Cancelled.\",", "\"intent\": \"Cancelling shows Cancelled.\", \"hypothesis\": \"A second cancel tap charges a fee.\",")
+
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = probe)))
+        val blankHypothesisReading = reader.read(Json.parseToJsonElement(scenarioJson(items = probe.replace("A second cancel tap charges a fee.", " "))))
+
+        assertEquals("A second cancel tap charges a fee.", assertNotNull(reading.value).items.single().hypothesis)
+        assertEquals(listOf("/items/0/hypothesis"), blankHypothesisReading.errors.map(DocumentProblem::at))
+    }
+
+    @Test
     fun `every problem is reported with a JSON Pointer, not just the first`() {
         val item = validItem().replace("\"intent\": \"Cancelling shows Cancelled.\",", "\"intnet\": \"typo\",")
             .replace("\"action\": \"Click\"", "\"action\": \"Tap\"")

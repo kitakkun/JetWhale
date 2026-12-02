@@ -66,6 +66,7 @@ data class FeatureSwitches(
     val pullRequestComment: Boolean,
     val unitTestCandidates: Boolean,
     val scenarioPromotion: Boolean,
+    val probes: Boolean,
 ) {
     fun asMap(): Map<String, Boolean> = mapOf(
         "progress screen" to progressScreen,
@@ -79,6 +80,7 @@ data class FeatureSwitches(
         "PR comment" to pullRequestComment,
         "unit-test candidates" to unitTestCandidates,
         "scenario promotion" to scenarioPromotion,
+        "probes" to probes,
     )
 
     companion object {
@@ -94,6 +96,7 @@ data class FeatureSwitches(
             pullRequestComment = true,
             unitTestCandidates = true,
             scenarioPromotion = true,
+            probes = true,
         )
     }
 }
@@ -145,9 +148,12 @@ data class PlatformRule(val glob: String, val platforms: Set<String>)
 /**
  * @property supervisorAttemptsPerItem How many revisions the supervisor may try on one item before it
  *   is blocked.
+ * @property maxProbeItems How many probe items the writer may add for a change. The writer keeps to it;
+ *   the runner runs whatever items it is given.
  */
 data class Budgets(
     val supervisorAttemptsPerItem: Int,
+    val maxProbeItems: Int,
     val itemWallMillis: Long,
     val runWallMillis: Long,
 )

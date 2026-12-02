@@ -69,6 +69,13 @@ class ItemRunnerTest {
         assertEquals(ItemOutcome.Blocked, itemRun.outcome)
     }
 
+    @Test
+    fun `an item's record carries its hypothesis`() {
+        val itemRecord = pendingItemRecord("s", tapThenExpectDoneItem().copy(hypothesis = "A double tap shows Done twice."), plan = emptyList(), itemSha256 = "", sourceFileSha256 = emptyMap())
+
+        assertEquals("A double tap shows Done twice.", itemRecord.hypothesis)
+    }
+
     private suspend fun runTapThenExpectDone(target: ScenarioTarget): ItemRunner.ItemRun {
         val runDirectory = Files.createTempDirectory("jetwhale-item-runner-test")
         val runParts = UnconfiguredRunParts(runDirectory)
@@ -114,6 +121,7 @@ class ItemRunnerTest {
         id = "tap-shows-done",
         title = "Tapping shows Done",
         intent = "A tap shows the Done label.",
+        hypothesis = null,
         sources = emptyList(),
         given = emptyList(),
         requires = emptyList(),

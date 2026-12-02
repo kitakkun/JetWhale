@@ -91,6 +91,17 @@ class AppQaProjectTest {
     }
 
     @Test
+    fun `the vocabulary tells a writer whether to add probes, and how many`() {
+        val project = AppQaProject(Files.createTempDirectory("jetwhale-app-qa-project-test"))
+        Files.createDirectories(project.appQaDirectory)
+        Files.writeString(project.configFile, """{"formatVersion": 1, "probes": {"maxItems": 3}}""")
+
+        val vocabulary = project.describeVocabulary(assertNotNull(project.readConfig().config))
+
+        assertEquals("""{"enabled":true,"maxItems":3}""", vocabulary["probes"].toString())
+    }
+
+    @Test
     fun `this repository's own app QA config and scenarios validate`() {
         val project = assertNotNull(AppQaProject.containing(Path.of("").toAbsolutePath()))
         val configReading = project.readConfig()

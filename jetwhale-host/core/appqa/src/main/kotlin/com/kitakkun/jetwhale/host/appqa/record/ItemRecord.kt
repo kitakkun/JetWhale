@@ -39,6 +39,7 @@ enum class ItemOutcome {
  * @property itemSha256 Of the item's JSON as run, so a later run can tell whether it changed.
  * @property sourceFileSha256 Of each file the item's diff sources point at, by path, as it was when
  *   the item ran.
+ * @property hypothesis What the item probes: set for an item written to try to break the change.
  * @property plan The item rendered as sentences, one per step.
  * @property skipReason The fixed reason when [outcome] is skipped, and [skipNeeds] what it would take.
  * @property blockedReason Why the item was blocked, prefixed `preflight:`, `state:`, `guard:` or
@@ -50,6 +51,7 @@ data class ItemRecord(
     val id: String,
     val title: String,
     val intent: String,
+    val hypothesis: String?,
     val sources: List<String>,
     val actors: List<String>,
     val platforms: List<String>,
