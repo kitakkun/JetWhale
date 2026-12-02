@@ -137,7 +137,11 @@ class ItemRunner(
     }
 }
 
-/** Decides from the item and the environment alone whether it is skipped before it starts. */
+/**
+ * Decides from the item and the environment alone whether it is skipped before it starts: an actor
+ * it uses is unbound, or the environment lacks what the item requires or what the binding of an actor
+ * it uses requires of that actor.
+ */
 fun ScenarioItem.preconditionIn(actors: BoundActors, declaredCapabilities: Set<String>): ItemPrecondition? {
     skip?.let { return ItemPrecondition(ItemOutcome.Skipped, reason = it.needs, skipReason = it.reason) }
     val unbound = actorsUsed intersect actors.unboundActors
@@ -145,7 +149,8 @@ fun ScenarioItem.preconditionIn(actors: BoundActors, declaredCapabilities: Set<S
         return ItemPrecondition(ItemOutcome.Skipped, reason = "no session for ${unbound.sorted().joinToString()}", skipReason = SkipReason.DevicesUnavailable)
     }
     val offered = declaredCapabilities + actorsUsed.flatMap { actors.capabilities[it].orEmpty() }
-    val missing = requires.filterNot(offered::contains)
+    val missingForActors = actorsUsed.flatMap { actor -> actors.bindings[actor]?.requires.orEmpty().filterNot { it in declaredCapabilities || it in actors.capabilities[actor].orEmpty() } }
+    val missing = (requires.filterNot(offered::contains) + missingForActors).distinct()
     if (missing.isEmpty()) return null
     val skipReason = when {
         missing.any { it.startsWith("hardware:") } -> SkipReason.HardwareUnavailable

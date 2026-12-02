@@ -3,6 +3,7 @@ package com.kitakkun.jetwhale.host.appqa.run
 import com.kitakkun.jetwhale.host.appqa.config.EvidenceSettings
 import com.kitakkun.jetwhale.host.appqa.record.AttemptRecord
 import com.kitakkun.jetwhale.host.appqa.record.ItemOutcome
+import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
 import com.kitakkun.jetwhale.host.appqa.scenario.Condition
 import com.kitakkun.jetwhale.host.appqa.scenario.NodeSelector
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioItem
@@ -36,6 +37,17 @@ class ItemRunnerTest {
         assertEquals(ItemOutcome.Flaky, itemRun.outcome)
         assertEquals(listOf(1, 2), itemRun.attempts.map(AttemptRecord::attempt))
         assertEquals(listOf(1, 2), liveAttemptLists.last().map(AttemptRecord::attempt))
+    }
+
+    @Test
+    fun `an item is skipped when an actor it uses lacks a capability its binding requires`() {
+        val binding = ActorBinding(appName = null, sessionName = null, deviceName = null, deviceId = null, deviceSerial = null, androidPackage = null, requires = listOf("device"))
+        val actors = BoundActors(targets = mapOf(ACTOR to FakeScenarioTarget()), sessionIds = mapOf(ACTOR to "session-1"), bindings = mapOf(ACTOR to binding), unboundActors = emptySet(), capabilities = mapOf(ACTOR to setOf("plugin:com.example.inspector")))
+
+        val precondition = tapThenExpectDoneItem().preconditionIn(actors, declaredCapabilities = emptySet())
+
+        assertEquals(ItemOutcome.Skipped, precondition?.outcome)
+        assertEquals("the environment lacks device", precondition?.reason)
     }
 
     private class NodeShownOnSecondTapTarget : FakeScenarioTarget() {
