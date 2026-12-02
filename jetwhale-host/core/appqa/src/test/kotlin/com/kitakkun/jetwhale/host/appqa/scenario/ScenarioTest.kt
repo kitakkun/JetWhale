@@ -15,7 +15,14 @@ class ScenarioTest {
         val bindings = scenario.actorBindingsOver(configActors)
 
         assertEquals(binding(appName = "Demo", deviceName = "Pixel 9", requires = listOf("plugin:com.example.inspector", "platform:android")), bindings[DEFAULT_ACTOR])
-        assertEquals(configActors["admin"], bindings["admin"])
+    }
+
+    @Test
+    fun `a config actor the scenario does not declare is not bound with it`() {
+        val scenario = scenarioWithActors(mapOf("desktop" to binding(appName = "Demo", deviceName = null, requires = emptyList())))
+        val configActors = mapOf(DEFAULT_ACTOR to binding(appName = "Demo", deviceName = null, requires = emptyList()))
+
+        assertEquals(setOf("desktop"), scenario.actorBindingsOver(configActors).keys)
     }
 
     @Test

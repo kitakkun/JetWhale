@@ -23,10 +23,11 @@ data class Scenario(
 )
 
 /**
- * The bindings this scenario runs with: every actor in [defaults], and each of the scenario's own
- * actors with what its binding leaves out taken from the default of the same name.
+ * The bindings this scenario runs with: each of its own actors, with what its binding leaves out taken
+ * from the default of the same name. A default no actor of the scenario names is not bound, since no
+ * step of the scenario can run on it.
  */
-fun Scenario.actorBindingsOver(defaults: Map<String, ActorBinding>): Map<String, ActorBinding> = defaults + actors.mapValues { (actor, binding) -> defaults[actor]?.let(binding::withDefaultsFrom) ?: binding }
+fun Scenario.actorBindingsOver(defaults: Map<String, ActorBinding>): Map<String, ActorBinding> = actors.mapValues { (actor, binding) -> defaults[actor]?.let(binding::withDefaultsFrom) ?: binding }
 
 /**
  * Which session an actor drives. Every attribute given has to match, and exactly one session may
