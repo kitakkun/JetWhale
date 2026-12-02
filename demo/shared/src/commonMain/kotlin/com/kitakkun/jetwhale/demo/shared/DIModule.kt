@@ -23,7 +23,7 @@ object DIModule {
     val debugActionsAgentPlugin: JetWhaleDebugActionsAgentPlugin by lazy { JetWhaleDebugActionsAgentPlugin().also(::registerDemoDebugActions) }
 
     @OptIn(ExperimentalJetWhaleApi::class)
-    val customViewsAgentPlugin: JetWhaleCustomViewsAgentPlugin by lazy { JetWhaleCustomViewsAgentPlugin(namespace = "com.kitakkun.jetwhale.demo").also(::registerDemoCustomViews) }
+    val customViewsAgentPlugin: JetWhaleCustomViewsAgentPlugin by lazy { JetWhaleCustomViewsAgentPlugin(namespace = "com.kitakkun.jetwhale.demo").also(::registerDemoCustomViewsTopics) }
 
     val networkAgentPlugin: JetWhaleNetworkAgentPlugin by lazy { JetWhaleNetworkAgentPlugin() }
 

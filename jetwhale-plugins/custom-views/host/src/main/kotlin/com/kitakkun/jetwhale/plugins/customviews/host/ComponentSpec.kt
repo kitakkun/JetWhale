@@ -7,7 +7,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-/** What a prop accepts. Every type but [Choice], [Children], [Child], [ObjectList] and [ObjectOf] also accepts a path. */
+/** What a prop accepts. Every type but [Choice], [Children], [Child], [ObjectList] and [Object] also accepts a path. */
 internal sealed interface PropType {
     data object Text : PropType
 
@@ -38,7 +38,7 @@ internal sealed interface PropType {
     data class ObjectList(val fields: List<PropSpec>) : PropType
 
     /** An object with [fields]. */
-    data class ObjectOf(val fields: List<PropSpec>) : PropType
+    data class Object(val fields: List<PropSpec>) : PropType
 }
 
 /**
@@ -55,14 +55,14 @@ internal data class PropSpec(
 /**
  * A component a view can use.
  *
- * @property itemsProp For a component that repeats, the prop holding the array it repeats over.
+ * @property itemsPropName For a component that repeats, the prop holding the array it repeats over.
  * @property fillsSpace The component takes the space its parent leaves rather than its content's size.
  */
 internal data class ComponentSpec(
     val name: String,
     val description: String,
     val props: List<PropSpec>,
-    val itemsProp: String?,
+    val itemsPropName: String?,
     val fillsSpace: Boolean,
 ) {
     fun prop(name: String): PropSpec? = props.firstOrNull { it.name == name }
@@ -120,7 +120,7 @@ private fun PropSpec.schema(): JsonObject = buildJsonObject {
             put("items", fieldsSchema(type.fields))
         }
 
-        is PropType.ObjectOf -> fieldsSchema(type.fields).forEach { (key, value) -> put(key, value) }
+        is PropType.Object -> fieldsSchema(type.fields).forEach { (key, value) -> put(key, value) }
     }
     if (type.acceptsPath) put("x-binding", true)
     if (perItem) put("x-perItem", true)
@@ -137,5 +137,5 @@ private fun fieldsSchema(fields: List<PropSpec>): JsonObject = buildJsonObject {
 internal val PropType.acceptsPath: Boolean
     get() = when (this) {
         is PropType.Text, is PropType.Number, is PropType.Bool, is PropType.Value, is PropType.LocalTarget, is PropType.ChoiceOrPath -> true
-        is PropType.Action, is PropType.Child, is PropType.Children, is PropType.Choice, is PropType.ObjectList, is PropType.ObjectOf -> false
+        is PropType.Action, is PropType.Child, is PropType.Children, is PropType.Choice, is PropType.ObjectList, is PropType.Object -> false
     }

@@ -34,13 +34,13 @@ internal class DefinitionChecker(
         checkSize(view)
         checkKeys(view, "", setOf("id", "title", "data", "local", "root"))
         val id = view["id"]
-        if (id !is JsonPrimitive || !id.isString || !VIEW_ID.matches(id.content)) error("/id", "a view needs an id of letters, digits, '.', '_' or '-'")
-        view["title"]?.let { if (it !is JsonPrimitive || !it.isString) error("/title", "title is a string") }
-        val data = view["data"]?.let { it as? JsonObject ?: null.also { error("/data", "data is an object of named data sources") } }.orEmpty()
-        val locals = view["local"]?.let { it as? JsonObject ?: null.also { error("/local", "local is an object of named values and their initial values") } }.orEmpty()
+        if (id !is JsonPrimitive || !id.isString || !VIEW_ID_PATTERN.matches(id.content)) addError("/id", "a view needs an id of letters, digits, '.', '_' or '-'")
+        view["title"]?.let { if (it !is JsonPrimitive || !it.isString) addError("/title", "title is a string") }
+        val data = view["data"]?.let { it as? JsonObject ?: null.also { addError("/data", "data is an object of named data sources") } }.orEmpty()
+        val locals = view["local"]?.let { it as? JsonObject ?: null.also { addError("/local", "local is an object of named values and their initial values") } }.orEmpty()
         data.forEach { (name, source) -> checkDataSource(source, "/data/${pointerKey(name)}", locals.keys) }
-        val scope = Scope(data = data.mapValues { (_, source) -> (source as? JsonObject)?.let(::schemaOfDataSource) }, locals = locals.keys, params = null, item = null)
-        val root = view["root"] ?: return@apply error("/root", "a view needs a root component")
+        val scope = Scope(dataSchemas = data.mapValues { (_, source) -> (source as? JsonObject)?.let(::schemaOfDataSource) }, localNames = locals.keys, params = null, item = null)
+        val root = view["root"] ?: return@apply addError("/root", "a view needs a root component")
         checkNode(root, "/root", scope)
         checkDepth(root, "/root")
     }.toResult()
@@ -50,28 +50,28 @@ internal class DefinitionChecker(
         checkKeys(component, "", setOf("component", "description", "params", "local", "root"))
         val name = (component["component"] as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
         when {
-            name == null || !COMPONENT_NAME.matches(name) -> error("/component", "a component needs a name that starts with an uppercase letter, of letters and digits")
-            name in BUILT_IN_COMPONENTS_BY_NAME -> error("/component", "'$name' is a built-in component; choose another name")
+            name == null || !COMPONENT_NAME_PATTERN.matches(name) -> addError("/component", "a component needs a name that starts with an uppercase letter, of letters and digits")
+            name in BUILT_IN_COMPONENTS_BY_NAME -> addError("/component", "'$name' is a built-in component; choose another name")
         }
-        component["description"]?.let { if (it !is JsonPrimitive || !it.isString) error("/description", "description is a string") }
-        val params = component["params"]?.let { it as? JsonObject ?: null.also { error("/params", "params is an object of named parameters") } }.orEmpty()
+        component["description"]?.let { if (it !is JsonPrimitive || !it.isString) addError("/description", "description is a string") }
+        val params = component["params"]?.let { it as? JsonObject ?: null.also { addError("/params", "params is an object of named parameters") } }.orEmpty()
         params.forEach { (paramName, declaration) -> checkParamDeclaration(declaration, "/params/${pointerKey(paramName)}") }
-        val locals = component["local"]?.let { it as? JsonObject ?: null.also { error("/local", "local is an object of named values and their initial values") } }.orEmpty()
-        val root = component["root"] ?: return@apply error("/root", "a component needs a root component")
-        val scope = Scope(data = null, locals = locals.keys, params = params.mapValues { (_, declaration) -> ParamDeclaration.parse(declaration as? JsonObject) }, item = null)
+        val locals = component["local"]?.let { it as? JsonObject ?: null.also { addError("/local", "local is an object of named values and their initial values") } }.orEmpty()
+        val root = component["root"] ?: return@apply addError("/root", "a component needs a root component")
+        val scope = Scope(dataSchemas = null, localNames = locals.keys, params = params.mapValues { (_, declaration) -> ParamDeclaration.parse(declaration as? JsonObject) }, item = null)
         checkNode(root, "/root", scope)
         if (name != null) {
-            findCycle(name, jsonComponents + (name to component))?.let { cycle -> error("/root", "'$name' uses itself through ${cycle.joinToString(" → ")}") }
+            findCycle(name, jsonComponents + (name to component))?.let { cycle -> addError("/root", "'$name' uses itself through ${cycle.joinToString(" → ")}") }
         }
         checkDepth(root, "/root")
     }.toResult()
 
     private fun Problems.checkSize(definition: JsonObject) {
-        if (definition.toString().length > MAX_DEFINITION_CHARS) error("", "the definition is over $MAX_DEFINITION_CHARS characters of JSON; split it into components")
+        if (definition.toString().length > MAX_DEFINITION_CHARS) addError("", "the definition is over $MAX_DEFINITION_CHARS characters of JSON; split it into components")
     }
 
     private fun Problems.checkDepth(root: JsonElement, at: String) {
-        if (expandedDepth(root, mutableSetOf()) > MAX_TREE_DEPTH) error(at, "the component tree, with its components expanded, is deeper than $MAX_TREE_DEPTH levels")
+        if (expandedDepth(root, mutableSetOf()) > MAX_TREE_DEPTH) addError(at, "the component tree, with its components expanded, is deeper than $MAX_TREE_DEPTH levels")
     }
 
     private fun expandedDepth(node: JsonElement, expanding: MutableSet<String>): Int {
@@ -87,80 +87,80 @@ internal class DefinitionChecker(
     }
 
     private fun Problems.checkParamDeclaration(declaration: JsonElement, at: String) {
-        val declarationObject = declaration as? JsonObject ?: return error(at, "a parameter is declared as {\"type\": …}")
+        val declarationObject = declaration as? JsonObject ?: return addError(at, "a parameter is declared as {\"type\": …}")
         checkKeys(declarationObject, at, setOf("type", "required", "description"))
         val type = (declarationObject["type"] as? JsonPrimitive)?.contentOrNull
-        if (type !in ParamDeclaration.TYPES) error("$at/type", "a parameter's type is one of ${ParamDeclaration.TYPES.joinToString()}")
-        declarationObject["required"]?.let { if ((it as? JsonPrimitive)?.booleanOrNull == null) error("$at/required", "required is true or false") }
+        if (type !in ParamDeclaration.TYPES) addError("$at/type", "a parameter's type is one of ${ParamDeclaration.TYPES.joinToString()}")
+        declarationObject["required"]?.let { if ((it as? JsonPrimitive)?.booleanOrNull == null) addError("$at/required", "required is true or false") }
     }
 
     private fun Problems.checkDataSource(source: JsonElement, at: String, localNames: Set<String>) {
-        val sourceObject = source as? JsonObject ?: return error(at, "a data source is {\"request\": …} or {\"event\": …}")
+        val sourceObject = source as? JsonObject ?: return addError(at, "a data source is {\"request\": …} or {\"event\": …}")
         val request = sourceObject["request"]
         val event = sourceObject["event"]
         when {
-            request != null && event != null -> error(at, "a data source has either request or event, not both")
+            request != null && event != null -> addError(at, "a data source has either request or event, not both")
 
             request != null -> {
                 checkKeys(sourceObject, at, setOf("request", "payload", "refreshOn"))
-                val topic = topicName(request, "$at/request") ?: return
+                val topic = checkTopicName(request, "$at/request") ?: return
                 val requestTopic = catalog.requestTopics.firstOrNull { it.topic == topic }
-                if (requestTopic == null) unknownTopic(at = "$at/request", topic = topic, expected = "a request the app answers", known = catalog.requestTopics.map(RequestTopic::topic))
+                if (requestTopic == null) addUnknownTopicError(at = "$at/request", topic = topic, expected = "a request the app answers", known = catalog.requestTopics.map(RequestTopic::topic))
                 sourceObject["payload"]?.let { payload ->
-                    checkPaths(payload, "$at/payload", Scope(data = null, locals = localNames, params = null, item = null))
+                    checkPaths(payload, "$at/payload", Scope(dataSchemas = null, localNames = localNames, params = null, item = null))
                     checkPayloadAgainstSchema(payload, requestTopic?.payloadSchema, "$at/payload")
                 }
                 sourceObject["refreshOn"]?.let { refreshOn ->
-                    val topics = refreshOn as? JsonArray ?: return@let error("$at/refreshOn", "refreshOn is an array of event topics")
-                    topics.forEachIndexed { index, element -> topicName(element, "$at/refreshOn/$index")?.let { checkSentEvent(it, "$at/refreshOn/$index") } }
+                    val topics = refreshOn as? JsonArray ?: return@let addError("$at/refreshOn", "refreshOn is an array of event topics")
+                    topics.forEachIndexed { index, element -> checkTopicName(element, "$at/refreshOn/$index")?.let { checkSentEvent(it, "$at/refreshOn/$index") } }
                 }
             }
 
             event != null -> {
                 checkKeys(sourceObject, at, setOf("event", "keep"))
-                topicName(event, "$at/event")?.let { checkSentEvent(it, "$at/event") }
+                checkTopicName(event, "$at/event")?.let { checkSentEvent(it, "$at/event") }
                 sourceObject["keep"]?.let { keep ->
                     val count = (keep as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.intOrNull
-                    if (count == null || count !in 1..MAX_KEEP) error("$at/keep", "keep is a number of entries from 1 to $MAX_KEEP")
+                    if (count == null || count !in 1..MAX_KEEP) addError("$at/keep", "keep is a number of entries from 1 to $MAX_KEEP")
                 }
             }
 
-            else -> error(at, "a data source is {\"request\": …} or {\"event\": …}")
+            else -> addError(at, "a data source is {\"request\": …} or {\"event\": …}")
         }
     }
 
     private fun Problems.checkSentEvent(topic: String, at: String) {
         when {
             catalog.sentEventTopics.any { it.topic == topic } -> Unit
-            topic in undeclaredTopics -> warning(at, "'$topic' was sent by the app without being declared, so its payload is not described")
-            else -> unknownTopic(at = at, topic = topic, expected = "an event the app sends", known = catalog.sentEventTopics.map(EventTopic::topic) + undeclaredTopics)
+            topic in undeclaredTopics -> addWarning(at, "'$topic' was sent by the app without being declared, so its payload is not described")
+            else -> addUnknownTopicError(at = at, topic = topic, expected = "an event the app sends", known = catalog.sentEventTopics.map(EventTopic::topic) + undeclaredTopics)
         }
     }
 
-    private fun Problems.topicName(element: JsonElement, at: String): String? = (element as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
-        ?: null.also { error(at, "a topic is a string") }
+    private fun Problems.checkTopicName(element: JsonElement, at: String): String? = (element as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
+        ?: null.also { addError(at, "a topic is a string") }
 
-    private fun Problems.unknownTopic(at: String, topic: String, expected: String, known: Collection<String>) {
+    private fun Problems.addUnknownTopicError(at: String, topic: String, expected: String, known: Collection<String>) {
         val suggestion = closestTo(topic, known)?.let { "; did you mean '$it'?" } ?: if (known.isEmpty()) "; the app offers none" else "; it offers: ${known.joinToString()}"
-        error(at, "'$topic' is not $expected$suggestion")
+        addError(at, "'$topic' is not $expected$suggestion")
     }
 
     private fun Problems.checkNode(node: JsonElement, at: String, scope: Scope) {
-        val nodeObject = node as? JsonObject ?: return error(at, "a component is an object with a type")
-        val type = (nodeObject["type"] as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content ?: return error("$at/type", "a component needs a type")
+        val nodeObject = node as? JsonObject ?: return addError(at, "a component is an object with a type")
+        val type = (nodeObject["type"] as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content ?: return addError("$at/type", "a component needs a type")
         val spec = componentSpecOf(type)
         if (spec == null) {
             if ('/' in type) {
-                warning("$at/type", "'$type' is a component contributed by a plugin, which this host does not have; it shows as a placeholder")
+                addWarning("$at/type", "'$type' is a component contributed by a plugin, which this host does not have; it shows as a placeholder")
             } else {
-                error("$at/type", "'$type' is not a component" + (closestTo(type, BUILT_IN_COMPONENTS_BY_NAME.keys + jsonComponents.keys)?.let { "; did you mean '$it'?" } ?: ""))
+                addError("$at/type", "'$type' is not a component" + (closestTo(type, BUILT_IN_COMPONENTS_BY_NAME.keys + jsonComponents.keys)?.let { "; did you mean '$it'?" } ?: ""))
             }
             checkNodesInside(nodeObject, at, scope)
             return
         }
         checkKeys(nodeObject, at, spec.props.map(PropSpec::name).toSet() + "type", what = "a prop of $type")
-        spec.props.filter { it.required && it.name !in nodeObject }.forEach { error("$at/${it.name}", "$type needs ${it.name}: ${it.description}") }
-        val itemScope = spec.itemsProp?.let { itemsProp -> scope.copy(item = ItemContext(nodeObject[itemsProp]?.let { schemaOfValue(it, scope)?.itemsSchema() })) }
+        spec.props.filter { it.required && it.name !in nodeObject }.forEach { addError("$at/${it.name}", "$type needs ${it.name}: ${it.description}") }
+        val itemScope = spec.itemsPropName?.let { itemsPropName -> scope.copy(item = ItemContext(nodeObject[itemsPropName]?.let { schemaOfValue(it, scope)?.itemsSchema() })) }
         nodeObject.forEach { (name, value) ->
             val prop = spec.prop(name) ?: return@forEach
             checkProp(value, prop, "$at/${pointerKey(name)}", if (prop.perItem) itemScope ?: scope else scope, itemScope)
@@ -198,97 +198,97 @@ internal class DefinitionChecker(
             return
         }
         when (val type = prop.type) {
-            is PropType.Text -> if (value !is JsonPrimitive || !value.isString) error(at, "${prop.name} is a string or a path")
-            is PropType.Number -> if ((value as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.doubleOrNull == null) error(at, "${prop.name} is a number or a path")
-            is PropType.Bool -> if ((value as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.booleanOrNull == null) error(at, "${prop.name} is true, false or a path")
+            is PropType.Text -> if (value !is JsonPrimitive || !value.isString) addError(at, "${prop.name} is a string or a path")
+            is PropType.Number -> if ((value as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.doubleOrNull == null) addError(at, "${prop.name} is a number or a path")
+            is PropType.Bool -> if ((value as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.booleanOrNull == null) addError(at, "${prop.name} is true, false or a path")
             is PropType.Value -> Unit
-            is PropType.LocalTarget -> error(at, "${prop.name} is a \$local.<name> path the input writes to")
+            is PropType.LocalTarget -> addError(at, "${prop.name} is a \$local.<name> path the input writes to")
             is PropType.Action -> checkAction(value, at, scope)
             is PropType.Child -> checkNode(value, at, scope)
             is PropType.Children -> checkChildren(value, at, scope, prop.name)
             is PropType.Choice -> checkChoice(value, type.values, at, prop.name)
             is PropType.ChoiceOrPath -> checkChoice(value, type.values, at, prop.name)
             is PropType.ObjectList -> checkObjectList(value, type.fields, at, scope, itemScope, prop.name)
-            is PropType.ObjectOf -> checkFields(value, type.fields, at, scope, itemScope)
+            is PropType.Object -> checkFields(value, type.fields, at, scope, itemScope)
         }
     }
 
-    private fun Problems.checkChildren(value: JsonElement, at: String, scope: Scope, name: String) {
-        val children = value as? JsonArray ?: return error(at, "$name is an array of components")
+    private fun Problems.checkChildren(value: JsonElement, at: String, scope: Scope, propName: String) {
+        val children = value as? JsonArray ?: return addError(at, "$propName is an array of components")
         children.forEachIndexed { index, child -> checkNode(child, "$at/$index", scope) }
     }
 
-    private fun Problems.checkObjectList(value: JsonElement, fields: List<PropSpec>, at: String, scope: Scope, itemScope: Scope?, name: String) {
-        val elements = value as? JsonArray ?: return error(at, "$name is an array of objects")
+    private fun Problems.checkObjectList(value: JsonElement, fields: List<PropSpec>, at: String, scope: Scope, itemScope: Scope?, propName: String) {
+        val elements = value as? JsonArray ?: return addError(at, "$propName is an array of objects")
         elements.forEachIndexed { index, element -> checkFields(element, fields, "$at/$index", scope, itemScope) }
     }
 
     private fun Problems.checkFields(value: JsonElement, fields: List<PropSpec>, at: String, scope: Scope, itemScope: Scope?) {
-        val valueObject = value as? JsonObject ?: return error(at, "an object with ${fields.joinToString(transform = PropSpec::name)}")
+        val valueObject = value as? JsonObject ?: return addError(at, "an object with ${fields.joinToString(transform = PropSpec::name)}")
         checkKeys(valueObject, at, fields.map(PropSpec::name).toSet())
-        fields.filter { it.required && it.name !in valueObject }.forEach { error("$at/${it.name}", "${it.name} is required: ${it.description}") }
+        fields.filter { it.required && it.name !in valueObject }.forEach { addError("$at/${it.name}", "${it.name} is required: ${it.description}") }
         valueObject.forEach { (name, fieldValue) ->
             val field = fields.firstOrNull { it.name == name } ?: return@forEach
             checkProp(fieldValue, field, "$at/${pointerKey(name)}", if (field.perItem) itemScope ?: scope else scope, itemScope)
         }
     }
 
-    private fun Problems.checkChoice(value: JsonElement, values: List<String>, at: String, name: String) {
+    private fun Problems.checkChoice(value: JsonElement, values: List<String>, at: String, propName: String) {
         val text = (value as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
-        if (text !in values) error(at, "$name is one of ${values.joinToString()}")
+        if (text !in values) addError(at, "$propName is one of ${values.joinToString()}")
     }
 
     private fun Problems.checkLocalTarget(parsed: PropValue, at: String, scope: Scope) {
         val path = (parsed as? PropValue.Bound)?.path ?: return
-        if (path.root != PathRoot.LOCAL || path.steps.isNotEmpty()) error(at, "an input writes to a \$local.<name> path, not '${path.text}'")
+        if (path.root != PathRoot.LOCAL || path.steps.isNotEmpty()) addError(at, "an input writes to a \$local.<name> path, not '${path.text}'")
     }
 
     private fun Problems.checkAction(value: JsonElement, at: String, scope: Scope) {
         when (value) {
-            is JsonArray -> value.forEachIndexed { index, action -> if (action is JsonArray) error("$at/$index", "a list of actions holds action objects") else checkAction(action, "$at/$index", scope) }
+            is JsonArray -> value.forEachIndexed { index, action -> if (action is JsonArray) addError("$at/$index", "a list of actions holds action objects") else checkAction(action, "$at/$index", scope) }
 
             is JsonPrimitive -> {
                 val path = (value.toPropValue() as? PropValue.Bound)?.path
                 val param = path?.takeIf { it.root == PathRoot.PARAMS && it.steps.isEmpty() }?.name?.let { scope.params?.get(it) }
-                if (param?.type != "action") error(at, "an action is {\"send\": …}, {\"set\": …}, a list of them, or a \$params path to an action parameter")
+                if (param?.type != "action") addError(at, "an action is {\"send\": …}, {\"set\": …}, a list of them, or a \$params path to an action parameter")
             }
 
             is JsonObject -> when {
-                "send" in value && "set" in value -> error(at, "an action either sends or sets, not both")
+                "send" in value && "set" in value -> addError(at, "an action either sends or sets, not both")
 
                 "send" in value -> checkSendAction(value, at, scope)
 
                 "set" in value -> {
                     checkKeys(value, at, setOf("set", "value"))
                     val name = (value["set"] as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
-                    if (name == null || name !in scope.locals) error("$at/set", "set names a declared local value" + declaredList(scope.locals))
-                    value["value"]?.let { checkPaths(it, "$at/value", scope) } ?: error("$at/value", "set needs a value")
+                    if (name == null || name !in scope.localNames) addError("$at/set", "set names a declared local value" + declaredList(scope.localNames))
+                    value["value"]?.let { checkPaths(it, "$at/value", scope) } ?: addError("$at/value", "set needs a value")
                 }
 
-                else -> error(at, "an action is {\"send\": …} or {\"set\": …}")
+                else -> addError(at, "an action is {\"send\": …} or {\"set\": …}")
             }
         }
     }
 
     private fun Problems.checkSendAction(action: JsonObject, at: String, scope: Scope) {
         checkKeys(action, at, setOf("send", "payload", "replyInto"))
-        val topic = topicName(action.getValue("send"), "$at/send") ?: return
-        val request = catalog.requestTopics.firstOrNull { it.topic == topic }
-        val receivedEvent = catalog.receivedEventTopics.firstOrNull { it.topic == topic }
+        val topic = checkTopicName(action.getValue("send"), "$at/send") ?: return
+        val requestTopic = catalog.requestTopics.firstOrNull { it.topic == topic }
+        val receivedEventTopic = catalog.receivedEventTopics.firstOrNull { it.topic == topic }
         when {
-            request != null || receivedEvent != null -> Unit
-            catalog.sentEventTopics.any { it.topic == topic } -> error("$at/send", "'$topic' is an event the app sends; a view can send only requests and events the app receives")
-            else -> unknownTopic(at = "$at/send", topic = topic, expected = "a request or an event the app receives", known = catalog.requestTopics.map(RequestTopic::topic) + catalog.receivedEventTopics.map(EventTopic::topic))
+            requestTopic != null || receivedEventTopic != null -> Unit
+            catalog.sentEventTopics.any { it.topic == topic } -> addError("$at/send", "'$topic' is an event the app sends; a view can send only requests and events the app receives")
+            else -> addUnknownTopicError(at = "$at/send", topic = topic, expected = "a request or an event the app receives", known = catalog.requestTopics.map(RequestTopic::topic) + catalog.receivedEventTopics.map(EventTopic::topic))
         }
         action["payload"]?.let { payload ->
             checkPaths(payload, "$at/payload", scope)
-            checkPayloadAgainstSchema(payload, request?.payloadSchema ?: receivedEvent?.payloadSchema, "$at/payload")
+            checkPayloadAgainstSchema(payload, requestTopic?.payloadSchema ?: receivedEventTopic?.payloadSchema, "$at/payload")
         }
         action["replyInto"]?.let { replyInto ->
             val name = (replyInto as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
             when {
-                receivedEvent != null -> error("$at/replyInto", "'$topic' is an event, which has no reply")
-                name == null || name !in scope.locals -> error("$at/replyInto", "replyInto names a declared local value" + declaredList(scope.locals))
+                receivedEventTopic != null -> addError("$at/replyInto", "'$topic' is an event, which has no reply")
+                name == null || name !in scope.localNames -> addError("$at/replyInto", "replyInto names a declared local value" + declaredList(scope.localNames))
             }
         }
     }
@@ -296,11 +296,11 @@ internal class DefinitionChecker(
     /** Checks the literal fields of a payload against its schema: no unknown field, every required one there. */
     private fun Problems.checkPayloadAgainstSchema(payload: JsonElement, schema: JsonObject?, at: String) {
         val properties = schema?.get("properties") as? JsonObject ?: return
-        val payloadObject = payload as? JsonObject ?: return run { if (payload.toPropValue() is PropValue.Literal) error(at, "the payload is an object with ${properties.keys.joinToString()}") }
-        payloadObject.keys.filter { it !in properties }.forEach { error("$at/${pointerKey(it)}", "the payload has no field '$it'; its fields are ${properties.keys.joinToString()}") }
+        val payloadObject = payload as? JsonObject ?: return run { if (payload.toPropValue() is PropValue.Literal) addError(at, "the payload is an object with ${properties.keys.joinToString()}") }
+        payloadObject.keys.filter { it !in properties }.forEach { addError("$at/${pointerKey(it)}", "the payload has no field '$it'; its fields are ${properties.keys.joinToString()}") }
         (schema["required"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
             ?.filter { it !in payloadObject }
-            ?.forEach { error(at, "the payload needs '$it'") }
+            ?.forEach { addError(at, "the payload needs '$it'") }
     }
 
     /** Checks every path inside [value], however deep. */
@@ -314,7 +314,7 @@ internal class DefinitionChecker(
 
     private fun Problems.checkPath(parsed: PropValue, at: String, scope: Scope) {
         when (parsed) {
-            is PropValue.BadPath -> error(at, parsed.reason)
+            is PropValue.BadPath -> addError(at, parsed.reason)
 
             is PropValue.Literal -> Unit
 
@@ -322,29 +322,29 @@ internal class DefinitionChecker(
                 val path = parsed.path
                 val rootSchema = when (path.root) {
                     PathRoot.DATA -> {
-                        val data = scope.data ?: return error(at, "'${path.text}': a component sees only its \$params and \$local")
-                        if (path.name !in data) return error(at, "'${path.text}': '${path.name}' is not declared" + declaredList(data.keys, "data"))
-                        data[path.name]
+                        val dataSchemas = scope.dataSchemas ?: return addError(at, "'${path.text}': " + if (scope.params != null) "a component sees only its \$params and \$local" else "a data source's payload reads only \$local")
+                        if (path.name !in dataSchemas) return addError(at, "'${path.text}': '${path.name}' is not declared" + declaredList(dataSchemas.keys, "data"))
+                        dataSchemas[path.name]
                     }
 
                     PathRoot.LOCAL -> {
-                        if (path.name !in scope.locals) return error(at, "'${path.text}': '${path.name}' is not declared" + declaredList(scope.locals))
+                        if (path.name !in scope.localNames) return addError(at, "'${path.text}': '${path.name}' is not declared" + declaredList(scope.localNames))
                         null
                     }
 
                     PathRoot.PARAMS -> {
-                        val params = scope.params ?: return error(at, "'${path.text}': \$params is used only inside a component")
-                        val param = params[path.name] ?: return error(at, "'${path.text}': '${path.name}' is not a parameter" + declaredList(params.keys, "parameters"))
-                        if (param.type == "action") return error(at, "'${path.text}' is an action parameter; use it as an action")
+                        val params = scope.params ?: return addError(at, "'${path.text}': \$params is used only inside a component")
+                        val param = params[path.name] ?: return addError(at, "'${path.text}': '${path.name}' is not a parameter" + declaredList(params.keys, "parameters"))
+                        if (param.type == "action") return addError(at, "'${path.text}' is an action parameter; use it as an action")
                         null
                     }
 
                     PathRoot.ITEM -> {
-                        val item = scope.item ?: return error(at, "'${path.text}': \$. is the current item, used only in the per-item props of Table, List and Tree")
+                        val item = scope.item ?: return addError(at, "'${path.text}': \$. is the current item, used only in the per-item props of Table, List and Tree")
                         item.schema
                     }
                 }
-                walkSchema(rootSchema, path.steps)?.let { error(at, "'${path.text}': $it") }
+                schemaMismatchReason(rootSchema, path.steps)?.let { addError(at, "'${path.text}': $it") }
             }
         }
     }
@@ -352,7 +352,7 @@ internal class DefinitionChecker(
     private fun schemaOfValue(value: JsonElement, scope: Scope): JsonObject? {
         val path = (value.toPropValue() as? PropValue.Bound)?.path ?: return null
         val rootSchema = when (path.root) {
-            PathRoot.DATA -> scope.data?.get(path.name)
+            PathRoot.DATA -> scope.dataSchemas?.get(path.name)
             PathRoot.ITEM -> scope.item?.schema
             PathRoot.LOCAL, PathRoot.PARAMS -> null
         }
@@ -382,14 +382,14 @@ internal class DefinitionChecker(
 
     private fun Problems.checkKeys(value: JsonObject, at: String, allowed: Set<String>, what: String = "a field") {
         value.keys.filter { it !in allowed }.forEach { key ->
-            error("$at/${pointerKey(key)}", "'$key' is not $what" + (closestTo(key, allowed)?.let { "; did you mean '$it'?" } ?: "; expected one of ${allowed.joinToString()}"))
+            addError("$at/${pointerKey(key)}", "'$key' is not $what" + (closestTo(key, allowed)?.let { "; did you mean '$it'?" } ?: "; expected one of ${allowed.joinToString()}"))
         }
     }
 
     private fun declaredList(names: Collection<String>, what: String = "local values"): String = if (names.isEmpty()) "; there are no declared $what" else "; declared $what: ${names.joinToString()}"
 
     /** A step down [steps] that the schema says cannot exist, or null when the path fits or the schema is not known. */
-    private fun walkSchema(schema: JsonObject?, steps: List<PathStep>): String? {
+    private fun schemaMismatchReason(schema: JsonObject?, steps: List<PathStep>): String? {
         var current = schema
         steps.forEach { step ->
             val node = current ?: return null
@@ -397,6 +397,9 @@ internal class DefinitionChecker(
             when (step) {
                 is PathStep.Field -> {
                     val properties = node["properties"] as? JsonObject
+                    // Unlike JSON Schema's default, an object without additionalProperties is read
+                    // as closed: the agent describes a class by its properties alone and sets
+                    // additionalProperties only for a map.
                     if (properties != null && step.name !in properties && node["additionalProperties"] == null) {
                         return "there is no field '${step.name}'" + (closestTo(step.name, properties.keys)?.let { "; did you mean '$it'?" } ?: "; the fields are ${properties.keys.joinToString()}")
                     }
@@ -411,8 +414,8 @@ internal class DefinitionChecker(
     }
 
     private data class Scope(
-        val data: Map<String, JsonObject?>?,
-        val locals: Set<String>,
+        val dataSchemas: Map<String, JsonObject?>?,
+        val localNames: Set<String>,
         val params: Map<String, ParamDeclaration>?,
         val item: ItemContext?,
     )
@@ -424,11 +427,11 @@ internal class DefinitionChecker(
         val errors = mutableListOf<CheckProblem>()
         val warnings = mutableListOf<CheckProblem>()
 
-        fun error(at: String, message: String) {
+        fun addError(at: String, message: String) {
             errors += CheckProblem(at, message)
         }
 
-        fun warning(at: String, message: String) {
+        fun addWarning(at: String, message: String) {
             warnings += CheckProblem(at, message)
         }
 
@@ -439,8 +442,8 @@ internal class DefinitionChecker(
         const val MAX_KEEP = 1_000
         const val MAX_TREE_DEPTH = 64
         const val MAX_DEFINITION_CHARS = 256 * 1024
-        private val VIEW_ID = Regex("[A-Za-z0-9._-]+")
-        private val COMPONENT_NAME = Regex("[A-Z][A-Za-z0-9]*")
+        private val VIEW_ID_PATTERN = Regex("[A-Za-z0-9._-]+")
+        private val COMPONENT_NAME_PATTERN = Regex("[A-Z][A-Za-z0-9]*")
     }
 }
 
@@ -474,7 +477,7 @@ internal fun jsonComponentSpec(component: JsonObject): ComponentSpec {
             }
             PropSpec(name, type, required = parsed.required, description = parsed.description ?: "The ${parsed.type} parameter '$name'.", perItem = false)
         } + PropSpec("visible", PropType.Bool, required = false, description = "Shown only while true; see truthiness.", perItem = false),
-        itemsProp = null,
+        itemsPropName = null,
         fillsSpace = false,
     )
 }
@@ -489,7 +492,7 @@ private fun nodesOf(value: JsonElement?, type: PropType): List<JsonObject> = whe
     is PropType.Child -> listOfNotNull(value as? JsonObject)
     is PropType.Children -> (value as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
     is PropType.ObjectList -> (value as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty().flatMap { element -> type.fields.flatMap { nodesOf(element[it.name], it.type) } }
-    is PropType.ObjectOf -> (value as? JsonObject)?.let { element -> type.fields.flatMap { nodesOf(element[it.name], it.type) } }.orEmpty()
+    is PropType.Object -> (value as? JsonObject)?.let { element -> type.fields.flatMap { nodesOf(element[it.name], it.type) } }.orEmpty()
     else -> emptyList()
 }
 

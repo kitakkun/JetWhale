@@ -26,14 +26,14 @@ internal class ListTopicsCommand(private val browser: CustomViewsBrowser) : JetW
         "Lists what the connected app offers to Custom Views: the requests it answers (a view reads them as data sources with {\"request\": topic} and sends them with {\"send\": topic}), the events it receives (sent with {\"send\": topic}), and the events it sends (read with {\"event\": topic}), each with its description and, when declared with types, the JSON Schema of its payload and reply. Also lists event topics the app sent without declaring, and how many payloads of each were dropped or evicted. Start here before writing a view with putView."
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): String {
-        val catalog = browser.catalog ?: browser.load().let { browser.catalog } ?: throw JetWhaleMcpArgumentException("the app's topics have not loaded")
+        val catalog = browser.catalog ?: browser.loadCatalog().let { browser.catalog } ?: throw JetWhaleMcpArgumentException("the app's topics have not loaded")
         return buildJsonObject {
             put("namespace", catalog.namespace)
             putJsonArray("requests") { catalog.requestTopics.forEach { add(it.toJson()) } }
             putJsonArray("receivedEvents") { catalog.receivedEventTopics.forEach { add(it.toJson(browser)) } }
             putJsonArray("sentEvents") { catalog.sentEventTopics.forEach { add(it.toJson(browser)) } }
             putJsonArray("undeclaredEvents") { browser.undeclaredTopics.forEach(::add) }
-            if (browser.keptTopics.refusedTopics > 0) put("refusedUndeclaredPayloads", browser.keptTopics.refusedTopics)
+            if (browser.keptTopics.refusedPayloadCount > 0) put("refusedUndeclaredPayloads", browser.keptTopics.refusedPayloadCount)
         }.toString()
     }
 }
@@ -52,8 +52,8 @@ private fun EventTopic.toJson(browser: CustomViewsBrowser): JsonObject = buildJs
     payloadSchema?.let { put("payloadSchema", it) }
     browser.keptTopics[topic]?.let { kept ->
         put("hasLatestValue", kept.latest != null)
-        if (kept.droppedPayloads > 0) put("droppedPayloads", kept.droppedPayloads)
-        if (kept.evictedPayloads > 0) put("evictedPayloads", kept.evictedPayloads)
+        if (kept.droppedPayloadCount > 0) put("droppedPayloads", kept.droppedPayloadCount)
+        if (kept.evictedPayloadCount > 0) put("evictedPayloads", kept.evictedPayloadCount)
     }
 }
 
@@ -116,11 +116,11 @@ internal class ReadStateCommand(private val browser: CustomViewsBrowser) : JetWh
                 put("declared", kept.declared)
                 put("latest", kept.latest ?: JsonNull)
                 if (kept.history.isNotEmpty()) put("history", JsonArray(kept.history))
-                put("droppedPayloads", kept.droppedPayloads)
-                put("evictedPayloads", kept.evictedPayloads)
+                put("droppedPayloads", kept.droppedPayloadCount)
+                put("evictedPayloads", kept.evictedPayloadCount)
             }.toString()
         }
-        val runtime = markingAiOperationOn(CustomViewsUiTarget.ViewPane) { browser.runtimeOf(viewId.orEmpty()) }
+        val runtime = markingAiOperationOn(CustomViewsUiTarget.ViewPane) { browser.openViewRuntime(viewId.orEmpty()) }
             ?: throw JetWhaleMcpArgumentException("no view has the id '$viewId'; call listViews")
         runtime.awaitFirstLoad()
         return buildJsonObject {
@@ -166,7 +166,7 @@ internal class ListComponentsCommand(private val browser: CustomViewsBrowser) : 
                 addJsonObject {
                     put("name", spec.name)
                     put("description", spec.description)
-                    spec.itemsProp?.let { put("repeatsOver", it) }
+                    spec.itemsPropName?.let { put("repeatsOver", it) }
                     put("fillsSpace", spec.fillsSpace)
                     put("props", spec.propsSchema())
                 }
@@ -183,6 +183,8 @@ internal class ListComponentsCommand(private val browser: CustomViewsBrowser) : 
                 }
             }
         }
+        // Components other plugins contribute go here once the host has a registry for them; until
+        // then the field stays, empty.
         putJsonArray("contributed") {}
     }.toString()
 }

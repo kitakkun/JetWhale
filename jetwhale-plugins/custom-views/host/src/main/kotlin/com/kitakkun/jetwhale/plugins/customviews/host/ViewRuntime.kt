@@ -48,19 +48,19 @@ internal sealed interface DataValue {
 }
 
 /** What a prop or a path resolves to while a view is shown. */
-internal sealed interface Resolved {
-    data class Found(val value: JsonElement) : Resolved
+internal sealed interface ResolvedValue {
+    data class Found(val value: JsonElement) : ResolvedValue
 
-    data class Missing(val reason: String) : Resolved
+    data class Missing(val reason: String) : ResolvedValue
 
-    data class Loading(val what: String) : Resolved
+    data class Loading(val message: String) : ResolvedValue
 
-    data class Failed(val message: String) : Resolved
+    data class Failed(val message: String) : ResolvedValue
 }
 
 /** A JSON-defined component's parameter as its instance received it. */
 internal sealed interface ParamValue {
-    data class Value(val resolved: Resolved) : ParamValue
+    data class Value(val resolved: ResolvedValue) : ParamValue
 
     /** An action the component's user passed in, run where it was written. */
     data class Action(val action: JsonElement, val scope: EvaluationScope) : ParamValue
@@ -81,44 +81,44 @@ internal class EvaluationScope(
 ) {
     fun withItem(item: JsonElement): EvaluationScope = EvaluationScope(runtime, readsData, locals, item, hasItem = true, params)
 
-    fun resolve(element: JsonElement?): Resolved = when (val value = element?.toPropValue()) {
-        null -> Resolved.Missing("not set")
-        is PropValue.Literal -> Resolved.Found(value.value)
-        is PropValue.BadPath -> Resolved.Missing(value.reason)
+    fun resolve(element: JsonElement?): ResolvedValue = when (val value = element?.toPropValue()) {
+        null -> ResolvedValue.Missing("not set")
+        is PropValue.Literal -> ResolvedValue.Found(value.value)
+        is PropValue.BadPath -> ResolvedValue.Missing(value.reason)
         is PropValue.Bound -> resolvePath(value.path)
     }
 
-    private fun resolvePath(path: ValuePath): Resolved {
-        val root: Resolved = when (path.root) {
-            PathRoot.DATA -> if (!readsData) Resolved.Missing("a component sees no \$data") else runtime.dataValue(path.name.orEmpty()).toResolved()
+    private fun resolvePath(path: ValuePath): ResolvedValue {
+        val root: ResolvedValue = when (path.root) {
+            PathRoot.DATA -> if (!readsData) ResolvedValue.Missing("a component sees no \$data") else runtime.dataValue(path.name.orEmpty()).toResolvedValue()
 
-            PathRoot.LOCAL -> locals[path.name]?.let(Resolved::Found) ?: Resolved.Missing("'${path.name}' is not a local value")
+            PathRoot.LOCAL -> locals[path.name]?.let(ResolvedValue::Found) ?: ResolvedValue.Missing("'${path.name}' is not a local value")
 
-            PathRoot.ITEM -> if (hasItem) Resolved.Found(item ?: JsonNull) else Resolved.Missing("\$. is used outside a repeating component")
+            PathRoot.ITEM -> if (hasItem) ResolvedValue.Found(item ?: JsonNull) else ResolvedValue.Missing("\$. is used outside a repeating component")
 
             PathRoot.PARAMS -> when (val param = params?.get(path.name)) {
-                null -> Resolved.Found(JsonNull)
+                null -> ResolvedValue.Found(JsonNull)
                 is ParamValue.Value -> param.resolved
-                is ParamValue.Action -> Resolved.Missing("'${path.name}' is an action")
+                is ParamValue.Action -> ResolvedValue.Missing("'${path.name}' is an action")
             }
         }
-        if (root !is Resolved.Found) return root
-        return root.value.select(path.steps)?.let(Resolved::Found) ?: Resolved.Missing("'${path.text}' resolves to nothing")
+        if (root !is ResolvedValue.Found) return root
+        return root.value.select(path.steps)?.let(ResolvedValue::Found) ?: ResolvedValue.Missing("'${path.text}' resolves to nothing")
     }
 
     /** [element] with every path in it replaced by its value, or null where a path resolves to nothing. */
     fun resolveDeep(element: JsonElement): JsonElement = when (element) {
         is JsonObject -> JsonObject(element.mapValues { (_, value) -> resolveDeep(value) })
         is JsonArray -> JsonArray(element.map(::resolveDeep))
-        is JsonPrimitive -> (resolve(element) as? Resolved.Found)?.value ?: JsonNull
+        is JsonPrimitive -> (resolve(element) as? ResolvedValue.Found)?.value ?: JsonNull
     }
 }
 
-private fun DataValue.toResolved(): Resolved = when (this) {
-    is DataValue.Loading -> Resolved.Loading("loading")
-    is DataValue.Waiting -> Resolved.Loading("waiting for '$topic'")
-    is DataValue.Loaded -> Resolved.Found(value)
-    is DataValue.Failed -> Resolved.Failed(message)
+private fun DataValue.toResolvedValue(): ResolvedValue = when (this) {
+    is DataValue.Loading -> ResolvedValue.Loading("loading")
+    is DataValue.Waiting -> ResolvedValue.Loading("waiting for '$topic'")
+    is DataValue.Loaded -> ResolvedValue.Found(value)
+    is DataValue.Failed -> ResolvedValue.Failed(message)
 }
 
 /** A destructive request waiting for the user to confirm it. */
@@ -136,15 +136,15 @@ internal class ViewRuntime(
     private val client: TopicClient,
     private val keptTopics: KeptTopics,
     private val store: DefinitionStore,
-    parentScope: CoroutineScope,
+    parentCoroutineScope: CoroutineScope,
     private val catalog: () -> TopicCatalog?,
 ) {
-    private val scope = CoroutineScope(parentScope.coroutineContext + Job(parentScope.coroutineContext[Job]))
+    private val coroutineScope = CoroutineScope(parentCoroutineScope.coroutineContext + Job(parentCoroutineScope.coroutineContext[Job]))
     private val dataSources: Map<String, JsonObject> = (definition["data"] as? JsonObject).orEmpty().mapNotNull { (name, source) -> (source as? JsonObject)?.let { name to it } }.toMap()
-    private val requestStates = mutableStateMapOf<String, DataValue>()
+    private val requestDataValues = mutableStateMapOf<String, DataValue>()
     private val refreshCount = MutableStateFlow(0)
-    private val instanceLocals = mutableStateMapOf<String, SnapshotStateMap<String, JsonElement>>()
-    private val sourceRefreshes = mutableMapOf<String, MutableStateFlow<Int>>()
+    private val instanceLocalsByPointer = mutableStateMapOf<String, SnapshotStateMap<String, JsonElement>>()
+    private val sourceRefreshCounts = mutableMapOf<String, MutableStateFlow<Int>>()
     private var storedInstanceLocals: Map<String, Map<String, JsonElement>> = emptyMap()
     private val viewLocals = mutableStateMapOf<String, JsonElement>()
 
@@ -169,12 +169,12 @@ internal class ViewRuntime(
 
     /** Loads the saved local values and sends the requests. */
     fun start() {
-        scope.launch {
+        coroutineScope.launch {
             val stored = store.readLocalValues(viewId)
             val declared = (definition["local"] as? JsonObject).orEmpty()
             storedInstanceLocals = stored?.instances.orEmpty()
-            // State written off the UI thread is applied at once, so the view follows it without
-            // waiting for the scene's next input to send apply notifications.
+            // Written off the UI thread in a mutable snapshot, so the view follows at once instead
+            // of waiting for the scene's next apply notifications.
             Snapshot.withMutableSnapshot {
                 viewLocals.putAll(declared.mapValues { (name, initial) -> stored?.view?.get(name) ?: initial })
                 started = true
@@ -186,27 +186,28 @@ internal class ViewRuntime(
 
     private fun launchRequestSource(name: String, source: JsonObject) {
         val topic = (source["request"] as? JsonPrimitive)?.contentOrNull ?: return
-        val refreshes = sourceRefreshes.getOrPut(name) { MutableStateFlow(0) }
-        scope.launch {
-            combine(snapshotFlow { rootScope.resolveDeep(source["payload"] ?: JsonObject(emptyMap())) }.distinctUntilChanged(), refreshes, refreshCount) { payload, _, _ -> payload }
+        val sourceRefreshCount = sourceRefreshCounts.getOrPut(name) { MutableStateFlow(0) }
+        coroutineScope.launch {
+            combine(snapshotFlow { rootScope.resolveDeep(source["payload"] ?: JsonObject(emptyMap())) }.distinctUntilChanged(), sourceRefreshCount, refreshCount) { payload, _, _ -> payload }
                 .collectLatest { payload ->
-                    // A refresh keeps the value on screen until the new one arrives; only the first load shows as loading.
-                    if (requestStates[name] !is DataValue.Loaded) Snapshot.withMutableSnapshot { requestStates[name] = DataValue.Loading }
-                    val loaded = try {
+                    // A refresh keeps the last value on screen until the new one arrives; only the
+                    // first load shows as loading.
+                    if (requestDataValues[name] !is DataValue.Loaded) Snapshot.withMutableSnapshot { requestDataValues[name] = DataValue.Loading }
+                    val dataValue = try {
                         val reply = client.request(topic, payload, confirmedDestructive = false)
                         reply.error?.let(DataValue::Failed) ?: DataValue.Loaded(reply.payload ?: JsonNull)
                     } catch (e: JetWhaleMessagingException) {
                         DataValue.Failed(e.message ?: "the app did not answer")
                     }
-                    Snapshot.withMutableSnapshot { requestStates[name] = loaded }
+                    Snapshot.withMutableSnapshot { requestDataValues[name] = dataValue }
                 }
         }
     }
 
     @OptIn(FlowPreview::class)
     private fun saveLocalValuesAsTheyChange() {
-        scope.launch {
-            snapshotFlow { StoredLocalValues(view = viewLocals.toMap(), instances = instanceLocals.mapValues { (_, values) -> values.toMap() }) }
+        coroutineScope.launch {
+            snapshotFlow { StoredLocalValues(view = viewLocals.toMap(), instances = instanceLocalsByPointer.mapValues { (_, values) -> values.toMap() }) }
                 .distinctUntilChanged()
                 .drop(1)
                 .debounce(LOCAL_VALUES_SAVE_DEBOUNCE_MILLIS)
@@ -215,7 +216,7 @@ internal class ViewRuntime(
     }
 
     fun close() {
-        scope.cancel()
+        coroutineScope.cancel()
     }
 
     /** Waits until the saved local values are loaded and every request has answered once, or a few seconds have passed. */
@@ -231,10 +232,10 @@ internal class ViewRuntime(
     }
 
     /** Sends again the requests whose `refreshOn` lists [topic]. */
-    fun onEvent(topic: String) {
+    fun refreshRequestsOnEvent(topic: String) {
         dataSources.forEach { (name, source) ->
             val refreshOn = (source["refreshOn"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
-            if (topic in refreshOn) sourceRefreshes.getOrPut(name) { MutableStateFlow(0) }.update { it + 1 }
+            if (topic in refreshOn) sourceRefreshCounts.getOrPut(name) { MutableStateFlow(0) }.update { it + 1 }
         }
     }
 
@@ -242,18 +243,18 @@ internal class ViewRuntime(
         val source = dataSources[name] ?: return DataValue.Failed("'$name' is not a data source of this view")
         (source["event"] as? JsonPrimitive)?.contentOrNull?.let { topic ->
             val kept = keptTopics[topic]
-            val keep = (source["keep"] as? JsonPrimitive)?.intOrNull
+            val historySize = (source["keep"] as? JsonPrimitive)?.intOrNull
             return when {
-                keep != null -> DataValue.Loaded(JsonArray(kept?.history.orEmpty()))
+                historySize != null -> DataValue.Loaded(JsonArray(kept?.history.orEmpty()))
                 kept?.latest != null -> DataValue.Loaded(kept.latest)
                 else -> DataValue.Waiting(topic)
             }
         }
-        return requestStates[name] ?: DataValue.Loading
+        return requestDataValues[name] ?: DataValue.Loading
     }
 
     /** The local values of the component instance at [pointer], created from [declared] and what was saved. */
-    fun instanceLocals(pointer: String, declared: JsonObject): SnapshotStateMap<String, JsonElement> = instanceLocals.getOrPut(pointer) {
+    fun instanceLocals(pointer: String, declared: JsonObject): SnapshotStateMap<String, JsonElement> = instanceLocalsByPointer.getOrPut(pointer) {
         mutableStateMapOf<String, JsonElement>().apply { putAll(declared.mapValues { (name, initial) -> storedInstanceLocals[pointer]?.get(name) ?: initial }) }
     }
 
@@ -264,9 +265,9 @@ internal class ViewRuntime(
 
     /** Runs [action] in [scope], reporting a failure in [actionErrors]. */
     fun runAction(action: JsonElement, scope: EvaluationScope) {
-        this.scope.launch {
+        coroutineScope.launch {
             try {
-                perform(action, scope)
+                sendOrSet(action, scope)
             } catch (e: ActionFailure) {
                 reportActionError(e.message.orEmpty())
             } catch (e: CancellationException) {
@@ -284,18 +285,18 @@ internal class ViewRuntime(
         }
     }
 
-    fun dismissActionErrors() {
+    fun clearActionErrors() {
         actionErrors.clear()
     }
 
-    private suspend fun perform(action: JsonElement, scope: EvaluationScope) {
+    private suspend fun sendOrSet(action: JsonElement, scope: EvaluationScope) {
         when (action) {
-            is JsonArray -> action.forEach { perform(it, scope) }
+            is JsonArray -> action.forEach { sendOrSet(it, scope) }
 
             is JsonPrimitive -> {
                 val name = ((action.toPropValue() as? PropValue.Bound)?.path)?.takeIf { it.root == PathRoot.PARAMS }?.name
                 val param = scope.params?.get(name) as? ParamValue.Action ?: throw ActionFailure("'${action.content}' is not an action")
-                perform(param.action, param.scope)
+                sendOrSet(param.action, param.scope)
             }
 
             is JsonObject -> when {
@@ -303,7 +304,7 @@ internal class ViewRuntime(
 
                 "set" in action -> {
                     val name = (action["set"] as? JsonPrimitive)?.contentOrNull ?: throw ActionFailure("set names no local value")
-                    val value = (scope.resolve(action["value"]) as? Resolved.Found)?.value ?: JsonNull
+                    val value = (scope.resolve(action["value"]) as? ResolvedValue.Found)?.value ?: JsonNull
                     Snapshot.withMutableSnapshot { scope.locals[name] = value }
                 }
 
@@ -316,12 +317,12 @@ internal class ViewRuntime(
         val topic = (action["send"] as? JsonPrimitive)?.contentOrNull ?: throw ActionFailure("send names no topic")
         val payload = action["payload"]?.let(scope::resolveDeep) ?: JsonObject(emptyMap())
         val catalog = catalog()
-        val request = catalog?.requestTopics?.firstOrNull { it.topic == topic }
+        val requestTopic = catalog?.requestTopics?.firstOrNull { it.topic == topic }
         when {
-            request != null -> {
+            requestTopic != null -> {
                 var confirmed = false
-                if (request.destructive) {
-                    val pending = DestructiveConfirmation(topic, request.description)
+                if (requestTopic.destructive) {
+                    val pending = DestructiveConfirmation(topic, requestTopic.description)
                     Snapshot.withMutableSnapshot { confirmation = pending }
                     confirmed = try {
                         pending.answer.await()
@@ -346,7 +347,7 @@ internal class ViewRuntime(
     }
 
     /** Answers the pending confirmation. */
-    fun confirm(send: Boolean) {
+    fun answerConfirmation(send: Boolean) {
         confirmation?.answer?.complete(send)
     }
 

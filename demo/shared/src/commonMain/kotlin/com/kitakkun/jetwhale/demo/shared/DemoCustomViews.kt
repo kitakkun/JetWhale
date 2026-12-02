@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
  * a log level the host can set. An AI agent builds views over them through the plugin's MCP tools.
  */
 @OptIn(ExperimentalJetWhaleApi::class)
-internal fun registerDemoCustomViews(plugin: JetWhaleCustomViewsAgentPlugin) {
+internal fun registerDemoCustomViewsTopics(plugin: JetWhaleCustomViewsAgentPlugin) {
     val ordersChanged = plugin.declareEvent<OrderChanged>(topic = "orders/changed", description = "An order's status changed.")
     plugin.onRequest<OrderQuery, OrderList>(topic = "orders/list", description = "The demo's orders, newest first; pass a status to keep only those.") { query ->
         OrderList(items = DemoOrders.orders.filter { query.status == null || it.status == query.status })
@@ -19,8 +19,8 @@ internal fun registerDemoCustomViews(plugin: JetWhaleCustomViewsAgentPlugin) {
         ordersChanged.send(OrderChanged(orderId = cancelled.id, status = cancelled.status))
         cancelled
     }
-    plugin.onEvent<String>(topic = "log/setLevel", description = "Sets the demo's log level: debug, info or warn.") { level -> DemoOrders.logLevel = level }
-    plugin.onRequest<Unit, String>(topic = "log/level", description = "The demo's log level.") { DemoOrders.logLevel }
+    plugin.onEvent<String>(topic = "log/setLevel", description = "Sets the demo's log level: debug, info or warn.") { level -> demoLogLevel = level }
+    plugin.onRequest<Unit, String>(topic = "log/level", description = "The demo's log level.") { demoLogLevel }
 }
 
 @Serializable
@@ -41,10 +41,11 @@ private enum class OrderStatus { PLACED, SHIPPED, CANCELLED }
 @Serializable
 private data class OrderChanged(val orderId: String, val status: OrderStatus)
 
-/** The demo has no real orders; this is the state the topics above read and change. */
-private object DemoOrders {
-    var logLevel: String = "info"
+/** The log level the demo's log topics read and set. */
+private var demoLogLevel: String = "info"
 
+/** The demo has no real orders; this is the state the order topics above read and change. */
+private object DemoOrders {
     var orders: List<Order> = listOf(
         Order(id = "A-1042", customer = "Ada Lovelace", totalCents = 12_800, status = OrderStatus.PLACED, placedAtEpochMillis = 1_764_662_400_000),
         Order(id = "A-1041", customer = "Alan Turing", totalCents = 4_500, status = OrderStatus.SHIPPED, placedAtEpochMillis = 1_764_576_000_000),

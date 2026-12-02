@@ -62,7 +62,7 @@ class ComponentRendererTest {
         assertEquals("user/resetPassword", runtime.confirmation?.topic)
         assertEquals(listOf("users/list"), client.requests.map { it.first })
 
-        runtime.confirm(send = true)
+        runtime.answerConfirmation(send = true)
         waitForIdle()
 
         assertEquals(Triple("user/resetPassword", json("""{"userId": "u1"}""") as JsonElement, true), client.requests.last())
@@ -90,7 +90,7 @@ class ComponentRendererTest {
 
     @Test
     fun `a component's action parameter runs the action its user wrote, in the user's scope`() = runComposeUiTest {
-        val card = json(
+        val confirmComponent = json(
             """
             {"component": "Confirm", "params": {"label": {"type": "string"}, "onYes": {"type": "action"}}, "local": {"asked": false},
              "root": {"type": "Column", "children": [
@@ -101,7 +101,7 @@ class ComponentRendererTest {
         )
         val runtime = show(
             json("""{"id": "v", "local": {"done": false}, "root": {"type": "Confirm", "label": "Finish", "onYes": {"set": "done", "value": true}}}"""),
-            components = mapOf("Confirm" to card),
+            components = mapOf("Confirm" to confirmComponent),
         )
 
         onNodeWithText("Finish").performClick()
@@ -117,7 +117,7 @@ class ComponentRendererTest {
             val scope = rememberCoroutineScope()
             runtime = remember {
                 val store = DefinitionStore(InMemoryPluginStorage(), namespace = "com.example.shop", clock = FixedClock(0))
-                ViewRuntime("v", view, client, KeptTopics(maxPayloadBytes = 1_000, maxTopics = 10, maxTotalBytes = 10_000), store, scope) { shopCatalog }.also(ViewRuntime::start)
+                ViewRuntime("v", view, client, KeptTopics(maxPayloadChars = 1_000, maxTopics = 10, maxTotalChars = 10_000), store, scope) { shopCatalog }.also(ViewRuntime::start)
             }
             JwTheme(darkTheme = false) {
                 Box(Modifier.size(800.dp, 600.dp)) {

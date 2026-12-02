@@ -67,21 +67,20 @@ internal class DefinitionStore(
     private val namespace: String,
     private val clock: Clock,
 ) {
-    private val writing = Mutex()
+    private val definitionsMutex = Mutex()
 
     var definitions: NamespaceDefinitions by mutableStateOf(NamespaceDefinitions(views = emptyList(), components = emptyList()))
         private set
 
     private val definitionsKey get() = "definitions/$namespace"
 
-    suspend fun load() = writing.withLock {
+    suspend fun loadDefinitions() = definitionsMutex.withLock {
         val loaded = storage.get<NamespaceDefinitions>(definitionsKey) ?: NamespaceDefinitions(views = emptyList(), components = emptyList())
-        // Applied at once, as the screen reads it from another thread.
         Snapshot.withMutableSnapshot { definitions = loaded }
     }
 
     /** Saves [definition] as written or imported here. A definition the app carries becomes a local copy that takes precedence. */
-    suspend fun saveLocally(kind: DefinitionKind, id: String, definition: JsonObject, imported: Boolean) = update(kind, id) { existing ->
+    suspend fun saveLocally(kind: DefinitionKind, id: String, definition: JsonObject, imported: Boolean) = updateDefinition(kind, id) { existing ->
         val appVersion = existing?.appVersion
         StoredDefinition(
             id = id,
@@ -102,7 +101,7 @@ internal class DefinitionStore(
      * Takes [definition] as the app's version of [id]. It replaces a definition that is the app's
      * own; a local copy keeps precedence and is marked when the app's version differs.
      */
-    suspend fun saveFromApp(kind: DefinitionKind, id: String, definition: JsonObject) = update(kind, id) { existing ->
+    suspend fun saveFromApp(kind: DefinitionKind, id: String, definition: JsonObject) = updateDefinition(kind, id) { existing ->
         when {
             existing == null || existing.origin == DefinitionOrigin.FROM_APP -> StoredDefinition(
                 id = id,
@@ -124,13 +123,13 @@ internal class DefinitionStore(
     }
 
     /** Goes back to the app's version of a definition changed here. */
-    suspend fun revertToAppVersion(kind: DefinitionKind, id: String) = update(kind, id) { existing ->
-        val appVersion = existing?.appVersion ?: return@update existing
+    suspend fun revertToAppVersion(kind: DefinitionKind, id: String) = updateDefinition(kind, id) { existing ->
+        val appVersion = existing?.appVersion ?: return@updateDefinition existing
         existing.copy(definition = appVersion, origin = DefinitionOrigin.FROM_APP, appHasNewerVersion = false, changedAtEpochMillis = clock.now().toEpochMilliseconds())
     }
 
     suspend fun delete(kind: DefinitionKind, id: String) {
-        update(kind, id) { null }
+        updateDefinition(kind, id) { null }
         if (kind == DefinitionKind.VIEW) storage.remove(localValuesKey(id))
     }
 
@@ -143,7 +142,7 @@ internal class DefinitionStore(
     }
 
     /** Applies [change] to the definition [id] of [kind] (null when absent) and saves the result; a null result removes it. */
-    private suspend fun update(kind: DefinitionKind, id: String, change: (StoredDefinition?) -> StoredDefinition?) = writing.withLock {
+    private suspend fun updateDefinition(kind: DefinitionKind, id: String, change: (StoredDefinition?) -> StoredDefinition?) = definitionsMutex.withLock {
         val current = definitions
         val list = if (kind == DefinitionKind.VIEW) current.views else current.components
         val existing = list.firstOrNull { it.id == id }

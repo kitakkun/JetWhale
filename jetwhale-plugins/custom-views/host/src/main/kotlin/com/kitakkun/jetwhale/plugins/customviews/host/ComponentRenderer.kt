@@ -94,7 +94,7 @@ internal class ComponentRenderer(
             if (nodeObject == null || type == null) {
                 InlineProblem(scope, at, "a component is an object with a type")
             } else {
-                VisibleNode(type, NodeProps(nodeObject, scope, at, fill = if (fillsSpace(nodeObject)) Modifier.fillMaxSize() else Modifier))
+                VisibleNode(type, NodeProps(nodeObject, scope, at, rootModifier = if (fillsSpace(nodeObject)) Modifier.fillMaxSize() else Modifier))
             }
         }
     }
@@ -116,21 +116,21 @@ internal class ComponentRenderer(
     private fun LayoutNode(type: String, props: NodeProps) {
         val gap = gapOf(props.choice("gap"), JwSpacing.medium)
         when (type) {
-            "Column" -> Column(props.fill.padding(gapOf(props.choice("padding"), 0.dp)), verticalArrangement = Arrangement.spacedBy(gap)) { Children(props, "children") }
+            "Column" -> Column(props.rootModifier.padding(gapOf(props.choice("padding"), 0.dp)), verticalArrangement = Arrangement.spacedBy(gap)) { Children(props, "children") }
 
-            "Row" -> Row(props.fill, horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) { Children(props, "children") }
+            "Row" -> Row(props.rootModifier, horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) { Children(props, "children") }
 
             "SplitPane" -> JwSplitPane(
                 first = { Node(props.node["first"], props.scope, "${props.at}/first", Modifier.fillMaxSize()) },
                 second = { Node(props.node["second"], props.scope, "${props.at}/second", Modifier.fillMaxSize()) },
-                modifier = props.fill,
+                modifier = props.rootModifier,
                 orientation = if (props.choice("orientation") == "vertical") Orientation.Vertical else Orientation.Horizontal,
                 state = rememberJwSplitPaneState(0.5f),
             )
 
             "Tabs" -> Tabs(props)
 
-            "Panel" -> JwPanel(modifier = props.fill, title = props.text("title")) { Children(props, "children") }
+            "Panel" -> JwPanel(modifier = props.rootModifier, title = props.text("title")) { Children(props, "children") }
 
             "Toolbar" -> JwToolbar(title = props.text("title"), actions = { Children(props, "children") })
 
@@ -182,7 +182,7 @@ internal class ComponentRenderer(
                     JwTableCellText(text = formatter.format(cell.foundValue(), (column["format"] as? JsonPrimitive)?.contentOrNull))
                 }
             },
-            modifier = props.fill,
+            modifier = props.rootModifier,
             isSelected = { it == selected },
             onClick = props.node["onSelect"]?.let { action -> { row -> props.scope.runtime.runAction(action, props.scope.withItem(row)) } },
             emptyContent = { JwEmptyState(title = props.text("empty") ?: if (items.isEmpty()) "No rows" else "No rows match '$filterText'") },
@@ -202,7 +202,7 @@ internal class ComponentRenderer(
             }
             roots.forEachIndexed { index, item -> visit(item, "$index", 0) }
         }
-        LazyColumn(props.fill) {
+        LazyColumn(props.rootModifier) {
             itemsIndexed(rows, key = { _, row -> row.key }) { _, row ->
                 val itemScope = props.scope.withItem(row.item)
                 JwTreeRow(
@@ -223,16 +223,16 @@ internal class ComponentRenderer(
         val entries = items as? JsonArray ?: return WrongType(props, "items", "an array", items)
         val selected = props.resolve("selected").foundValue()
         if (entries.isEmpty()) {
-            JwEmptyState(title = props.text("empty") ?: "No items", modifier = props.fill)
+            JwEmptyState(title = props.text("empty") ?: "No items", modifier = props.rootModifier)
             return
         }
-        LazyColumn(props.fill) {
+        LazyColumn(props.rootModifier) {
             itemsIndexed(entries) { index, item ->
                 val itemScope = props.scope.withItem(item)
-                val text = itemScope.resolve(props.node["text"])
-                ReportWhenMissing(props.scope, "${props.at}/text", "text", text)
+                val resolvedText = itemScope.resolve(props.node["text"])
+                ReportWhenMissing(props.scope, "${props.at}/text", "text", resolvedText)
                 JwListItem(
-                    text = text.foundValue().toDisplayText(),
+                    text = resolvedText.foundValue().toDisplayText(),
                     selected = item == selected,
                     onClick = { props.node["onSelect"]?.let { props.scope.runtime.runAction(it, itemScope) } },
                     supportingText = props.node["supportingText"]?.let { itemScope.resolve(it).foundValue().toDisplayText() },
@@ -259,7 +259,7 @@ internal class ComponentRenderer(
 
             "Banner" -> JwBanner(text = props.text("text").orEmpty(), tone = props.tone("tone", JwTone.Info))
 
-            "EmptyState" -> JwEmptyState(title = props.text("title").orEmpty(), modifier = props.fill, description = props.text("description"))
+            "EmptyState" -> JwEmptyState(title = props.text("title").orEmpty(), modifier = props.rootModifier, description = props.text("description"))
 
             "ProgressIndicator" -> JwProgressIndicator()
         }
@@ -289,10 +289,10 @@ internal class ComponentRenderer(
 
             "TextField" -> TextField(props, enabled)
 
-            "Checkbox" -> JwCheckbox(checked = props.isTrue("value", default = false), label = props.text("label"), onCheckedChange = { props.writeLocal(JsonPrimitive(it)) }, enabled = enabled)
+            "Checkbox" -> JwCheckbox(checked = props.isTrue("value", default = false), label = props.text("label"), onCheckedChange = { props.writeLocalAndRunOnChange(JsonPrimitive(it)) }, enabled = enabled)
 
             "Switch" -> Row(horizontalArrangement = Arrangement.spacedBy(JwSpacing.medium), verticalAlignment = Alignment.CenterVertically) {
-                JwSwitch(checked = props.isTrue("value", default = false), contentDescription = props.text("label").orEmpty(), onCheckedChange = { props.writeLocal(JsonPrimitive(it)) }, enabled = enabled)
+                JwSwitch(checked = props.isTrue("value", default = false), contentDescription = props.text("label").orEmpty(), onCheckedChange = { props.writeLocalAndRunOnChange(JsonPrimitive(it)) }, enabled = enabled)
                 JwText(props.text("label").orEmpty())
             }
 
@@ -307,7 +307,7 @@ internal class ComponentRenderer(
         val field = @Composable {
             JwTextField(
                 value = props.resolve("value").foundValue().toDisplayText(),
-                onValueChange = { props.writeLocal(JsonPrimitive(it)) },
+                onValueChange = { props.writeLocalAndRunOnChange(JsonPrimitive(it)) },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = enabled,
                 placeholder = props.text("placeholder"),
@@ -331,7 +331,7 @@ internal class ComponentRenderer(
             options.forEach { option ->
                 JwMenuItem(text = option.label, selected = option.value == selected, onClick = {
                     expanded = false
-                    props.writeLocal(option.value)
+                    props.writeLocalAndRunOnChange(option.value)
                 })
             }
         }
@@ -344,7 +344,7 @@ internal class ComponentRenderer(
         JwSegmentedButtons(
             options = options,
             selected = options.firstOrNull { it.value == selected } ?: options.firstOrNull() ?: Option("", JsonNull),
-            onSelect = { props.writeLocal(it.value) },
+            onSelect = { props.writeLocalAndRunOnChange(it.value) },
             label = Option::label,
             enabled = enabled,
         )
@@ -377,16 +377,16 @@ internal class ComponentRenderer(
     }
 
     /** Whether [node] takes the space its parent leaves, so the parent gives it a weight. */
-    fun fillsSpace(node: JsonElement?): Boolean = fillsSpace(node, expanding = emptySet())
+    fun fillsSpace(node: JsonElement?): Boolean = fillsSpace(node, expandingTypes = emptySet())
 
-    private fun fillsSpace(node: JsonElement?, expanding: Set<String>): Boolean {
+    private fun fillsSpace(node: JsonElement?, expandingTypes: Set<String>): Boolean {
         val nodeObject = node as? JsonObject ?: return false
         val type = (nodeObject["type"] as? JsonPrimitive)?.contentOrNull ?: return false
         BUILT_IN_COMPONENTS_BY_NAME[type]?.let { spec ->
-            return spec.fillsSpace || (type in CONTAINERS && (nodeObject["children"] as? JsonArray).orEmpty().any { fillsSpace(it, expanding) })
+            return spec.fillsSpace || (type in CONTAINER_TYPES && (nodeObject["children"] as? JsonArray).orEmpty().any { fillsSpace(it, expandingTypes) })
         }
         val component = jsonComponents[type] ?: return false
-        return type !in expanding && fillsSpace(component["root"], expanding + type)
+        return type !in expandingTypes && fillsSpace(component["root"], expandingTypes + type)
     }
 
     @Composable
@@ -409,48 +409,48 @@ internal class ComponentRenderer(
     @Composable
     private fun Tabs(props: NodeProps) {
         val tabs = (props.node["tabs"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-        var selected by remember(props.at) { mutableIntStateOf(0) }
-        Column(props.fill) {
+        var selectedTabIndex by remember(props.at) { mutableIntStateOf(0) }
+        Column(props.rootModifier) {
             JwTabRow {
                 tabs.forEachIndexed { index, tab ->
-                    JwTab(selected = index == selected, text = props.scope.resolve(tab["title"]).foundValue().toDisplayText(), onClick = { selected = index })
+                    JwTab(selected = index == selectedTabIndex, text = props.scope.resolve(tab["title"]).foundValue().toDisplayText(), onClick = { selectedTabIndex = index })
                 }
             }
-            tabs.getOrNull(selected)?.let { tab -> Node(tab["content"], props.scope, "${props.at}/tabs/$selected/content", Modifier.weight(1f).fillMaxWidth()) }
+            tabs.getOrNull(selectedTabIndex)?.let { tab -> Node(tab["content"], props.scope, "${props.at}/tabs/$selectedTabIndex/content", Modifier.weight(1f).fillMaxWidth()) }
         }
     }
 
     @Composable
     private fun JsonComponent(component: JsonObject, props: NodeProps) {
         val scope = props.scope
-        val name = (component["component"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val componentName = (component["component"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val params = (component["params"] as? JsonObject).orEmpty().mapValues { (paramName, declaration) ->
             val argument = props.node[paramName]
             when {
                 ParamDeclaration.parse(declaration as? JsonObject).type == "action" && argument != null -> ParamValue.Action(argument, scope)
-                argument == null -> ParamValue.Value(Resolved.Found(JsonNull))
+                argument == null -> ParamValue.Value(ResolvedValue.Found(JsonNull))
                 else -> ParamValue.Value(scope.resolve(argument))
             }
         }
         val locals = scope.runtime.instanceLocals(props.at, (component["local"] as? JsonObject) ?: JsonObject(emptyMap()))
-        val inner = EvaluationScope(scope.runtime, readsData = false, locals = locals, item = null, hasItem = false, params = params)
-        Node(component["root"], inner, "${props.at} → $name/root", props.fill)
+        val componentScope = EvaluationScope(scope.runtime, readsData = false, locals = locals, item = null, hasItem = false, params = params)
+        Node(component["root"], componentScope, "${props.at} → $componentName/root", props.rootModifier)
     }
 
     /** Draws [content] with the value of [name], or the state that stands in for it: loading, failed or missing. */
     @Composable
     private fun WithValue(props: NodeProps, name: String, content: @Composable (JsonElement) -> Unit) {
         when (val resolved = props.resolve(name)) {
-            is Resolved.Found -> content(resolved.value)
+            is ResolvedValue.Found -> content(resolved.value)
 
-            is Resolved.Loading -> Row(horizontalArrangement = Arrangement.spacedBy(JwSpacing.small), verticalAlignment = Alignment.CenterVertically) {
+            is ResolvedValue.Loading -> Row(horizontalArrangement = Arrangement.spacedBy(JwSpacing.small), verticalAlignment = Alignment.CenterVertically) {
                 JwProgressIndicator()
-                JwText(text = resolved.what.replaceFirstChar(Char::uppercase) + "…", style = JwTheme.textStyles.bodySmall, color = JwTheme.colors.textSecondary)
+                JwText(text = resolved.message.replaceFirstChar(Char::uppercase) + "…", style = JwTheme.textStyles.bodySmall, color = JwTheme.colors.textSecondary)
             }
 
-            is Resolved.Failed -> JwStatusLine(text = resolved.message, tone = JwTone.Error)
+            is ResolvedValue.Failed -> JwStatusLine(text = resolved.message, tone = JwTone.Error)
 
-            is Resolved.Missing -> InlineProblem(props.scope, "${props.at}/$name", "$name: ${resolved.reason}")
+            is ResolvedValue.Missing -> InlineProblem(props.scope, "${props.at}/$name", "$name: ${resolved.reason}")
         }
     }
 
@@ -460,8 +460,8 @@ internal class ComponentRenderer(
     }
 
     @Composable
-    private fun ReportWhenMissing(scope: EvaluationScope, at: String, name: String, resolved: Resolved) {
-        if (resolved is Resolved.Missing) LaunchedEffect(at, resolved.reason) { scope.runtime.reportProblem(at, "$name: ${resolved.reason}") }
+    private fun ReportWhenMissing(scope: EvaluationScope, at: String, name: String, resolved: ResolvedValue) {
+        if (resolved is ResolvedValue.Missing) LaunchedEffect(at, resolved.reason) { scope.runtime.reportProblem(at, "$name: ${resolved.reason}") }
     }
 
     @Composable
@@ -473,7 +473,7 @@ internal class ComponentRenderer(
     private class TreeEntry(val item: JsonElement, val key: String, val depth: Int, val children: JsonArray?)
 
     private companion object {
-        val CONTAINERS = setOf("Column", "Row", "Panel")
+        val CONTAINER_TYPES = setOf("Column", "Row", "Panel")
         val LAYOUT_TYPES = setOf("Column", "Row", "SplitPane", "Tabs", "Panel", "Toolbar", "Divider")
         val COLLECTION_TYPES = setOf("KeyValueList", "Table", "Tree", "List", "CodeBlock")
         val INDICATOR_TYPES = setOf("Text", "SectionHeader", "Tag", "StatusDot", "CountBadge", "Banner", "EmptyState", "ProgressIndicator")
@@ -487,14 +487,14 @@ internal data class Option(val label: String, val value: JsonElement)
 /**
  * A component's props as they resolve in its scope.
  *
- * @property fill The modifier for the component's root: the whole space for a component that fills it.
+ * @property rootModifier The modifier for the component's root: the whole space for a component that fills it.
  */
-private class NodeProps(val node: JsonObject, val scope: EvaluationScope, val at: String, val fill: Modifier) {
-    fun resolve(name: String): Resolved = scope.resolve(node[name])
+private class NodeProps(val node: JsonObject, val scope: EvaluationScope, val at: String, val rootModifier: Modifier) {
+    fun resolve(name: String): ResolvedValue = scope.resolve(node[name])
 
-    fun text(name: String): String? = (resolve(name) as? Resolved.Found)?.value?.takeUnless { it is JsonNull }?.toDisplayText()
+    fun text(name: String): String? = (resolve(name) as? ResolvedValue.Found)?.value?.takeUnless { it is JsonNull }?.toDisplayText()
 
-    fun number(name: String): Double? = ((resolve(name) as? Resolved.Found)?.value as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.doubleOrNull
+    fun number(name: String): Double? = ((resolve(name) as? ResolvedValue.Found)?.value as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.doubleOrNull
 
     fun choice(name: String): String? = (node[name] as? JsonPrimitive)?.contentOrNull
 
@@ -503,20 +503,20 @@ private class NodeProps(val node: JsonObject, val scope: EvaluationScope, val at
     fun tone(name: String, default: JwTone): JwTone {
         val text = text(name) ?: return default
         return JwTone.entries.firstOrNull { it.name.equals(text, ignoreCase = true) } ?: run {
-            scope.runtime.reportProblem("$at/$name", "'$text' is not a tone; use one of ${TONES.joinToString()}")
+            scope.runtime.reportProblem("$at/$name", "'$text' is not a tone; use one of ${TONE_NAMES.joinToString()}")
             default
         }
     }
 
     /** The options of a Dropdown or SegmentedButtons: strings, or objects with label and value. */
-    fun options(): List<Option> = ((resolve("options") as? Resolved.Found)?.value as? JsonArray).orEmpty().map { option ->
+    fun options(): List<Option> = ((resolve("options") as? ResolvedValue.Found)?.value as? JsonArray).orEmpty().map { option ->
         val optionObject = option as? JsonObject
         val value = optionObject?.get("value") ?: option
         Option(label = (optionObject?.get("label") ?: value).toDisplayText(), value = value)
     }
 
     /** Writes [value] to the local value the `value` prop names, then runs `onChange`. */
-    fun writeLocal(value: JsonElement) {
+    fun writeLocalAndRunOnChange(value: JsonElement) {
         val path = (node["value"]?.toPropValue() as? PropValue.Bound)?.path?.takeIf { it.root == PathRoot.LOCAL } ?: return
         scope.locals[path.name.orEmpty()] = value
         node["onChange"]?.let { scope.runtime.runAction(it, scope) }
@@ -527,9 +527,9 @@ private class NodeProps(val node: JsonObject, val scope: EvaluationScope, val at
     }
 }
 
-private fun Resolved.foundValue(): JsonElement? = (this as? Resolved.Found)?.value
+private fun ResolvedValue.foundValue(): JsonElement? = (this as? ResolvedValue.Found)?.value
 
-private fun Resolved.isTruthyValue(): Boolean = (this as? Resolved.Found)?.value.isTruthy()
+private fun ResolvedValue.isTruthyValue(): Boolean = (this as? ResolvedValue.Found)?.value.isTruthy()
 
 private fun gapOf(name: String?, default: Dp): Dp = when (name) {
     "none" -> 0.dp

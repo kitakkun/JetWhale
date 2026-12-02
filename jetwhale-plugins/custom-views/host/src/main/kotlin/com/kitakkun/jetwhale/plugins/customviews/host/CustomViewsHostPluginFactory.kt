@@ -37,11 +37,11 @@ private class CustomViewsHostPlugin :
 
     override fun JetWhaleMessageHandlers.configure() {
         onEvent { event: TopicsChanged -> browser.adopt(event.catalog) }
-        onEvent { event: TopicEvent -> browser.onTopicEvent(event) }
+        onEvent { event: TopicEvent -> browser.recordTopicEventAndRefreshViews(event) }
     }
 
     override suspend fun onPrepare() {
-        browser.load()
+        browser.loadCatalog()
     }
 
     override fun onDispose() {

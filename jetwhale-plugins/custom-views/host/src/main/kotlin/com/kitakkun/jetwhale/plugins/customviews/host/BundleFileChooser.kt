@@ -5,14 +5,14 @@ import java.awt.Frame
 import java.io.File
 
 /** Asks the user where to write an exported bundle and which bundle to import, through the system file dialog. */
-internal class BundleFiles {
-    fun chooseExportFile(suggestedName: String): File? = choose(title = "Export views", mode = FileDialog.SAVE, file = suggestedName)
+internal class BundleFileChooser {
+    fun chooseExportFile(suggestedName: String): File? = chooseFile(title = "Export views", mode = FileDialog.SAVE, initialFileName = suggestedName)
 
-    fun chooseImportFile(): File? = choose(title = "Import views", mode = FileDialog.LOAD, file = "*.json")
+    fun chooseImportFile(): File? = chooseFile(title = "Import views", mode = FileDialog.LOAD, initialFileName = "*.json")
 
-    private fun choose(title: String, mode: Int, file: String): File? {
+    private fun chooseFile(title: String, mode: Int, initialFileName: String): File? {
         val dialog = FileDialog(null as Frame?, title, mode)
-        dialog.file = file
+        dialog.file = initialFileName
         dialog.isVisible = true
         val name = dialog.file ?: return null
         return File(dialog.directory, name)
