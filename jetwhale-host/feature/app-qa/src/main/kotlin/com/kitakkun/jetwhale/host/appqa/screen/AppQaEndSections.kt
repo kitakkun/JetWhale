@@ -1,0 +1,104 @@
+package com.kitakkun.jetwhale.host.appqa.screen
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import com.kitakkun.jetwhale.host.appqa.record.ItemOutcome
+import com.kitakkun.jetwhale.host.ui.JwListItem
+import com.kitakkun.jetwhale.host.ui.JwProgressIndicator
+import com.kitakkun.jetwhale.host.ui.JwSectionHeader
+import com.kitakkun.jetwhale.host.ui.JwSpacing
+import com.kitakkun.jetwhale.host.ui.JwTag
+import com.kitakkun.jetwhale.host.ui.JwTagStyle
+import com.kitakkun.jetwhale.host.ui.JwText
+import com.kitakkun.jetwhale.host.ui.JwTheme
+import com.kitakkun.jetwhale.host.ui.JwTone
+import org.jetbrains.compose.resources.stringResource
+
+/**
+ * What a run adds once its items are done: the findings, the judge's summary, the evaluator's
+ * assumptions, the coverage check, and the items that could not or need not be checked here.
+ */
+@Composable
+internal fun AppQaEndSections(sections: AppQaEndSectionsUiState, onSelectItem: (itemId: String) -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(JwSpacing.large),
+        verticalArrangement = Arrangement.spacedBy(JwSpacing.large),
+    ) {
+        if (sections.evaluating) {
+            Row(horizontalArrangement = Arrangement.spacedBy(JwSpacing.small), verticalAlignment = Alignment.CenterVertically) {
+                JwProgressIndicator()
+                JwText(text = stringResource(Res.string.app_qa_evaluating), style = JwTheme.textStyles.subtitle)
+            }
+        }
+        if (sections.findings.isNotEmpty()) {
+            EndSection(title = stringResource(Res.string.app_qa_findings)) {
+                sections.findings.forEach { finding -> AppQaFinding(finding = finding, onClick = { onSelectItem(finding.itemId) }) }
+            }
+        }
+        sections.summary?.let { summary ->
+            EndSection(title = stringResource(Res.string.app_qa_summary)) { JwText(text = summary, style = JwTheme.textStyles.body) }
+        }
+        EndList(title = stringResource(Res.string.app_qa_risks), lines = sections.risks, hideWhenEmpty = true)
+        EndList(title = stringResource(Res.string.app_qa_assumptions), lines = sections.assumptions, hideWhenEmpty = true)
+        EndSection(title = stringResource(Res.string.app_qa_uncovered_hunks)) {
+            when {
+                !sections.coverageChecked -> JwText(style = JwTheme.textStyles.bodySmall, color = JwTheme.colors.textSecondary, text = stringResource(Res.string.app_qa_coverage_not_checked))
+                sections.uncoveredHunks.isEmpty() -> JwText(style = JwTheme.textStyles.bodySmall, color = JwTheme.colors.textSecondary, text = stringResource(Res.string.app_qa_coverage_complete))
+                else -> sections.uncoveredHunks.forEach { JwText(text = it, style = JwTheme.textStyles.code) }
+            }
+        }
+        EndList(title = stringResource(Res.string.app_qa_skipped), lines = sections.skippedItems, hideWhenEmpty = false)
+        EndList(title = stringResource(Res.string.app_qa_unit_test_candidates), lines = sections.unitTestCandidates, hideWhenEmpty = false)
+    }
+}
+
+/** A flaky item without a category needs no "not yet categorized": its outcome already says flaky. */
+@Composable
+private fun AppQaFinding(finding: AppQaFindingUiState, onClick: () -> Unit) {
+    JwListItem(selected = false, onClick = onClick) {
+        JwTag(text = finding.outcome.label(), tone = finding.outcome.tone, style = JwTagStyle.Tinted)
+        Column(modifier = Modifier.weight(1f)) {
+            JwText(text = finding.title, style = JwTheme.textStyles.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val uncategorized = stringResource(Res.string.app_qa_not_categorized).takeIf { finding.category == null && finding.outcome != ItemOutcome.Flaky }
+            val categoryAndSeverity = listOfNotNull(finding.category ?: uncategorized, finding.severity).joinToString(" · ")
+            if (categoryAndSeverity.isNotEmpty()) JwText(text = categoryAndSeverity, style = JwTheme.textStyles.bodySmall, color = JwTheme.colors.textSecondary, maxLines = 1)
+            finding.disputeReason?.let { JwText(text = stringResource(Res.string.app_qa_disputed_reason, it), style = JwTheme.textStyles.bodySmall, color = JwTone.Warning.color, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+    }
+}
+
+@Composable
+private fun EndSection(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(JwSpacing.extraSmall)) {
+        JwSectionHeader(title = title, contentPadding = PaddingValues())
+        content()
+    }
+}
+
+@Composable
+private fun EndList(title: String, lines: List<String>, hideWhenEmpty: Boolean) {
+    if (lines.isEmpty() && hideWhenEmpty) return
+    EndSection(title = title) {
+        if (lines.isEmpty()) JwText(style = JwTheme.textStyles.bodySmall, color = JwTheme.colors.textSecondary, text = stringResource(Res.string.app_qa_nothing_here))
+        lines.forEach { JwText(text = "• $it", style = JwTheme.textStyles.body) }
+    }
+}
+
+@Preview
+@Composable
+private fun AppQaEndSectionsPreview() {
+    JwTheme(darkTheme = false) {
+        AppQaEndSections(sections = AppQaPreviewUiStates.endSections, onSelectItem = {})
+    }
+}

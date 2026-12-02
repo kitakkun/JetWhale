@@ -1,0 +1,107 @@
+package com.kitakkun.jetwhale.host.appqa.screen
+
+import com.kitakkun.jetwhale.host.appqa.record.ItemOutcome
+import com.kitakkun.jetwhale.host.appqa.record.RunPhase
+import com.kitakkun.jetwhale.host.appqa.record.StopReason
+import com.kitakkun.jetwhale.host.appqa.record.StopRecord
+import com.kitakkun.jetwhale.host.appqa.report.Disputes
+import com.kitakkun.jetwhale.host.appqa.report.Evaluation
+import com.kitakkun.jetwhale.host.appqa.report.ItemDispute
+import com.kitakkun.jetwhale.host.appqa.report.ItemEvaluation
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class AppQaRunUiStatesTest {
+    @Test
+    fun `a failure shows the evaluator's category, without a label that only repeats it`() {
+        val record = runRecord(RunPhase.Done, listOf(itemRecord("cancel", ItemOutcome.Failed, steps = emptyList(), hypothesis = null)))
+        val evaluation = Evaluation(items = listOf(ItemEvaluation(id = "orders/cancel", category = "bug", severity = "major")))
+
+        val run = runSnapshot(record, evaluation, disputes = null).toUiState(selectedItemId = "orders/cancel", nowEpochMillis = 0L)
+
+        assertEquals("bug", run.items.single().category)
+        assertEquals("major", run.selectedItem?.severity)
+    }
+
+    @Test
+    fun `a label that says more than its category is named as the label`() {
+        val record = runRecord(RunPhase.Done, listOf(itemRecord("cancel", ItemOutcome.Failed, steps = emptyList(), hypothesis = null)))
+        val evaluation = Evaluation(items = listOf(ItemEvaluation(id = "orders/cancel", category = "ux-concern")))
+
+        assertEquals("ux-concern (label: design)", runSnapshot(record, evaluation, disputes = null).toUiState(selectedItemId = null, nowEpochMillis = 0L).items.single().category)
+    }
+
+    @Test
+    fun `findings include a stopped item the evaluator categorized and a disputed one, worst first`() {
+        val record = runRecord(
+            RunPhase.Done,
+            listOf(
+                itemRecord("passed", ItemOutcome.Passed, steps = emptyList(), hypothesis = null),
+                itemRecord("failed", ItemOutcome.Failed, steps = emptyList(), hypothesis = null),
+                itemRecord("stopped", ItemOutcome.Stopped, steps = emptyList(), hypothesis = null),
+                itemRecord("disputed", ItemOutcome.Stopped, steps = emptyList(), hypothesis = null),
+            ),
+        )
+        val evaluation = Evaluation(items = listOf(ItemEvaluation(id = "orders/stopped", category = "bug", severity = "major")))
+        val disputes = Disputes(items = listOf(ItemDispute(id = "orders/disputed", reason = "the spec moved the button")))
+
+        val run = runSnapshot(record, evaluation, disputes).toUiState(selectedItemId = "orders/disputed", nowEpochMillis = 0L)
+        val findings = run.endSections.findings
+
+        assertEquals(listOf("orders/stopped", "orders/failed", "orders/disputed"), findings.map(AppQaFindingUiState::itemId))
+        assertEquals("bug", findings.first().category)
+        assertEquals("the spec moved the button", findings.last().disputeReason)
+        assertTrue(run.items.single { it.itemId == "orders/disputed" }.disputed)
+        assertEquals("the spec moved the button", run.selectedItem?.disputeReason)
+    }
+
+    @Test
+    fun `a stop is spelled as run json spells it`() {
+        val step = stepRecord(evidence = emptyList()).copy(stop = StopRecord(reason = StopReason.UntilTimeout, message = "waited 5 s", candidates = emptyList()))
+        val record = runRecord(RunPhase.Done, listOf(itemRecord("send", ItemOutcome.Stopped, steps = listOf(step), hypothesis = null)))
+
+        val item = assertNotNull(runSnapshot(record, evaluation = null, disputes = null).toUiState(selectedItemId = "orders/send", nowEpochMillis = 0L).selectedItem)
+
+        assertEquals("until-timeout: waited 5 s", item.steps.single().stop)
+    }
+
+    @Test
+    fun `the end sections are still to come until the run is done`() {
+        val items = listOf(itemRecord("cancel", ItemOutcome.Passed, steps = emptyList(), hypothesis = null))
+
+        assertTrue(runSnapshot(runRecord(RunPhase.Evaluating, items), evaluation = null, disputes = null).toUiState(selectedItemId = null, nowEpochMillis = 0L).endSections.evaluating)
+        assertFalse(runSnapshot(runRecord(RunPhase.Done, items), evaluation = null, disputes = null).toUiState(selectedItemId = null, nowEpochMillis = 0L).endSections.evaluating)
+    }
+
+    @Test
+    fun `a live run counts its elapsed time up to now`() {
+        val record = runRecord(RunPhase.Running, listOf(itemRecord("cancel", ItemOutcome.Running, steps = emptyList(), hypothesis = null)))
+
+        assertEquals(5_000L, runSnapshot(record, evaluation = null, disputes = null).toUiState(selectedItemId = null, nowEpochMillis = 1_005_000L).elapsedMillis)
+    }
+
+    @Test
+    fun `evidence is grouped by actor and then by provider, with images apart from the rest`() {
+        val step = stepRecord(
+            evidence = listOf(
+                evidenceRecord(actor = "alice", providerId = "mirror", mediaType = "image/png", path = "evidence/alice.png"),
+                evidenceRecord(actor = "alice", providerId = "network", mediaType = "text/plain", path = null),
+                evidenceRecord(actor = "bob", providerId = "mirror", mediaType = "image/png", path = "/elsewhere/bob.png"),
+            ),
+        )
+        val record = runRecord(RunPhase.Done, listOf(itemRecord("send", ItemOutcome.Failed, steps = listOf(step), hypothesis = null)))
+
+        val item = assertNotNull(runSnapshot(record, evaluation = null, disputes = null).toUiState(selectedItemId = "orders/send", nowEpochMillis = 0L).selectedItem)
+        val evidence = item.steps.single().evidence
+
+        assertEquals(listOf("alice", "bob"), evidence.map(AppQaActorEvidenceUiState::actor))
+        val aliceProviderEvidence = evidence.first().providerEvidence
+        assertEquals(listOf("mirror", "network"), aliceProviderEvidence.map(AppQaProviderEvidenceUiState::providerIdWithVersion))
+        assertEquals(FIXTURE_RUN_DIRECTORY.resolve("evidence/alice.png").toString(), aliceProviderEvidence.first().images.single().file)
+        assertEquals("log line", aliceProviderEvidence.last().entries.single().body)
+        assertEquals("/elsewhere/bob.png", evidence.last().providerEvidence.single().images.single().file)
+    }
+}
