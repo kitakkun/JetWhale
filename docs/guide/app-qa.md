@@ -70,8 +70,9 @@ confirm it, the writer adds up to `probes.maxItems` (default 5) of them: repeate
 leaving mid-flow, empty or invalid input, a dependency failing or slow. Each carries a `hypothesis`,
 one sentence of what might break. Where the spec says nothing, a probe expects only what must hold
 anyway: the UI still responds, nothing is lost or duplicated, a failure is shown to the user. An app
-whose session ends during an item fails it with `session-ended`. `"probes": {"enabled": false}` in
-the config turns them off.
+whose session ends during an item fails it with `session-ended`, and its actor is bound again,
+through its `launch`, before its next item. `"probes": {"enabled": false}` in the config turns them
+off.
 
 ## Outcomes and verdict
 
@@ -124,8 +125,9 @@ jetwhale --app-qa-run .jetwhale/app-qa/scenarios --app-qa-diff change.diff --app
 ```
 
 `--app-qa-run` takes a scenario file or directory and can be repeated; every path joins one run. It
-runs the config's `setup` and `launch`, waits until every actor has a session, runs, writes the
-report and exits `0` verified, `1` failed, `2` incomplete, `3` when the scenarios do not validate.
+runs the config's `setup`, waits for the app of every actor without a `launch` (an actor's own
+`launch` runs once one of its items is to run), runs, writes the report and exits `0` verified, `1`
+failed, `2` incomplete, `3` when the scenarios do not validate.
 `--app-qa-report <run directory>` writes a finished run's report again, for example after agents
 added their files.
 

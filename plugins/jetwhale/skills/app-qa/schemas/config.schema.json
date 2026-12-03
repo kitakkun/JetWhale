@@ -18,7 +18,7 @@
         "unevaluatedProperties": false
       }
     },
-    "session": { "type": "object", "additionalProperties": false, "properties": { "waitMillis": { "type": "integer", "minimum": 1, "description": "How long --app-qa-run waits for every actor's session. Default 120000." } } },
+    "session": { "type": "object", "additionalProperties": false, "properties": { "waitMillis": { "type": "integer", "minimum": 1, "description": "How long --app-qa-run waits, after its setup, for the app of every actor without a launch. Default 120000." } } },
     "steps": { "type": "object", "additionalProperties": false, "properties": { "timeoutMillis": { "type": "integer", "minimum": 1, "description": "A step's timeout unless it sets its own, given to each of its action, wait and expectations. Default 5000; 6 × it is an HTTP op's default." },
         "uiQuietMillis": { "type": "integer", "minimum": 0, "description": "After an action, how long the node tree has to stay unchanged before the next selector or check, within the step's timeout. 0 settles after one look. Default 300." } } },
     "capabilities": { "type": "array", "items": { "type": "string" }, "description": "Capabilities this environment declares, such as platform:android. A declared platform stands only for actors whose app reports none." },
