@@ -44,6 +44,16 @@ class ScenarioRevisionCheckTest {
     }
 
     @Test
+    fun `changing a tap's node selector is allowed, and moving a tap at fixed coordinates is rejected`() {
+        val tapOnNode = original.replace("{\"node\": {\"text\": \"Go\"}, \"action\": \"Click\"}", "{\"tap\": {\"node\": {\"text\": \"Go\"}}}")
+        val tapWithChangedSelector = tapOnNode.replace("{\"tap\": {\"node\": {\"text\": \"Go\"}}}", "{\"tap\": {\"node\": {\"testTag\": \"go\"}}}")
+        val tapAtPoint = original.replace("{\"node\": {\"text\": \"Go\"}, \"action\": \"Click\"}", "{\"tap\": {\"x\": 10, \"y\": 20}}")
+
+        assertEquals(emptyList(), check.problemsOf(Json.parseToJsonElement(tapOnNode), Json.parseToJsonElement(tapWithChangedSelector)))
+        assertTrue(check.problemsOf(Json.parseToJsonElement(tapAtPoint), Json.parseToJsonElement(tapAtPoint.replace("\"y\": 20", "\"y\": 40"))).any { "an action ('do')" in it.message })
+    }
+
+    @Test
     fun `changing an expect is rejected`() {
         val revised = original.replace("\"testTag\": \"done\"", "\"testTag\": \"anything\"")
 

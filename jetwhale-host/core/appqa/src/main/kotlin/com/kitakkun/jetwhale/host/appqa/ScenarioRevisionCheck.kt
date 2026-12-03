@@ -65,8 +65,19 @@ class ScenarioRevisionCheck {
         /** [condition] with the actor it is checked on spelled out: when it names none, [step]'s actor. */
         fun conditionWithActorOf(step: JsonObject, condition: JsonElement): JsonElement = if (condition is JsonObject && "on" !in condition) JsonObject(condition + ("on" to (step["on"] ?: defaultActor))) else condition
 
-        /** What [step]'s action does and on which actor, with its node selector left out; null when it has none. */
-        fun actionOf(step: JsonObject): JsonElement? = step["do"]?.let { action -> if (action is JsonObject) JsonObject(action - "node" + ("on" to (step["on"] ?: defaultActor))) else action }
+        /**
+         * What [step]'s action does and on which actor, with its node selector left out, whether the
+         * action's own or a tap's; null when it has none. A tap at fixed coordinates keeps them.
+         */
+        fun actionOf(step: JsonObject): JsonElement? = step["do"]?.let { action ->
+            if (action is JsonObject) {
+                val tap = action["tap"]
+                val actionWithoutSelector = if (tap is JsonObject) action + ("tap" to JsonObject(tap - "node")) else action - "node"
+                JsonObject(actionWithoutSelector + ("on" to (step["on"] ?: defaultActor)))
+            } else {
+                action
+            }
+        }
 
         /** What [step]'s `until` waits for, with its node selector left out; null when it has none. */
         fun waitedForBy(step: JsonObject): JsonElement? = step["until"]?.let { conditionWithActorOf(step, it) }?.let { until -> if (until is JsonObject) JsonObject(until - "node") else until }
