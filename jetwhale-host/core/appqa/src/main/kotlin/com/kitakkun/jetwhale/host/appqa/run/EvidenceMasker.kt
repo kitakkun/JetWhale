@@ -13,7 +13,9 @@ private const val MASK = "***"
  * Masks what a run writes down: the secrets it resolved, the config's header names, JSON keys and
  * JSON Pointers, and its patterns. Masking cannot be turned off.
  *
- * A string that holds JSON, such as an HTTP body, is masked as JSON and written back as text.
+ * A string that holds JSON, such as an HTTP body, is masked as JSON and written back as text. Secrets
+ * and patterns are masked in JSON keys as well as values; the config's names and JSON Pointers are
+ * matched against the keys as they were.
  */
 class EvidenceMasker(
     private val rules: MaskingRules,
@@ -41,16 +43,14 @@ class EvidenceMasker(
     private fun mask(element: JsonElement, at: String, pointers: Set<String>): JsonElement {
         if (at in pointers) return JsonPrimitive(MASK)
         return when (element) {
-            is JsonObject -> JsonObject(
-                element.mapValues { (key, value) ->
-                    val childAt = "$at/${pointerTokenOf(key)}"
-                    when {
-                        key in rules.jsonFields || childAt in pointers -> JsonPrimitive(MASK)
-                        key == "headers" && value is JsonObject -> maskHeaders(value, childAt, pointers)
-                        else -> mask(value, childAt, pointers)
-                    }
-                },
-            )
+            is JsonObject -> maskEntries(element) { key, value ->
+                val childAt = "$at/${pointerTokenOf(key)}"
+                when {
+                    key in rules.jsonFields || childAt in pointers -> JsonPrimitive(MASK)
+                    key == "headers" && value is JsonObject -> maskHeaders(value, childAt, pointers)
+                    else -> mask(value, childAt, pointers)
+                }
+            }
 
             is JsonArray -> JsonArray(element.mapIndexed { index, value -> mask(value, "$at/$index", pointers) })
 
@@ -61,9 +61,25 @@ class EvidenceMasker(
         }
     }
 
-    private fun maskHeaders(headers: JsonObject, at: String, pointers: Set<String>): JsonObject = JsonObject(
-        headers.mapValues { (name, value) -> if (name.lowercase() in rules.headers) JsonPrimitive(MASK) else mask(value, "$at/${pointerTokenOf(name)}", pointers) },
-    )
+    private fun maskHeaders(headers: JsonObject, at: String, pointers: Set<String>): JsonObject = maskEntries(headers) { name, value ->
+        if (name.lowercase() in rules.headers) JsonPrimitive(MASK) else mask(value, "$at/${pointerTokenOf(name)}", pointers)
+    }
+
+    /**
+     * [jsonObject] with each key masked as text and each value as [maskValue] gives it for the key as it
+     * was. A masked key that another entry already took gets a `#2`, `#3`… suffix, so no entry is lost.
+     */
+    private fun maskEntries(jsonObject: JsonObject, maskValue: (key: String, value: JsonElement) -> JsonElement): JsonObject {
+        val maskedEntries = linkedMapOf<String, JsonElement>()
+        jsonObject.forEach { (key, value) ->
+            val maskedKey = maskText(key)
+            var freeKey = maskedKey
+            var suffix = 2
+            while (freeKey in maskedEntries) freeKey = "$maskedKey#${suffix++}"
+            maskedEntries[freeKey] = maskValue(key, value)
+        }
+        return JsonObject(maskedEntries)
+    }
 
     private fun maskStringValue(text: String): String {
         val trimmed = text.trimStart()

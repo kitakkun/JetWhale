@@ -43,6 +43,14 @@ class ScenarioRevisionCheckTest {
     }
 
     @Test
+    fun `changing the device an actor binds to is rejected`() {
+        val withActor = original.replace("{\"items\":", "{\"actors\": {\"app\": {\"deviceName\": \"Pixel 7\"}}, \"items\":")
+        val revised = withActor.replace("Pixel 7", "Pixel 9")
+
+        assertEquals(listOf("/actors"), check.problemsOf(Json.parseToJsonElement(withActor), Json.parseToJsonElement(revised)).map(DocumentProblem::at))
+    }
+
+    @Test
     fun `removing an action, or changing what it does, is rejected`() {
         val withoutTheClick = original.replace("{\"do\": {\"node\": {\"text\": \"Go\"}, \"action\": \"Click\"}, \"expect\"", "{\"expect\"")
         val longClickInstead = original.replace("\"action\": \"Click\"", "\"action\": \"LongClick\"")

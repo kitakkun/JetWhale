@@ -14,7 +14,8 @@ import kotlinx.serialization.json.JsonPrimitive
  * stay as written and in the order they run; only the node an `expect` looks at may be selected
  * differently, except for one that expects the node `absent`, whose selector is what it expects gone.
  * So do where that came from (`source`), where it starts (`given`), whether it runs at all
- * (`requires`, `skip`) and the items themselves.
+ * (`requires`, `skip`), the items themselves and the scenario's `actors`, which say which app and
+ * device each actor drives.
  */
 class ScenarioRevisionCheck {
     fun problemsOf(original: JsonElement, revised: JsonElement): List<DocumentProblem> {
@@ -22,7 +23,10 @@ class ScenarioRevisionCheck {
         val revisedItems = itemsById(revised)
         val added = revisedItems.keys - originalItems.keys
         val removed = originalItems.keys - revisedItems.keys
-        return added.map { DocumentProblem("/items", "a revision cannot add item '$it'") } +
+        val actorsProblem = DocumentProblem("/actors", "a revision cannot change 'actors': which app or device an actor drives is the project's setting, so a wrong binding is fixed in config.json or the committed scenario")
+            .takeIf { (original as? JsonObject)?.get("actors") != (revised as? JsonObject)?.get("actors") }
+        return listOfNotNull(actorsProblem) +
+            added.map { DocumentProblem("/items", "a revision cannot add item '$it'") } +
             removed.map { DocumentProblem("/items", "a revision cannot remove item '$it'") } +
             (originalItems.keys intersect revisedItems.keys).flatMap { id -> itemProblems(id, originalItems.getValue(id), revisedItems.getValue(id)) }
     }

@@ -101,6 +101,16 @@ class VerdictAndCoverageTest {
         assertEquals(listOf("db/notes.sql:1-2", "db/notes.sql:10-10"), parseUnifiedDiff(diff).map(DiffHunk::label))
     }
 
+    @Test
+    fun `a path git writes in quotes with escapes, or ends with a tab, is read as the path itself`() {
+        val escapedJapanesePath = "docs/\\346\\227\\245\\346\\234\\254\\350\\252\\236.md"
+        val diff = "--- \"a/$escapedJapanesePath\"\n+++ \"b/$escapedJapanesePath\"\n@@ -1 +1 @@\n-a\n+b\n" +
+            "--- a/app/my screen.kt\t\n+++ b/app/my screen.kt\t\n@@ -1 +1 @@\n-a\n+b\n" +
+            "--- \"a/app/tab\\there.kt\"\n+++ /dev/null\n@@ -1 +0,0 @@\n-a"
+
+        assertEquals(listOf("docs/日本語.md:1-1", "app/my screen.kt:1-1", "app/tab\there.kt:1-1"), parseUnifiedDiff(diff).map(DiffHunk::label))
+    }
+
     private fun diffOf(vararg paths: String) = paths.joinToString("\n") { path -> "--- a/$path\n+++ b/$path\n@@ -0,0 +1,3 @@\n+a\n+b\n+c" }
 
     private fun scenario(vararg itemSourcePaths: Pair<String, String>) = Scenario(

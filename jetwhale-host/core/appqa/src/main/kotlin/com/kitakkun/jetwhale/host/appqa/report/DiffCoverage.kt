@@ -8,6 +8,7 @@ import com.kitakkun.jetwhale.host.appqa.record.ItemRecord
 import com.kitakkun.jetwhale.host.appqa.scenario.Scenario
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioSource
 import com.kitakkun.jetwhale.host.appqa.scenario.TestCitation
+import java.io.ByteArrayOutputStream
 
 /**
  * A hunk of a unified diff, located by the lines it changes on the new side. A file the change deletes
@@ -45,12 +46,44 @@ private class UnifiedDiffReader {
                 }
             }
 
-            line.startsWith("--- ") -> oldPath = line.removePrefix("--- ").removePrefix("a/").takeUnless { it == "/dev/null" }
+            line.startsWith("--- ") -> oldPath = headerPathOf(line.removePrefix("--- ")).takeUnless { it == "/dev/null" }?.removePrefix("a/")
 
-            line.startsWith("+++ ") -> newPath = line.removePrefix("+++ ").removePrefix("b/").takeUnless { it == "/dev/null" }
+            line.startsWith("+++ ") -> newPath = headerPathOf(line.removePrefix("+++ ")).takeUnless { it == "/dev/null" }?.removePrefix("b/")
 
             line.startsWith("@@") -> HUNK_HEADER.find(line)?.let(::startHunk)
         }
+    }
+
+    /**
+     * The path a `---` or `+++` header names. git ends the header with a tab when the path holds a
+     * space, and writes a path with other special characters, non-ASCII ones included, in double
+     * quotes with C escapes, each byte of a multi-byte UTF-8 character as `\ooo`.
+     */
+    private fun headerPathOf(headerText: String): String {
+        val path = headerText.substringBefore('\t')
+        if (path.length < 2 || !path.startsWith('"') || !path.endsWith('"')) return path
+        val decodedBytes = ByteArrayOutputStream()
+        var index = 1
+        while (index < path.length - 1) {
+            val charAfterBackslash = path[index + 1].takeIf { path[index] == '\\' }
+            when {
+                charAfterBackslash == null -> {
+                    decodedBytes.writeBytes(path[index].toString().toByteArray())
+                    index += 1
+                }
+
+                charAfterBackslash in '0'..'7' -> {
+                    decodedBytes.write(path.substring(index + 1, index + 4).toInt(8))
+                    index += 4
+                }
+
+                else -> {
+                    decodedBytes.write((C_ESCAPED_CHARS[charAfterBackslash] ?: charAfterBackslash).code)
+                    index += 2
+                }
+            }
+        }
+        return decodedBytes.toString(Charsets.UTF_8)
     }
 
     private fun startHunk(header: MatchResult) {
@@ -68,6 +101,9 @@ private class UnifiedDiffReader {
 }
 
 private val HUNK_HEADER = Regex("^@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@")
+
+/** The C escapes git writes in a quoted path for characters that are not themselves after the backslash. */
+private val C_ESCAPED_CHARS = mapOf('a' to '\u0007', 'b' to '\b', 'f' to '\u000c', 'n' to '\n', 'r' to '\r', 't' to '\t', 'v' to '\u000b')
 
 /**
  * Decides, hunk by hunk, whether the run verified the change: a hunk is covered when an item that

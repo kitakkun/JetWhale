@@ -37,6 +37,20 @@ class EvidenceMaskerTest {
     }
 
     @Test
+    fun `a secret or a pattern in a JSON key is masked, two keys that mask alike both stay, and a field rule still sees the key as it was`() {
+        val emailResolver = TemplateResolver(environmentVariables = mapOf("ALICE_EMAIL" to "alice@example.com", "BOB_EMAIL" to "bob@example.com"), accounts = emptyMap())
+        val fieldMasker = EvidenceMasker(MaskingRules(headers = emptySet(), jsonFields = setOf("alice@example.com"), jsonPointers = emptyList(), patterns = listOf(Regex("\\d{4}-\\d{4}"))), emailResolver::resolvedSecrets)
+        emailResolver.resolve(TemplatedText("\${env.ALICE_EMAIL} \${env.BOB_EMAIL}"), ResolutionScope.Scenario)
+
+        val masked = fieldMasker.maskJson(
+            Json.parseToJsonElement("""{"users": {"alice@example.com": "admin", "bob@example.com": "viewer"}, "body": "{\"1234-5678\": 1}"}"""),
+            providerId = null,
+        )
+
+        assertEquals("""{"users":{"***":"***","***#2":"viewer"},"body":"{\"***\":1}"}""", masked.toString())
+    }
+
+    @Test
     fun `headers, fields, pointers and patterns are masked in JSON, including JSON inside a body string`() {
         val masked = masker.maskJson(
             Json.parseToJsonElement(
