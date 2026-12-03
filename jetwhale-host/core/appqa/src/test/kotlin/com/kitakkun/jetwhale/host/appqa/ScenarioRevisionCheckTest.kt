@@ -54,6 +54,18 @@ class ScenarioRevisionCheckTest {
     }
 
     @Test
+    fun `moving an expect ahead of the action it followed is rejected`() {
+        val expectThenClick = """
+            {"items": [{"id": "a", "source": [{"spec": "s#1"}], "given": ["home"],
+              "steps": [{"expect": [{"node": {"testTag": "done"}}]}, {"do": {"node": {"text": "Go"}, "action": "Click"}}]}]}
+        """.trimIndent()
+
+        val problems = check.problemsOf(Json.parseToJsonElement(original), Json.parseToJsonElement(expectThenClick))
+
+        assertEquals(listOf("a revision cannot move an 'expect' of item 'a' before or after a 'do' or 'until' it followed or preceded"), problems.map(DocumentProblem::message))
+    }
+
+    @Test
     fun `changing an expect is rejected`() {
         val revised = original.replace("\"testTag\": \"done\"", "\"testTag\": \"anything\"")
 

@@ -10,9 +10,9 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * Checks that a supervisor's revision of a scenario changes only how an item is reached: its
  * selectors, timeouts and inserted navigation steps. What it does (each `do`), what it waits for
- * (each `until`), what it checks (`expect`), where that came from (`source`), where it starts
- * (`given`) and whether it runs at all (`requires`, `skip`) stay as written, as do the items
- * themselves.
+ * (each `until`) and what it checks (`expect`) stay as written and in the order they run; so do
+ * where that came from (`source`), where it starts (`given`), whether it runs at all (`requires`,
+ * `skip`) and the items themselves.
  */
 class ScenarioRevisionCheck {
     fun problemsOf(original: JsonElement, revised: JsonElement): List<DocumentProblem> {
@@ -25,19 +25,40 @@ class ScenarioRevisionCheck {
             (originalItems.keys intersect revisedItems.keys).flatMap { id -> itemProblems(id, originalItems.getValue(id), revisedItems.getValue(id)) }
     }
 
-    private fun itemProblems(id: String, original: IndexedItem, revised: IndexedItem): List<DocumentProblem> = buildList {
-        UNREVISABLE_ITEM_KEYS.filter { original.item[it] != revised.item[it] }.forEach { key ->
-            add(DocumentProblem("/items/${revised.index}/$key", "a revision cannot change '$key' of item '$id'"))
+    private fun itemProblems(id: String, original: IndexedItem, revised: IndexedItem): List<DocumentProblem> = UNREVISABLE_ITEM_KEYS.filter { original.item[it] != revised.item[it] }.map { key ->
+        DocumentProblem("/items/${revised.index}/$key", "a revision cannot change '$key' of item '$id'")
+    } + stepProblems(id, original, revised)
+
+    /** What the revision changed in the item's actions, waits and expectations; a change of their order only when nothing else changed. */
+    private fun stepProblems(id: String, original: IndexedItem, revised: IndexedItem): List<DocumentProblem> {
+        val at = "/items/${revised.index}/steps"
+        val changeProblems = listOfNotNull(
+            DocumentProblem(at, "a revision cannot change, add or remove an 'expect' of item '$id'; report a wrong expectation as disputed instead")
+                .takeIf { expectationsOf(original) != expectationsOf(revised) },
+            DocumentProblem(at, "a revision cannot change what an 'until' of item '$id' waits for, only its selector; an inserted step without 'expect' may wait for something new")
+                .takeUnless { keepsOriginalPartsInOrder(original, revised, IndexedItem::waitedForBy) },
+            DocumentProblem(at, "a revision cannot remove or change an action ('do') of item '$id', only its selector; an inserted step without 'expect' may act")
+                .takeUnless { keepsOriginalPartsInOrder(original, revised, IndexedItem::actionOf) },
+        )
+        return changeProblems.ifEmpty {
+            listOfNotNull(
+                DocumentProblem(at, "a revision cannot move an 'expect' of item '$id' before or after a 'do' or 'until' it followed or preceded")
+                    .takeUnless { keepsOrderOfActionsWaitsAndExpectations(original, revised) },
+            )
         }
-        if (expectationsOf(original) != expectationsOf(revised)) {
-            add(DocumentProblem("/items/${revised.index}/steps", "a revision cannot change, add or remove an 'expect' of item '$id'; report a wrong expectation as disputed instead"))
+    }
+
+    /**
+     * Each action, wait and expectation of the original keeps its place relative to the others in the
+     * revision, so an expectation still checks what follows the same actions.
+     */
+    private fun keepsOrderOfActionsWaitsAndExpectations(original: IndexedItem, revised: IndexedItem): Boolean {
+        val originalParts = original.steps.flatMap(original::orderedPartsOf)
+        var matchedPartCount = 0
+        revised.steps.flatMap(revised::orderedPartsOf).forEach { part ->
+            if (matchedPartCount < originalParts.size && part == originalParts[matchedPartCount]) matchedPartCount++
         }
-        if (!keepsOriginalPartsInOrder(original, revised, IndexedItem::waitedForBy)) {
-            add(DocumentProblem("/items/${revised.index}/steps", "a revision cannot change what an 'until' of item '$id' waits for, only its selector; an inserted step without 'expect' may wait for something new"))
-        }
-        if (!keepsOriginalPartsInOrder(original, revised, IndexedItem::actionOf)) {
-            add(DocumentProblem("/items/${revised.index}/steps", "a revision cannot remove or change an action ('do') of item '$id', only its selector; an inserted step without 'expect' may act"))
-        }
+        return matchedPartCount == originalParts.size
     }
 
     /**
@@ -81,6 +102,12 @@ class ScenarioRevisionCheck {
 
         /** What [step]'s `until` waits for, with its node selector left out; null when it has none. */
         fun waitedForBy(step: JsonObject): JsonElement? = step["until"]?.let { conditionWithActorOf(step, it) }?.let { until -> if (until is JsonObject) JsonObject(until - "node") else until }
+
+        /** [step]'s action, wait and expectations in the order they run, each keyed by its kind. */
+        fun orderedPartsOf(step: JsonObject): List<JsonElement> = listOfNotNull(
+            actionOf(step)?.let { JsonObject(mapOf("do" to it)) },
+            waitedForBy(step)?.let { JsonObject(mapOf("until" to it)) },
+        ) + (step["expect"] as? JsonArray).orEmpty().map { JsonObject(mapOf("expect" to conditionWithActorOf(step, it))) }
     }
 
     private fun itemsById(document: JsonElement): Map<String, IndexedItem> {

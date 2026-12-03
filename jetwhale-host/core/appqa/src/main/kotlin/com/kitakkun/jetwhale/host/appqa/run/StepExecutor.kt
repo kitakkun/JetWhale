@@ -239,13 +239,15 @@ class StepExecutor(
         capture.name to masker.maskText(value)
     }.toMap()
 
+    /** Keeps the evidence the config leaves on; the files a provider wrote for evidence it turned off are deleted. */
     private suspend fun collectEvidence(actors: List<String>, binding: StepBinding, startedAt: Long, evidenceDirectory: Path): List<EvidenceRecord> {
         if (!evidenceSettings.enabled) return emptyList()
         return actors.flatMap { actor ->
             val directory = Files.createDirectories(evidenceDirectory.resolve(actor))
-            binding.targetOf(actor)?.collectEvidence(startedAt, System.currentTimeMillis(), directory).orEmpty()
-                .filter { it.providerId !in evidenceSettings.disabledProviderIds && it.kind !in evidenceSettings.disabledKinds }
-                .map { it.writeMaskedToFile(actor, directory) }
+            val (keptEvidence, disabledEvidence) = binding.targetOf(actor)?.collectEvidence(startedAt, System.currentTimeMillis(), directory).orEmpty()
+                .partition { it.providerId !in evidenceSettings.disabledProviderIds && it.kind !in evidenceSettings.disabledKinds }
+            disabledEvidence.forEach { evidence -> evidence.file?.let(Files::deleteIfExists) }
+            keptEvidence.map { it.writeMaskedToFile(actor, directory) }
         }
     }
 

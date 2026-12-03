@@ -54,7 +54,10 @@ class EvidenceMasker(
 
             is JsonArray -> JsonArray(element.mapIndexed { index, value -> mask(value, "$at/$index", pointers) })
 
-            is JsonPrimitive -> if (element.isString) JsonPrimitive(maskStringValue(element.content)) else element
+            is JsonPrimitive -> when {
+                element.isString -> JsonPrimitive(maskStringValue(element.content))
+                else -> maskText(element.content).let { masked -> if (masked == element.content) element else JsonPrimitive(masked) }
+            }
         }
     }
 

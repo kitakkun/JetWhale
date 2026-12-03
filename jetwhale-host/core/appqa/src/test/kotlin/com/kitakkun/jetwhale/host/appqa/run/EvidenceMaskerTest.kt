@@ -26,6 +26,17 @@ class EvidenceMaskerTest {
     }
 
     @Test
+    fun `a secret that appears as a JSON number is masked, and other numbers keep their type`() {
+        val pinResolver = TemplateResolver(environmentVariables = mapOf("PIN" to "734921"), accounts = emptyMap())
+        val pinMasker = EvidenceMasker(MaskingRules(headers = emptySet(), jsonFields = emptySet(), jsonPointers = emptyList(), patterns = emptyList()), pinResolver::resolvedSecrets)
+        pinResolver.resolve(TemplatedText("\${env.PIN}"), ResolutionScope.Scenario)
+
+        val masked = pinMasker.maskJson(Json.parseToJsonElement("""{"code": 734921, "attempts": 3}"""), providerId = null)
+
+        assertEquals("""{"code":"***","attempts":3}""", masked.toString())
+    }
+
+    @Test
     fun `headers, fields, pointers and patterns are masked in JSON, including JSON inside a body string`() {
         val masked = masker.maskJson(
             Json.parseToJsonElement(

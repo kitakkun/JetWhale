@@ -122,11 +122,12 @@ class OperationRunner(
 
     private fun blocked(label: String, reason: String): OperationOutcome {
         val now = System.currentTimeMillis()
+        val maskedReason = masker.maskText(reason)
         return OperationOutcome(
             succeeded = false,
-            output = buildJsonObject { put("error", reason) },
-            record = OpRunRecord(label = label, startedAtEpochMillis = now, endedAtEpochMillis = now, succeeded = false, request = null, output = JsonPrimitive(reason)),
-            blockedReason = reason,
+            output = buildJsonObject { put("error", maskedReason) },
+            record = OpRunRecord(label = label, startedAtEpochMillis = now, endedAtEpochMillis = now, succeeded = false, request = null, output = JsonPrimitive(maskedReason)),
+            blockedReason = maskedReason,
         )
     }
 }

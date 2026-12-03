@@ -113,6 +113,19 @@ class PreflightTest {
         assertEquals(listOf(DEVICE_SERIAL), fixes.addedDeviceSerials)
     }
 
+    @Test
+    fun `a plugin that only a given state's recipe uses is turned on too`() = runTest {
+        val stateConfig = assertNotNull(
+            AppQaConfigReader().read(Json.parseToJsonElement("""{"formatVersion": 1, "states": {"home": {"recipe": [{"steps": [{"do": {"node": {"testTag": "home"}, "action": "Click"}}]}]}}}""")).value,
+        )
+        val fixes = PluginEnablingPreflightFixes()
+        val preflight = preflightWith(binder = { bindings -> bound(bindings.keys) }, fixes = fixes, config = stateConfig, commandsAllowed = false)
+
+        preflight.runChecks(listOf(scenarioReachingHomeState()))
+
+        assertEquals(setOf("com.kitakkun.jetwhale.semantics"), fixes.enabledPluginIds)
+    }
+
     private fun preflightWith(binder: ActorBinder, offeredOnlyIn: Set<String>): Preflight = preflightWith(binder, FakePreflightFixes(offeredOnlyIn), config, commandsAllowed = false)
 
     private fun preflightWith(binder: ActorBinder, fixes: PreflightFixes): Preflight = preflightWith(binder, fixes, config, commandsAllowed = false)
@@ -188,6 +201,19 @@ class PreflightTest {
         val scenario = assertNotNull(reading.value, reading.errors.toString())
         val itemJson = ((document as JsonObject)["items"] as JsonArray).associateBy { ((it as JsonObject)["id"] as JsonPrimitive).content }
         return LoadedScenario(scenario, runDirectory.resolve("tap.json"), sha256 = "", itemSha256 = emptyMap(), itemJson = itemJson)
+    }
+
+    /** One item that reaches the state "home" and then checks only a tool's output. */
+    private fun scenarioReachingHomeState(): LoadedScenario {
+        val document = Json.parseToJsonElement(
+            """
+            {"formatVersion": 1, "id": "home", "title": "Home",
+             "items": [{"id": "count-is-one", "title": "t", "intent": "i", "source": [{"pr": "x"}], "given": ["home"],
+                        "steps": [{"expect": [{"tool": "com.example.app.count", "path": "/count", "equals": 1}]}]}]}
+            """.trimIndent(),
+        )
+        val reading = ScenarioReader(ProjectVocabulary(states = mapOf("home" to emptySet()), ops = emptyMap(), accounts = emptyMap(), nodeActions = ScenarioReader.APP_NODE_ACTIONS)).read(document)
+        return LoadedScenario(assertNotNull(reading.value, reading.errors.toString()), runDirectory.resolve("home.json"), sha256 = "", itemSha256 = emptyMap(), itemJson = emptyMap())
     }
 
     private fun twoActorScenario(): LoadedScenario {

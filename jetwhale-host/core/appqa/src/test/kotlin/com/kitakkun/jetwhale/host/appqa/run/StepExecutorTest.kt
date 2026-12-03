@@ -31,10 +31,24 @@ import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class StepExecutorTest {
+    @Test
+    fun `a screenshot of a kind the config turns off is neither recorded nor left in the run directory`() = runBlocking<Unit> {
+        val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
+        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(EvidenceSettings(enabled = true, disabledProviderIds = emptySet(), disabledKinds = setOf("screenshot")), uiQuietMillis = 0)
+        val step = ScenarioStep(on = ACTOR, action = StepAction.TapPoint(x = 10, y = 10), actionRunCount = 1, until = null, expectations = emptyList(), captures = emptyList(), timeoutMillis = 1_000, note = null)
+        val target = ScreenshotWritingTarget()
+
+        val result = stepExecutor.runStep(step, index = 0, binding = StepBinding(mapOf(ACTOR to target)) { it }, scope = ResolutionScope.Scenario, evidenceDirectory = runDirectory.resolve("evidence"))
+
+        assertEquals(emptyList(), result.record.evidence)
+        assertFalse(Files.exists(assertNotNull(target.writtenScreenshot)))
+    }
+
     @Test
     fun `evidence written to a file is recorded relative to the run directory`() = runBlocking<Unit> {
         val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
@@ -142,6 +156,18 @@ class StepExecutorTest {
     private fun clickAction(testTag: String, nth: Int?) = StepAction.NodeAction(actionName = "Click", selector = testTagSelector(testTag, nth), text = null, index = null, scrollX = null, scrollY = null)
 
     private fun testTagSelector(testTag: String, nth: Int?) = NodeSelector(testTag = testTag, text = null, textContains = null, contentDescription = null, role = null, resourceId = null, within = null, nth = nth)
+
+    /** Writes a screenshot into the evidence directory it is given, as Mirror does, and gives it as evidence. */
+    private class ScreenshotWritingTarget : FakeScenarioTarget() {
+        var writtenScreenshot: Path? = null
+
+        override suspend fun collectEvidence(fromEpochMillis: Long, toEpochMillis: Long, outputDirectory: Path): List<CollectedEvidence> {
+            val screenshot = Files.write(outputDirectory.resolve("screen.png"), byteArrayOf(1, 2, 3)).also { writtenScreenshot = it }
+            return listOf(
+                CollectedEvidence(providerId = "com.example.mirror", providerVersion = "1.0.0", kind = "screenshot", title = "Screen", description = "The device's screen.", mediaType = "image/png", json = null, text = null, file = screenshot),
+            )
+        }
+    }
 
     /** An add button whose row appears a moment after the click, as in an app that recomposes on a later frame. */
     private class RowAddedLateTarget : FakeScenarioTarget() {

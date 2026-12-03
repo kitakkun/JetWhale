@@ -118,7 +118,7 @@ class Preflight(
         recordCheck(name = name, problem = bindingProblem(bindingResult), fix = fix, passedDetail = bindingSummary(bindingResult, fixTried = fix != null))
         blockers += PreflightBlocker(name) { scenarioId, _ -> scenarioId == scenario.id }
         (bindingResult as? ActorBindingResult.Bound)?.let { bound ->
-            checkPlugins(scenario.id, PluginNeeds(scenario).byActor(bound.actors), bound.actors)
+            checkPlugins(scenario.id, PluginNeeds(scenario, config.states).byActor(bound.actors), bound.actors)
             bound.actors.targets.forEach { (actor, target) ->
                 actorEnvironments[actor] = target.describeEnvironment()
                 bound.actors.bindings[actor]?.deviceSerial?.let { serial -> checkDevice(scenarioId = scenario.id, actor = actor, serial = serial, target = target) }
