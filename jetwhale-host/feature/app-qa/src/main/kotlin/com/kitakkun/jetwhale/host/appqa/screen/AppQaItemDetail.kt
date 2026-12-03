@@ -82,6 +82,7 @@ private fun AppQaItemHeader(item: AppQaItemUiState, onOpenReport: () -> Unit) {
         }
         JwText(text = item.itemId, style = JwTheme.textStyles.code, color = JwTheme.colors.textSecondary)
         JwText(text = item.intent, style = JwTheme.textStyles.body)
+        item.hypothesis?.let { JwText(text = stringResource(Res.string.app_qa_probes, it), style = JwTheme.textStyles.body, color = JwTheme.colors.textSecondary) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(JwSpacing.small)) {
             item.category?.let { JwTag(text = it, tone = JwTone.Error) }
             item.severity?.let { JwTag(text = it, tone = JwTone.Neutral) }

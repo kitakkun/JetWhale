@@ -27,6 +27,23 @@ class AppQaRunUiStatesTest {
     }
 
     @Test
+    fun `a probe is marked in the list and carries its hypothesis into its details and finding`() {
+        val record = runRecord(
+            RunPhase.Done,
+            listOf(
+                itemRecord("cancel", ItemOutcome.Passed, steps = emptyList(), hypothesis = null),
+                itemRecord("cancel-twice", ItemOutcome.Failed, steps = emptyList(), hypothesis = "a second tap cancels the order again"),
+            ),
+        )
+
+        val run = runSnapshot(record, evaluation = null, disputes = null).toUiState(selectedItemId = "orders/cancel-twice", nowEpochMillis = 0L)
+
+        assertEquals(listOf(false, true), run.items.map(AppQaItemRowUiState::isProbe))
+        assertEquals("a second tap cancels the order again", run.selectedItem?.hypothesis)
+        assertEquals("a second tap cancels the order again", run.endSections.findings.single().hypothesis)
+    }
+
+    @Test
     fun `a label that says more than its category is named as the label`() {
         val record = runRecord(RunPhase.Done, listOf(itemRecord("cancel", ItemOutcome.Failed, steps = emptyList(), hypothesis = null)))
         val evaluation = Evaluation(items = listOf(ItemEvaluation(id = "orders/cancel", category = "ux-concern")))

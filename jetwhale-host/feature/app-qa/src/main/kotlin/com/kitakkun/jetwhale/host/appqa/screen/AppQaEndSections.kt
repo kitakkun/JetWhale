@@ -73,6 +73,7 @@ private fun AppQaFinding(finding: AppQaFindingUiState, onClick: () -> Unit) {
             val uncategorized = stringResource(Res.string.app_qa_not_categorized).takeIf { finding.category == null && finding.outcome != ItemOutcome.Flaky }
             val categoryAndSeverity = listOfNotNull(finding.category ?: uncategorized, finding.severity).joinToString(" · ")
             if (categoryAndSeverity.isNotEmpty()) JwText(text = categoryAndSeverity, style = JwTheme.textStyles.bodySmall, color = JwTheme.colors.textSecondary, maxLines = 1)
+            finding.hypothesis?.let { JwText(text = stringResource(Res.string.app_qa_probes, it), style = JwTheme.textStyles.bodySmall, color = JwTheme.colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             finding.disputeReason?.let { JwText(text = stringResource(Res.string.app_qa_disputed_reason, it), style = JwTheme.textStyles.bodySmall, color = JwTone.Warning.color, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
     }

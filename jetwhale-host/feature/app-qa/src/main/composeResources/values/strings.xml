@@ -60,6 +60,8 @@
     <string name="app_qa_findings">Findings</string>
     <string name="app_qa_not_categorized">not yet categorized</string>
     <string name="app_qa_disputed">disputed</string>
+    <string name="app_qa_probe">probe</string>
+    <string name="app_qa_probes">Probes: %1$s</string>
     <string name="app_qa_disputed_reason">Disputed: %1$s</string>
     <string name="app_qa_summary">Summary</string>
     <string name="app_qa_risks">Risks</string>

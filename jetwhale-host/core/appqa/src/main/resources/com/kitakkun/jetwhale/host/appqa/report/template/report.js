@@ -255,7 +255,9 @@
           el("h3", {}, el("a", { href: "#" + itemAnchor(item) }, item.title)),
           chip(categoryText(item, evaluation), "neutral"),
           evaluation.severity ? chip(evaluation.severity, "neutral") : null,
+          item.hypothesis ? chip("probe", "neutral") : null,
           dispute ? chip("disputed", "neutral") : null),
+        item.hypothesis ? el("p", { className: "small muted" }, "Probes: " + item.hypothesis) : null,
         dispute ? el("p", {}, "Disputed: " + dispute.reason) : null,
         evaluation.summary ? el("p", {}, evaluation.summary) : null,
         evaluation.basis && evaluation.basis.length ? el("p", { className: "small muted" }, "Basis: " + evaluation.basis.join("; ") + (evaluation.confidence ? " (confidence: " + evaluation.confidence + ")" : "")) : null,
@@ -328,8 +330,9 @@
     var container = section("Items", "items");
     record.items.forEach(function (item) {
       var details = el("details", { className: "item card", id: itemAnchor(item) },
-        el("summary", {}, chip(item.outcome, item.outcome), el("strong", {}, item.title), el("code", { className: "muted small" }, qualifiedId(item))));
+        el("summary", {}, chip(item.outcome, item.outcome), el("strong", {}, item.title), item.hypothesis ? chip("probe", "neutral") : null, el("code", { className: "muted small" }, qualifiedId(item))));
       details.appendChild(el("p", {}, el("em", {}, item.intent)));
+      if (item.hypothesis) details.appendChild(el("p", { className: "muted" }, "Probes: " + item.hypothesis));
       details.appendChild(facts([
         ["Sources", item.sources],
         ["Actors", item.actors],

@@ -47,7 +47,7 @@ internal fun AppQaRunSnapshot.toUiState(selectedItemId: String?, nowEpochMillis:
         preflightChecks = record.preflight.map { AppQaPreflightCheckUiState(name = it.name, passed = it.passed, detail = it.detail) }.toImmutableList(),
         items = record.items.map { item ->
             val itemEvaluation = evaluations[item.qualifiedId]
-            AppQaItemRowUiState(itemId = item.qualifiedId, title = item.title, outcome = item.outcome, category = itemEvaluation?.category?.let(findingCategoryText::textOf), severity = itemEvaluation?.severity, disputed = item.qualifiedId in disputes)
+            AppQaItemRowUiState(itemId = item.qualifiedId, title = item.title, outcome = item.outcome, category = itemEvaluation?.category?.let(findingCategoryText::textOf), severity = itemEvaluation?.severity, disputed = item.qualifiedId in disputes, isProbe = item.hypothesis != null)
         }.toImmutableList(),
         selectedItem = record.items.firstOrNull { it.qualifiedId == selectedItemId }?.toUiState(evaluations[selectedItemId], disputes[selectedItemId], findingCategoryText, runDirectory, record.revision?.changedItems.orEmpty()),
         endSections = toEndSectionsUiState(evaluations, disputes, findingCategoryText),
@@ -69,6 +69,7 @@ private fun AppQaRunSnapshot.toEndSectionsUiState(evaluations: Map<String, ItemE
                 category = itemEvaluation?.category?.let(findingCategoryText::textOf),
                 severity = itemEvaluation?.severity,
                 disputeReason = disputes[item.qualifiedId]?.reason,
+                hypothesis = item.hypothesis,
             )
         }.toImmutableList(),
         coverageChecked = coverage?.checked == true,
@@ -95,6 +96,7 @@ private fun ItemRecord.toUiState(itemEvaluation: ItemEvaluation?, dispute: ItemD
         itemId = qualifiedId,
         title = title,
         intent = intent,
+        hypothesis = hypothesis,
         outcome = outcome,
         sources = sources.toImmutableList(),
         category = itemEvaluation?.category?.let(findingCategoryText::textOf),

@@ -60,6 +60,8 @@
     <string name="app_qa_findings">検出事項</string>
     <string name="app_qa_not_categorized">未分類</string>
     <string name="app_qa_disputed">disputed</string>
+    <string name="app_qa_probe">probe</string>
+    <string name="app_qa_probes">probe の仮説: %1$s</string>
     <string name="app_qa_disputed_reason">disputed: %1$s</string>
     <string name="app_qa_summary">まとめ</string>
     <string name="app_qa_risks">リスク</string>

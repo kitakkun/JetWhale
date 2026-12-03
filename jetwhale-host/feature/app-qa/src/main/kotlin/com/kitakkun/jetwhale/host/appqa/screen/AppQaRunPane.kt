@@ -149,6 +149,7 @@ private fun AppQaItemList(run: AppQaRunUiState, onSelectItem: (String?) -> Unit)
                     val categorySeverityAndDispute = listOfNotNull(item.category, item.severity, stringResource(Res.string.app_qa_disputed).takeIf { item.disputed }).joinToString(" · ")
                     if (categorySeverityAndDispute.isNotEmpty()) JwText(text = categorySeverityAndDispute, style = JwTheme.textStyles.bodySmall, color = JwTheme.colors.textSecondary, maxLines = 1)
                 }
+                if (item.isProbe) JwTag(text = stringResource(Res.string.app_qa_probe), tone = JwTone.Neutral, style = JwTagStyle.Tinted)
             }
         }
         item {

@@ -28,6 +28,7 @@ data class AppQaEndSectionsUiState(
  *
  * @property category The evaluator's category as [FindingCategoryText] words it, or null until it has one.
  * @property disputeReason Why the supervisor disputed the item's expectation, when it did.
+ * @property hypothesis What the item tried to break, for a probe.
  */
 data class AppQaFindingUiState(
     val itemId: String,
@@ -36,4 +37,5 @@ data class AppQaFindingUiState(
     val category: String?,
     val severity: String?,
     val disputeReason: String?,
+    val hypothesis: String?,
 )

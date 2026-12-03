@@ -70,6 +70,7 @@ data class AppQaPreflightCheckUiState(val name: String, val passed: Boolean, val
 /**
  * @property category The evaluator's category for a failure, as [FindingCategoryText] words it.
  * @property disputed The supervisor disputed the item's expectation.
+ * @property isProbe The item tries to break the change rather than confirm it.
  */
 data class AppQaItemRowUiState(
     val itemId: String,
@@ -78,9 +79,11 @@ data class AppQaItemRowUiState(
     val category: String?,
     val severity: String?,
     val disputed: Boolean,
+    val isProbe: Boolean,
 )
 
 /**
+ * @property hypothesis What the item tries to break, for a probe; null for an item that confirms the change.
  * @property revisedBySupervisor The supervisor changed how this item is reached since the run it
  *   revises.
  */
@@ -88,6 +91,7 @@ data class AppQaItemUiState(
     val itemId: String,
     val title: String,
     val intent: String,
+    val hypothesis: String?,
     val outcome: ItemOutcome,
     val sources: ImmutableList<String>,
     val category: String?,

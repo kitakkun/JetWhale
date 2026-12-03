@@ -38,6 +38,7 @@ internal object AppQaPreviewUiStates {
         itemId = "orders/cancel-order",
         title = "Cancelling an order shows it as cancelled",
         intent = "Cancelling an open order shows Cancelled and sends POST /orders/{id}/cancel.",
+        hypothesis = null,
         outcome = ItemOutcome.Failed,
         sources = persistentListOf("diff app/src/main/kotlin/OrderScreen.kt:40-80"),
         category = "bug",
@@ -56,7 +57,7 @@ internal object AppQaPreviewUiStates {
     val endSections = AppQaEndSectionsUiState(
         evaluating = false,
         findings = persistentListOf(
-            AppQaFindingUiState(itemId = failedItem.itemId, title = failedItem.title, outcome = ItemOutcome.Failed, category = "bug", severity = "major", disputeReason = null),
+            AppQaFindingUiState(itemId = failedItem.itemId, title = failedItem.title, outcome = ItemOutcome.Failed, category = "bug", severity = "major", disputeReason = null, hypothesis = null),
             AppQaFindingUiState(
                 itemId = "orders/order-total",
                 title = "The order total includes shipping",
@@ -64,6 +65,7 @@ internal object AppQaPreviewUiStates {
                 category = "spec-outdated",
                 severity = null,
                 disputeReason = "The PR moves shipping to the checkout screen, so the total no longer includes it.",
+                hypothesis = null,
             ),
         ),
         coverageChecked = true,
@@ -88,9 +90,10 @@ internal object AppQaPreviewUiStates {
         hostChanges = persistentListOf(),
         preflightChecks = persistentListOf(AppQaPreflightCheckUiState(name = "actors:orders", passed = true, detail = "bound: app")),
         items = persistentListOf(
-            AppQaItemRowUiState(itemId = "orders/open-orders", title = "The orders tab lists open orders", outcome = ItemOutcome.Passed, category = null, severity = null, disputed = false),
-            AppQaItemRowUiState(itemId = "orders/cancel-order", title = failedItem.title, outcome = ItemOutcome.Failed, category = "bug", severity = "major", disputed = false),
-            AppQaItemRowUiState(itemId = "orders/order-total", title = "The order total includes shipping", outcome = ItemOutcome.Stopped, category = "spec-outdated", severity = null, disputed = true),
+            AppQaItemRowUiState(itemId = "orders/open-orders", title = "The orders tab lists open orders", outcome = ItemOutcome.Passed, category = null, severity = null, disputed = false, isProbe = false),
+            AppQaItemRowUiState(itemId = "orders/cancel-order", title = failedItem.title, outcome = ItemOutcome.Failed, category = "bug", severity = "major", disputed = false, isProbe = false),
+            AppQaItemRowUiState(itemId = "orders/order-total", title = "The order total includes shipping", outcome = ItemOutcome.Stopped, category = "spec-outdated", severity = null, disputed = true, isProbe = false),
+            AppQaItemRowUiState(itemId = "orders/cancel-twice", title = "Tapping Cancel twice cancels the order once", outcome = ItemOutcome.Passed, category = null, severity = null, disputed = false, isProbe = true),
         ),
         selectedItem = failedItem,
         endSections = endSections,
