@@ -34,7 +34,7 @@ data class FileProblem(val file: String, val problem: DocumentProblem)
  */
 class AppQaProject(val projectDirectory: Path) {
     val appQaDirectory: Path get() = projectDirectory.resolve(".jetwhale/app-qa")
-    val configFile: Path get() = appQaDirectory.resolve("config.json")
+    val configFile: Path get() = appQaDirectory.resolve(CONFIG_FILE_NAME)
     val scenariosDirectory: Path get() = appQaDirectory.resolve("scenarios")
     val runsDirectory: Path get() = appQaDirectory.resolve("runs")
 
@@ -46,11 +46,11 @@ class AppQaProject(val projectDirectory: Path) {
      * against the config they ran with, not one changed since.
      */
     fun copyConfigInto(runDirectory: Path) {
-        if (configFile.isRegularFile()) Files.copy(configFile, runDirectory.resolve(configFile.fileName))
+        if (configFile.isRegularFile()) Files.copy(configFile, runDirectory.resolve(CONFIG_FILE_NAME))
     }
 
     /** Reads the config [copyConfigInto] left in [runDirectory]; null for a run that has none. */
-    fun readConfigCopiedInto(runDirectory: Path): ProjectConfigReading? = runDirectory.resolve(configFile.fileName).takeIf { it.isRegularFile() }?.let(::readConfigFile)
+    fun readConfigCopiedInto(runDirectory: Path): ProjectConfigReading? = runDirectory.resolve(CONFIG_FILE_NAME).takeIf { it.isRegularFile() }?.let(::readConfigFile)
 
     private fun readConfigFile(file: Path): ProjectConfigReading {
         val problems = mutableListOf<FileProblem>()
@@ -163,6 +163,9 @@ class AppQaProject(val projectDirectory: Path) {
     }
 
     companion object {
+        /** The config's file name, in `.jetwhale/app-qa` and in the run directory that copies it. */
+        const val CONFIG_FILE_NAME = "config.json"
+
         /** The project that holds [path]: the nearest directory, upwards, with a `.jetwhale/app-qa`. */
         fun containing(path: Path): AppQaProject? = generateSequence(path.toAbsolutePath().normalize(), Path::getParent)
             .firstOrNull { it.resolve(".jetwhale/app-qa").isDirectory() }

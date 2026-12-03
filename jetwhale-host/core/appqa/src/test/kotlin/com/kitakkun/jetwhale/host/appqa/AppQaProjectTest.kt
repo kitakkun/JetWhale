@@ -91,6 +91,18 @@ class AppQaProjectTest {
     }
 
     @Test
+    fun `a run's copy of the config is under the config's file name`() {
+        val project = AppQaProject(Files.createTempDirectory("jetwhale-app-qa-project-test"))
+        Files.createDirectories(project.appQaDirectory)
+        Files.writeString(project.configFile, """{"formatVersion": 1}""")
+        val runDirectory = Files.createDirectories(project.runsDirectory.resolve("run-1"))
+
+        project.copyConfigInto(runDirectory)
+
+        assertTrue(Files.isRegularFile(runDirectory.resolve(AppQaProject.CONFIG_FILE_NAME)))
+    }
+
+    @Test
     fun `the vocabulary tells a writer whether to add probes, and how many`() {
         val project = AppQaProject(Files.createTempDirectory("jetwhale-app-qa-project-test"))
         Files.createDirectories(project.appQaDirectory)
