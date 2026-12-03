@@ -23,12 +23,13 @@ class DefaultServerSessionNegotiationStrategy(
 
             val session = with(sessionNegotiationStrategy) { negotiate() }
 
-            with(capabilitiesNegotiationStrategy) { negotiate() }
+            val capabilities = with(capabilitiesNegotiationStrategy) { negotiate() }
 
             val plugin = with(pluginNegotiationStrategy) { negotiate() }
 
             return ServerSessionNegotiationResult.Success(
                 session = session,
+                capabilities = capabilities,
                 plugin = plugin,
             )
         } catch (e: CancellationException) {

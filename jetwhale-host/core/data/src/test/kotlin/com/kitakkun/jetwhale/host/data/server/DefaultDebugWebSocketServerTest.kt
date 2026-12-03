@@ -3,6 +3,7 @@ package com.kitakkun.jetwhale.host.data.server
 import com.kitakkun.jetwhale.host.data.plugin.DefaultPluginInstanceService
 import com.kitakkun.jetwhale.host.data.plugin.DefaultPluginSessionReconciliationService
 import com.kitakkun.jetwhale.host.data.plugin.SinglePluginFactoryRepository
+import com.kitakkun.jetwhale.host.data.server.negotiation.CapabilitiesNegotiationResult
 import com.kitakkun.jetwhale.host.data.server.negotiation.PluginNegotiationResult
 import com.kitakkun.jetwhale.host.data.server.negotiation.ServerSessionNegotiationResult
 import com.kitakkun.jetwhale.host.data.server.negotiation.ServerSessionNegotiationStrategy
@@ -124,6 +125,24 @@ class DefaultDebugWebSocketServerTest {
         }
     }
 
+    @Test
+    fun `an agent's session carries the platform it reported`() = runBlocking {
+        val port = ServerSocket(0).use(ServerSocket::getLocalPort)
+        val client = HttpClient(CIO) { install(WebSockets) }
+        server.start(host = "localhost", port = port, wssPort = null)
+        try {
+            connectAgent(client, port)
+
+            val debugSession = withTimeout(MAPPING_TIMEOUT_MILLIS) { sessionRepository.debugSessionsFlow.first { it.isNotEmpty() }.single() }
+
+            assertEquals(APP_PLATFORM, debugSession.appPlatform)
+        } finally {
+            coroutineContext.cancelChildren()
+            client.close()
+            server.stop()
+        }
+    }
+
     // Removing a mapping is slower than the server takes to stop, so a stop() that does not wait for
     // the removal returns before it.
     @Suppress("KOTRAIL_TEST_REAL_TIME_WAIT")
@@ -176,6 +195,7 @@ class DefaultDebugWebSocketServerTest {
         context(logger: Logger)
         override suspend fun DefaultWebSocketServerSession.negotiate(): ServerSessionNegotiationResult = ServerSessionNegotiationResult.Success(
             session = SessionNegotiationResult(sessionId = UUID.randomUUID().toString(), sessionName = "test", appMetadata = JetWhaleAppMetadata()),
+            capabilities = CapabilitiesNegotiationResult(appPlatform = APP_PLATFORM),
             plugin = PluginNegotiationResult(listOf(JetWhalePluginInfo(PLUGIN_ID, "1.0.0"))),
         )
     }
@@ -211,6 +231,7 @@ class DefaultDebugWebSocketServerTest {
 
     private companion object {
         const val PLUGIN_ID = "com.example.plugin"
+        const val APP_PLATFORM = "android"
 
         /** Several agents, as in a host serving more than one app: each instance created races the activations sent after it. */
         const val AGENT_COUNT = 4

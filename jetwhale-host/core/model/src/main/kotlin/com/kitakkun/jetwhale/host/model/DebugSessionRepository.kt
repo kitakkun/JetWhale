@@ -14,6 +14,7 @@ interface DebugSessionRepository {
         transportSecurity: SessionTransportSecurity,
         installedPlugins: List<JetWhalePluginInfo>,
         appMetadata: JetWhaleAppMetadata,
+        appPlatform: String?,
     )
 
     fun unregisterDebugSession(sessionId: String)
