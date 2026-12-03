@@ -36,11 +36,11 @@ class RunObservationTest {
 
     @Test
     fun `one action followed by different waits and checks is one observation, named by the action alone`() {
-        val addToCartWaitingForLine = stepRecord(index = 0, actionSentence = "clicks [tag=add]", noVisibleResponseWithinMillis = 500).copy(sentence = "clicks [tag=add]; wait until [tag=cart-line] is shown")
-        val addToCartExpectingTotal = addToCartWaitingForLine.copy(sentence = "clicks [tag=add]; expect [tag=total] is shown")
+        val addToCartStepWaitingForLine = stepRecord(index = 0, actionSentence = "clicks [tag=add]", noVisibleResponseWithinMillis = 500).copy(sentence = "clicks [tag=add]; wait until [tag=cart-line] is shown")
+        val addToCartStepExpectingTotal = addToCartStepWaitingForLine.copy(sentence = "clicks [tag=add]; expect [tag=total] is shown")
         val runRecord = runRecord(
-            itemRecord("line", ItemOutcome.Passed, attemptRecord(1, addToCartWaitingForLine)),
-            itemRecord("total", ItemOutcome.Passed, attemptRecord(1, addToCartExpectingTotal)),
+            itemRecord("line", ItemOutcome.Passed, attemptRecord(1, addToCartStepWaitingForLine)),
+            itemRecord("total", ItemOutcome.Passed, attemptRecord(1, addToCartStepExpectingTotal)),
         )
 
         assertEquals(listOf(Triple("obs-1", "clicks [tag=add]", listOf("cart/line", "cart/total"))), runRecord.observations().map { Triple(it.id, it.actionSentence, it.qualifiedItemIds) })
