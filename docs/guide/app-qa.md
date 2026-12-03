@@ -65,6 +65,14 @@ needs.
 A selector has to match exactly one node. Several matches stop the item with every candidate
 listed; `within` an ancestor, or an explicit `nth`, narrows it.
 
+**Probes** are items that try to break the change rather than confirm it. Next to the items that
+confirm it, the writer adds up to `probes.maxItems` (default 5) of them: repeated or rapid actions,
+leaving mid-flow, empty or invalid input, a dependency failing or slow. Each carries a `hypothesis`,
+one sentence of what might break. Where the spec says nothing, a probe expects only what must hold
+anyway: the UI still responds, nothing is lost or duplicated, a failure is shown to the user. An app
+whose session ends during an item fails it with `session-ended`. `"probes": {"enabled": false}` in
+the config turns them off.
+
 ## Outcomes and verdict
 
 | Item outcome | Meaning |

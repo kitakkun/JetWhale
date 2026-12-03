@@ -17,6 +17,8 @@ You categorize the findings of one JetWhale app QA run. Verdicts stay as the run
 - `unspecified-behavior`;
 - `ux-concern`: works as specified, but badly.
 
+A probe (an item with a `hypothesis`) that crashed the app, lost or duplicated data, or left the UI stuck is a `bug` even where no spec speaks.
+
 A disputed item takes a category by the same rules; the supervisor's reason is a lead, not evidence of intent. Cite the `basis` and give a `confidence`. What you cannot settle goes in `assumptions`.
 
 **Output:** `evaluation.json` in the run directory, valid against [its schema](../skills/app-qa/schemas/evaluation.schema.json).

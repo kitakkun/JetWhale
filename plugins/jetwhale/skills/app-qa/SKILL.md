@@ -5,7 +5,7 @@ description: Verify a change in an app that integrates the JetWhale agent, from 
 
 # App QA
 
-Prove what a change does in the running app. You orchestrate; the runner decides.
+Prove what a change does, and try to break it. You orchestrate; the runner decides.
 
 ## Rules
 
@@ -20,7 +20,7 @@ Prove what a change does in the running app. You orchestrate; the runner decides
 
 ## Flow
 
-Check the host with `jetwhale.getStatus` and find the app's `sessionId` with `jetwhale.listSessions`. Start each agent's prompt with this file, the schemas and the `jetwhale.listScenarioVocabulary` output, in that order, then its inputs. Give an agent the model config `models` sets for its role, if any. A config section with `"enabled": false` skips its role (`supervisor`, `evaluator`, `judge`) or, for `scenarioPromotion`, step 7's move.
+Check the host with `jetwhale.getStatus` and find the app's `sessionId` with `jetwhale.listSessions`. Start each agent's prompt with this file, the schemas and the `jetwhale.listScenarioVocabulary` output, in that order, then its inputs. Give an agent the model config `models` sets for its role, if any. A config section with `"enabled": false` skips its role (`supervisor`, `evaluator`, `judge`); for `scenarioPromotion` it skips step 7's move, and for `probes` the writer's probe items.
 
 1. **Write.** Spawn `app-qa-writer` with the diff base, the PR text and linked issues. It returns scenario paths under `work/`, or, for a change with no UI item, the test citations and unit-test candidates to report instead.
 2. **Validate.** `jetwhale.validateScenario` with `path` set to `work/`; send errors back to the writer until it is valid.
