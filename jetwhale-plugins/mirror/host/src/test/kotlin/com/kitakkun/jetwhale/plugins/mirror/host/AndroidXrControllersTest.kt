@@ -227,15 +227,14 @@ class AndroidXrControllersTest {
 
     @Test
     fun `when the turns added up while one was being sent are refused, every caller who asked for one of them fails with the reason`() = runBlocking {
-        val firstTwoAnswersHoldingDispatcher = FirstTwoAnswersHoldingDispatcher(secondAnswer = { MockResponse().setHeader("content-type", "application/grpc").setHeader("grpc-status", "14").setHeader("grpc-message", "the scene is not ready") })
-        server.dispatcher = firstTwoAnswersHoldingDispatcher
+        val answerHoldingDispatcher = AnswerHoldingDispatcher(answerOf = { callIndex -> if (callIndex == 0) grpcReply(ByteArray(0)) else MockResponse().setHeader("content-type", "application/grpc").setHeader("grpc-status", "14").setHeader("grpc-message", "the scene is not ready") })
+        server.dispatcher = answerHoldingDispatcher
         val firstTurn = launch(Dispatchers.IO) { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.1f) }
-        assertTrue(firstTwoAnswersHoldingDispatcher.awaitFirstCall())
+        assertTrue(answerHoldingDispatcher.awaitCall(callIndex = 0))
         val addedUpTurns = List(WAITING_TURNS) { async { runCatching { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.1f) } } }
         yield()
 
-        firstTwoAnswersHoldingDispatcher.releaseFirstAnswer()
-        firstTwoAnswersHoldingDispatcher.releaseSecondAnswer()
+        answerHoldingDispatcher.releaseAllAnswers()
         val failures = withTimeout(TURN_RETURN_MILLIS) {
             firstTurn.join()
             addedUpTurns.awaitAll()
@@ -248,15 +247,14 @@ class AndroidXrControllersTest {
 
     @Test
     fun `when the turns added up while one was being sent are answered, every caller who asked for one of them returns`() = runBlocking {
-        val firstTwoAnswersHoldingDispatcher = FirstTwoAnswersHoldingDispatcher(secondAnswer = { grpcReply(ByteArray(0)) })
-        server.dispatcher = firstTwoAnswersHoldingDispatcher
+        val answerHoldingDispatcher = AnswerHoldingDispatcher(answerOf = { grpcReply(ByteArray(0)) })
+        server.dispatcher = answerHoldingDispatcher
         val firstTurn = launch(Dispatchers.IO) { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.1f) }
-        assertTrue(firstTwoAnswersHoldingDispatcher.awaitFirstCall())
+        assertTrue(answerHoldingDispatcher.awaitCall(callIndex = 0))
         val addedUpTurns = List(WAITING_TURNS) { async { runCatching { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.1f) } } }
         yield()
 
-        firstTwoAnswersHoldingDispatcher.releaseFirstAnswer()
-        firstTwoAnswersHoldingDispatcher.releaseSecondAnswer()
+        answerHoldingDispatcher.releaseAllAnswers()
         val failures = withTimeout(TURN_RETURN_MILLIS) {
             firstTurn.join()
             addedUpTurns.awaitAll()
@@ -268,17 +266,17 @@ class AndroidXrControllersTest {
 
     @Test
     fun `when the caller sending the turns added up is cancelled, the others who asked for one of them fail instead of ending cancelled`() = runBlocking {
-        val firstTwoAnswersHoldingDispatcher = FirstTwoAnswersHoldingDispatcher(secondAnswer = { grpcReply(ByteArray(0)) })
-        server.dispatcher = firstTwoAnswersHoldingDispatcher
+        val answerHoldingDispatcher = AnswerHoldingDispatcher(answerOf = { grpcReply(ByteArray(0)) })
+        server.dispatcher = answerHoldingDispatcher
         try {
             val firstTurn = launch(Dispatchers.IO) { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.1f) }
-            assertTrue(firstTwoAnswersHoldingDispatcher.awaitFirstCall())
+            assertTrue(answerHoldingDispatcher.awaitCall(callIndex = 0))
             val sendingTurn = launch { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.1f) }
             val addedUpTurns = List(WAITING_TURNS) { async { runCatching { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.1f) } } }
             yield()
-            firstTwoAnswersHoldingDispatcher.releaseFirstAnswer()
+            answerHoldingDispatcher.releaseAnswer(callIndex = 0)
             withTimeout(TURN_RETURN_MILLIS) { firstTurn.join() }
-            assertTrue(firstTwoAnswersHoldingDispatcher.awaitSecondCall())
+            assertTrue(answerHoldingDispatcher.awaitCall(callIndex = 1))
 
             sendingTurn.cancelAndJoin()
             val failures = withTimeout(TURN_RETURN_MILLIS) { addedUpTurns.awaitAll() }.map { it.exceptionOrNull() }
@@ -286,7 +284,30 @@ class AndroidXrControllersTest {
             assertEquals(2, server.requestCount)
             assertTrue(failures.all { it is DeviceControlException }, "$failures")
         } finally {
-            firstTwoAnswersHoldingDispatcher.releaseSecondAnswer()
+            answerHoldingDispatcher.releaseAllAnswers()
+        }
+    }
+
+    @Test
+    fun `a caller whose turn another caller sent returns once that call is answered, without sending the turns asked for after it`() = runBlocking {
+        val answerHoldingDispatcher = AnswerHoldingDispatcher(answerOf = { grpcReply(ByteArray(0)) })
+        server.dispatcher = answerHoldingDispatcher
+        try {
+            launch(Dispatchers.IO) { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.1f) }
+            assertTrue(answerHoldingDispatcher.awaitCall(callIndex = 0))
+            launch { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.1f) }
+            val addedUpTurn = launch { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.1f) }
+            yield()
+            answerHoldingDispatcher.releaseAnswer(callIndex = 0)
+            assertTrue(answerHoldingDispatcher.awaitCall(callIndex = 1))
+            launch { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.1f) }
+            yield()
+
+            answerHoldingDispatcher.releaseAnswer(callIndex = 1)
+
+            withTimeout(TURN_RETURN_MILLIS) { addedUpTurn.join() }
+        } finally {
+            answerHoldingDispatcher.releaseAllAnswers()
         }
     }
 
@@ -365,30 +386,25 @@ private class FirstAnswerHoldingDispatcher : Dispatcher() {
     fun releaseFirstAnswer() = firstAnswerReleased.countDown()
 }
 
-/** Holds back the answers to the first two calls until each is released, and answers the second with [secondAnswer]. */
-private class FirstTwoAnswersHoldingDispatcher(private val secondAnswer: () -> MockResponse) : Dispatcher() {
-    private val firstCallArrived = CountDownLatch(1)
-    private val firstAnswerReleased = CountDownLatch(1)
-    private val secondCallArrived = CountDownLatch(1)
-    private val secondAnswerReleased = CountDownLatch(1)
+/**
+ * Holds back the answers to the first [HELD_ANSWERS] calls until each is released, and answers each
+ * call with [answerOf] its index, from 0 in the order the calls arrive.
+ */
+private class AnswerHoldingDispatcher(private val answerOf: (callIndex: Int) -> MockResponse) : Dispatcher() {
+    private val callsArrived = List(HELD_ANSWERS) { CountDownLatch(1) }
+    private val answersReleased = List(HELD_ANSWERS) { CountDownLatch(1) }
 
-    override fun dispatch(request: RecordedRequest): MockResponse = if (request.sequenceNumber == 0) {
-        firstCallArrived.countDown()
-        firstAnswerReleased.await(UNANSWERED_CALL_MILLIS, TimeUnit.MILLISECONDS)
-        grpcReply(ByteArray(0))
-    } else {
-        secondCallArrived.countDown()
-        secondAnswerReleased.await(UNANSWERED_CALL_MILLIS, TimeUnit.MILLISECONDS)
-        secondAnswer()
+    override fun dispatch(request: RecordedRequest): MockResponse {
+        callsArrived.getOrNull(request.sequenceNumber)?.countDown()
+        answersReleased.getOrNull(request.sequenceNumber)?.await(UNANSWERED_CALL_MILLIS, TimeUnit.MILLISECONDS)
+        return answerOf(request.sequenceNumber)
     }
 
-    suspend fun awaitFirstCall(): Boolean = runInterruptible(Dispatchers.IO) { firstCallArrived.await(UNANSWERED_CALL_MILLIS, TimeUnit.MILLISECONDS) }
+    suspend fun awaitCall(callIndex: Int): Boolean = runInterruptible(Dispatchers.IO) { callsArrived[callIndex].await(UNANSWERED_CALL_MILLIS, TimeUnit.MILLISECONDS) }
 
-    suspend fun awaitSecondCall(): Boolean = runInterruptible(Dispatchers.IO) { secondCallArrived.await(UNANSWERED_CALL_MILLIS, TimeUnit.MILLISECONDS) }
+    fun releaseAnswer(callIndex: Int) = answersReleased[callIndex].countDown()
 
-    fun releaseFirstAnswer() = firstAnswerReleased.countDown()
-
-    fun releaseSecondAnswer() = secondAnswerReleased.countDown()
+    fun releaseAllAnswers() = answersReleased.forEach(CountDownLatch::countDown)
 }
 
 /** A controller that is never asked to run adb: every adb call would fail on the missing executable. */
@@ -410,8 +426,10 @@ private const val CANCELLED_CALL_END_MILLIS = 2_000L
 
 private const val WAITING_TURNS = 5
 
-/** Far longer than a turn takes to return once its call has ended, so a caller still waiting by then would wait forever. */
+/** Far longer than a turn takes to return once the call that carries it has ended. */
 private const val TURN_RETURN_MILLIS = 2_000L
+
+private const val HELD_ANSWERS = 3
 
 /** Far longer than a call takes to reach the emulator, so that one sent at once would arrive within it. */
 private const val LATER_CALL_WAIT_MILLIS = 1_000L

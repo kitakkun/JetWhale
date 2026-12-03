@@ -69,13 +69,17 @@ internal class XrEmulatorClient(
      * turn is being sent, the turns asked for meanwhile are added up and sent as one after it, so a
      * fast drag never queues calls the emulator is slow to answer. Returns once the call that carries
      * this turn is answered, and fails as that call fails, whichever caller sent it; a turn is
-     * relative, so a refused one is not sent again. A turn cancelled before it is sent is never sent.
+     * relative, so a refused one is not sent again. A caller whose turn another caller sent does not
+     * send the turns asked for after it: their own callers do. A turn cancelled before it is sent is
+     * never sent.
      */
     suspend fun turnHead(upRadians: Float, leftRadians: Float) {
         val turn = PendingHeadTurn(upRadians = upRadians, leftRadians = leftRadians)
         pendingHeadTurns.add(turn)
         try {
-            headTurnLock.withLock { sendHeadTurns(pendingHeadTurns.takeAll()) }
+            headTurnLock.withLock {
+                if (!turn.sendOutcome.isCompleted) sendHeadTurns(pendingHeadTurns.takeAll())
+            }
         } finally {
             pendingHeadTurns.remove(turn)
         }
