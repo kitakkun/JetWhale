@@ -150,8 +150,17 @@ class ConditionEvaluator(
         }
     }
 
+    /**
+     * Checks the JSON evidence a provider gives now. Whatever the providers write to answer is deleted
+     * at once, since only that JSON decides; the step's own evidence is collected once it ends.
+     */
     private suspend fun evidenceVerdict(condition: Condition.Evidence, target: ScenarioTarget, timeWindow: StepTimeWindow): ConditionVerdict {
-        val entries = target.collectEvidence(timeWindow.startedAtEpochMillis, System.currentTimeMillis(), timeWindow.evidenceDirectory.resolve("conditions"))
+        val conditionEvidenceDirectory = timeWindow.evidenceDirectory.resolve("conditions")
+        val entries = try {
+            target.collectEvidence(timeWindow.startedAtEpochMillis, System.currentTimeMillis(), conditionEvidenceDirectory)
+        } finally {
+            conditionEvidenceDirectory.toFile().deleteRecursively()
+        }
         val json = entries.firstNotNullOfOrNull { entry -> entry.json?.takeIf { entry.providerId == condition.providerId && (condition.kind == null || entry.kind == condition.kind) } }
             ?: return ConditionVerdict.Pending("no JSON evidence from ${condition.providerId}${condition.kind?.let { " of kind $it" }.orEmpty()}", nodeMissing = false)
         return condition.check.verdictOn(json, timeWindow.scope)

@@ -50,6 +50,20 @@ class StepExecutorTest {
     }
 
     @Test
+    fun `what the providers write while an evidence condition is checked is not left in the run directory`() = runBlocking<Unit> {
+        val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
+        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()), uiQuietMillis = 0)
+        val countEvidenceIsOne = Condition.Evidence(on = ACTOR, providerId = "com.example.inspector", kind = "count", check = OutputCheck(path = "/count", equalTo = JsonPrimitive(1), contains = null, exists = null))
+        val step = ScenarioStep(on = ACTOR, action = null, actionRunCount = 1, until = null, expectations = listOf(Expectation(countEvidenceIsOne, holdMillis = null)), captures = emptyList(), timeoutMillis = 1_000, note = null)
+        val target = CountAndScreenshotTarget()
+
+        val result = stepExecutor.runStep(step, index = 0, binding = StepBinding(mapOf(ACTOR to target)) { it }, scope = ResolutionScope.Scenario, evidenceDirectory = runDirectory.resolve("evidence"))
+
+        assertEquals(StepOutcome.Passed, result.record.outcome)
+        assertFalse(Files.exists(assertNotNull(target.writtenScreenshot)))
+    }
+
+    @Test
     fun `evidence written to a file is recorded relative to the run directory`() = runBlocking<Unit> {
         val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
         val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(EvidenceSettings(enabled = true, disabledProviderIds = emptySet(), disabledKinds = emptySet()), uiQuietMillis = 0)
@@ -164,6 +178,19 @@ class StepExecutorTest {
         override suspend fun collectEvidence(fromEpochMillis: Long, toEpochMillis: Long, outputDirectory: Path): List<CollectedEvidence> {
             val screenshot = Files.write(outputDirectory.resolve("screen.png"), byteArrayOf(1, 2, 3)).also { writtenScreenshot = it }
             return listOf(
+                CollectedEvidence(providerId = "com.example.mirror", providerVersion = "1.0.0", kind = "screenshot", title = "Screen", description = "The device's screen.", mediaType = "image/png", json = null, text = null, file = screenshot),
+            )
+        }
+    }
+
+    /** Gives a count as JSON evidence, and writes a screenshot beside it as Mirror does. */
+    private class CountAndScreenshotTarget : FakeScenarioTarget() {
+        var writtenScreenshot: Path? = null
+
+        override suspend fun collectEvidence(fromEpochMillis: Long, toEpochMillis: Long, outputDirectory: Path): List<CollectedEvidence> {
+            val screenshot = Files.write(Files.createDirectories(outputDirectory).resolve("screen.png"), byteArrayOf(1, 2, 3)).also { writtenScreenshot = it }
+            return listOf(
+                CollectedEvidence(providerId = "com.example.inspector", providerVersion = "1.0.0", kind = "count", title = "Count", description = "The count.", mediaType = "application/json", json = JsonObject(mapOf("count" to JsonPrimitive(1))), text = null, file = null),
                 CollectedEvidence(providerId = "com.example.mirror", providerVersion = "1.0.0", kind = "screenshot", title = "Screen", description = "The device's screen.", mediaType = "image/png", json = null, text = null, file = screenshot),
             )
         }

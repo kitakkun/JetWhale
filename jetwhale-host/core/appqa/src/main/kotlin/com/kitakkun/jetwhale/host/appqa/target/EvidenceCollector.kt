@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -35,7 +36,7 @@ private const val PROVIDER_TIMEOUT_MILLIS = 10_000L
  * Asks each [JetWhaleEvidenceProvider] among the loaded plugin instances of the given sessions whose
  * plugin AI agents may inspect: evidence shows what the plugin's own screen shows, so it is held to
  * the same "UI → Inspect" permission. A provider that throws or takes too long gives nothing for
- * that step; it does not fail the step.
+ * that step, and a file it hands that cannot be copied is left out; neither fails the step.
  */
 @Inject
 @ContributesBinding(AppScope::class)
@@ -78,7 +79,14 @@ class PluginEvidenceCollector(
                 logger.warn("Evidence provider ${instance.pluginId} failed", e)
                 emptyList()
             }
-            entries.map { entry -> entry.toCollectedEvidence(instance.pluginId, providerVersion, providerDirectory) }
+            entries.mapNotNull { entry ->
+                try {
+                    entry.toCollectedEvidence(instance.pluginId, providerVersion, providerDirectory)
+                } catch (e: IOException) {
+                    logger.warn("Evidence '${entry.title}' of ${instance.pluginId} could not be copied", e)
+                    null
+                }
+            }
         }
     }
 

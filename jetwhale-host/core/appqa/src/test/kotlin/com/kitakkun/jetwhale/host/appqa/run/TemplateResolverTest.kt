@@ -1,6 +1,8 @@
 package com.kitakkun.jetwhale.host.appqa.run
 
 import com.kitakkun.jetwhale.host.appqa.scenario.TemplatedText
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -39,6 +41,24 @@ class TemplateResolverTest {
     }
 
     @Test
+    fun `the resolved secrets can be read on another thread while new ones are resolved`() {
+        val environmentVariables = (0 until SECRET_COUNT).associate { "SECRET_$it" to "value-$it" }
+        val resolver = TemplateResolver(environmentVariables = environmentVariables, accounts = emptyMap())
+        val readerFailures = mutableListOf<Throwable>()
+        val resolving = AtomicBoolean(true)
+
+        val reader = thread {
+            while (resolving.get()) runCatching { resolver.resolvedSecrets }.onFailure { synchronized(readerFailures) { readerFailures += it } }
+        }
+        environmentVariables.keys.forEach { variableName -> resolver.resolve(TemplatedText("\${env.$variableName}"), ResolutionScope.Scenario) }
+        resolving.set(false)
+        reader.join()
+
+        assertEquals(emptyList(), readerFailures)
+        assertEquals(SECRET_COUNT, resolver.resolvedSecrets.size)
+    }
+
+    @Test
     fun `a reference can still name another, innermost first`() {
         val resolver = TemplateResolver(environmentVariables = emptyMap(), accounts = mapOf("alice" to mapOf("email" to TemplatedText("alice@example.com"))))
         resolver.capture("who", "alice", fromSecret = false)
@@ -46,3 +66,5 @@ class TemplateResolverTest {
         assertEquals("alice@example.com", resolver.resolve(TemplatedText("\${accounts.\${vars.who}.email}"), ResolutionScope.Scenario))
     }
 }
+
+private const val SECRET_COUNT = 20_000

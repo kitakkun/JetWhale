@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.util.concurrent.ConcurrentHashMap
 
 /** A reference that could not be filled in: an unset environment variable, say. */
 class UnresolvedReferenceException(message: String) : Exception(message)
@@ -22,7 +23,8 @@ class TemplateResolver(
     private val environmentVariables: Map<String, String>,
     private val accounts: Map<String, Map<String, TemplatedText>>,
 ) {
-    private val secretValues = mutableSetOf<String>()
+    /** Read by the log threads of the run's background processes while the run adds to it. */
+    private val secretValues: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val capturedVariables = mutableMapOf<String, String>()
     private val accountFieldReferencesBeingResolved = mutableSetOf<String>()
 
