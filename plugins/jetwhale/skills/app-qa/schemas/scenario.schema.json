@@ -1,0 +1,312 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kitakkun.github.io/JetWhale/schemas/app-qa/scenario.schema.json",
+  "title": "JetWhale app QA scenario",
+  "description": "Items that each check one expectation in the running app. Keys are this format's syntax; project names (states, ops, accounts) are values defined in config.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["formatVersion", "id", "title", "items"],
+  "if": { "required": ["actors"], "properties": { "actors": { "minProperties": 2 } } },
+  "then": {
+    "description": "With several actors, every step and every given state names its actor with on.",
+    "properties": { "items": { "items": { "properties": { "steps": { "items": { "required": ["on"] } }, "given": { "items": { "type": "object", "required": ["on"] } } } } } }
+  },
+  "properties": {
+    "$schema": { "type": "string" },
+    "formatVersion": { "const": 1 },
+    "id": { "$ref": "#/$defs/id", "description": "Unique across the project's scenarios." },
+    "title": { "$ref": "#/$defs/text" },
+    "actors": {
+      "description": "The apps the scenario drives, by name. Leave out for a single app (actor 'app').",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_]*$" },
+      "additionalProperties": { "$ref": "#/$defs/actor", "unevaluatedProperties": false }
+    },
+    "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/item" } },
+    "coveredByTests": {
+      "description": "Diff hunks an existing unit test already covers, cited instead of a UI item.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["diff", "test"],
+        "properties": { "diff": { "$ref": "#/$defs/diffHunk" }, "test": { "$ref": "#/$defs/text", "description": "path#testName" } }
+      }
+    },
+    "unitTestCandidates": {
+      "description": "Pure-logic expectations with no test yet; listed, not written.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source", "expectation"],
+        "properties": { "source": { "$ref": "#/$defs/source" }, "expectation": { "$ref": "#/$defs/text" } }
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+    "text": { "type": "string", "pattern": "\\S" },
+    "template": {
+      "type": "string",
+      "description": "Text with ${namespace.name} references, resolved innermost first. A scenario may use ${env.NAME}, ${vars.name} (from a capture) and ${accounts.name.field}; a config state or op ${env.…}, ${args.name} (${args.name.field} for an account parameter) and ${accounts.…}; preflight ops, setup, launch and teardown ${env.…} and ${accounts.…}."
+    },
+    "diffHunk": {
+      "type": "string",
+      "pattern": "^.+:\\d+(-\\d+)?$",
+      "description": "Repository-relative path:first-last, or path:line, on the new side of the diff, or on the old side for a file the change deletes. A hunk that only removes lines sits at the line before them. A source covers a hunk its lines overlap."
+    },
+    "actor": {
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string" },
+        "sessionName": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "deviceSerial": { "type": "string", "description": "The device's id in Mirror (an adb serial on Android), used for gestures, screenshots, video and the built-in states. It only names that device and is never matched against sessions. Preflight checks that Mirror lists it." },
+        "androidPackage": { "type": "string" },
+        "requires": { "type": "array", "items": { "type": "string" }, "description": "Capabilities the actor's session has to offer, such as plugin:<id>. platform:<name> matches only a session whose app reports that platform (android, ios, desktop or web), or reports none." }
+      }
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "intent", "source"],
+      "dependentSchemas": {
+        "hypothesis": { "description": "Every expectation of a probe keeps holding: each has a hold.", "properties": { "steps": { "items": { "properties": { "expect": { "items": { "required": ["hold"] } } } } } } }
+      },
+      "properties": {
+        "id": { "$ref": "#/$defs/id", "description": "Unique across the project's scenarios." },
+        "title": { "$ref": "#/$defs/text" },
+        "intent": { "$ref": "#/$defs/text", "description": "One plain sentence of what the item shows." },
+        "hypothesis": { "$ref": "#/$defs/text", "description": "What might break. An item with one is a probe, written to try to break the change; leave it out for an item that confirms it." },
+        "source": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/source" } },
+        "given": { "type": "array", "items": { "$ref": "#/$defs/stateRef" } },
+        "requires": { "type": "array", "items": { "type": "string" }, "description": "Capabilities such as platform:android or hardware:camera. platform:<name> matches only a session whose app reports that platform (android, ios, desktop or web), or reports none." },
+        "skip": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reason", "needs"],
+          "properties": {
+            "reason": { "enum": ["platform-unavailable", "hardware-unavailable", "devices-unavailable", "external-dependency", "time-dependent", "not-observable", "forbidden-by-guard"] },
+            "needs": { "$ref": "#/$defs/text" }
+          }
+        },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } },
+        "cleanup": { "type": "array", "items": { "$ref": "#/$defs/opCall" } }
+      },
+      "if": { "not": { "required": ["skip"] } },
+      "then": {
+        "description": "An item that runs has steps, and at least one of them expects something.",
+        "required": ["steps"],
+        "properties": { "steps": { "minItems": 1, "contains": { "required": ["expect"], "properties": { "expect": { "minItems": 1 } } } } }
+      }
+    },
+    "source": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "diff": { "$ref": "#/$defs/diffHunk" },
+        "spec": { "type": "string", "description": "file#section" },
+        "pr": { "type": "string", "description": "Words from the PR or a linked issue." },
+        "code": { "type": "string", "pattern": "^[^:\\s][^:]*(:[1-9][0-9]*(-[1-9][0-9]*)?)?$", "description": "Code the item exercises: path, path:line or path:first-last, lines as the change leaves the file. Counts toward coverage of the hunks it overlaps." }
+      }
+    },
+    "stateRef": {
+      "description": "A state from the config, or a built-in. Its args give every parameter the state declares, and only those. The built-ins jetwhale.launchApp and jetwhale.clearAppData take none and need an actor with deviceSerial and androidPackage; without them the item is skipped.",
+      "oneOf": [
+        { "type": "string", "description": "A state that takes no arguments." },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state"],
+          "properties": {
+            "on": { "$ref": "#/$defs/actorReference" },
+            "state": { "type": "string" },
+            "args": { "type": "object", "additionalProperties": { "$ref": "#/$defs/template" } }
+          }
+        }
+      ]
+    },
+    "opCall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op"],
+      "properties": { "op": { "type": "string" }, "args": { "$ref": "#/$defs/opArgs" } }
+    },
+    "opArgs": { "type": "object", "additionalProperties": { "$ref": "#/$defs/template" }, "description": "Every parameter the op declares, and only those." },
+    "actorReference": { "type": "string", "description": "The actor; required with several actors. Not allowed in config.json." },
+    "checkedActor": { "type": "string", "description": "The actor to check; defaults to the step's. Not allowed in config.json." },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "anyOf": [{ "required": ["do"] }, { "required": ["until"] }, { "required": ["expect"] }],
+      "if": { "required": ["capture"], "properties": { "capture": { "contains": { "required": ["path"] } } } },
+      "then": { "description": "A capture by path reads the output of this step's op or http.", "required": ["do"], "properties": { "do": { "anyOf": [{ "required": ["op"] }, { "required": ["http"] }] } } },
+      "properties": {
+        "on": { "$ref": "#/$defs/actorReference" },
+        "do": { "$ref": "#/$defs/action" },
+        "until": { "$ref": "#/$defs/condition", "properties": { "hold": false }, "description": "Waits for what the next step needs; refused on an item's last step, whose check belongs in expect. In a probe it draws a warning: there, wait only for the UI's own work." },
+        "expect": { "type": "array", "items": { "$ref": "#/$defs/condition" } },
+        "capture": { "type": "array", "items": { "$ref": "#/$defs/capture" } },
+        "timeoutMillis": { "type": "integer", "minimum": 1, "maximum": 600000 },
+        "note": { "type": "string" }
+      }
+    },
+    "selector": {
+      "type": "object",
+      "additionalProperties": false,
+      "anyOf": [
+        { "required": ["testTag"] }, { "required": ["text"] }, { "required": ["textContains"] },
+        { "required": ["contentDescription"] }, { "required": ["resourceId"] }
+      ],
+      "properties": {
+        "testTag": { "type": "string" },
+        "text": { "type": "string" },
+        "textContains": { "type": "string" },
+        "contentDescription": { "type": "string" },
+        "role": { "type": "string" },
+        "resourceId": { "type": "string" },
+        "within": { "$ref": "#/$defs/selector" },
+        "nth": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "action": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["node", "action"],
+          "properties": {
+            "node": { "$ref": "#/$defs/selector" },
+            "action": { "enum": ["Click", "LongClick", "SetText", "InsertText", "ImeAction", "ScrollBy", "ScrollToIndex", "BringIntoView", "RequestFocus", "Dismiss", "Expand", "Collapse"] },
+            "text": { "$ref": "#/$defs/template" },
+            "index": { "type": "integer" },
+            "scrollX": { "type": "integer" },
+            "scrollY": { "type": "integer" },
+            "repeat": { "$ref": "#/$defs/repeat" }
+          },
+          "allOf": [
+            { "if": { "properties": { "action": { "enum": ["SetText", "InsertText"] } } }, "then": { "required": ["text"] } },
+            { "if": { "properties": { "action": { "const": "ScrollToIndex" } } }, "then": { "required": ["index"] } }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tap"],
+          "properties": {
+            "repeat": { "$ref": "#/$defs/repeat" },
+            "tap": {
+              "oneOf": [
+                { "type": "object", "additionalProperties": false, "required": ["node"], "properties": { "node": { "$ref": "#/$defs/selector" } } },
+                { "type": "object", "additionalProperties": false, "required": ["x", "y"], "properties": { "x": { "type": "integer" }, "y": { "type": "integer" } } }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["swipe"],
+          "properties": {
+            "repeat": { "$ref": "#/$defs/repeat" },
+            "swipe": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["fromX", "fromY", "toX", "toY"],
+              "properties": { "fromX": { "type": "integer" }, "fromY": { "type": "integer" }, "toX": { "type": "integer" }, "toY": { "type": "integer" }, "durationMillis": { "type": "integer" } }
+            }
+          }
+        },
+        { "type": "object", "additionalProperties": false, "required": ["typeText"], "properties": { "repeat": { "$ref": "#/$defs/repeat" }, "typeText": { "$ref": "#/$defs/template" } } },
+        { "type": "object", "additionalProperties": false, "required": ["pressButton"], "properties": { "repeat": { "$ref": "#/$defs/repeat" }, "pressButton": { "type": "string", "description": "Home, Back, Recents, Power, VolumeUp or VolumeDown, through Mirror." } } },
+        { "type": "object", "additionalProperties": false, "required": ["tool"], "properties": { "repeat": { "$ref": "#/$defs/repeat" }, "tool": { "type": "string" }, "arguments": { "type": "object" } } },
+        { "type": "object", "additionalProperties": false, "required": ["op"], "properties": { "repeat": { "$ref": "#/$defs/repeat" }, "op": { "type": "string" }, "args": { "$ref": "#/$defs/opArgs" } } },
+        { "type": "object", "additionalProperties": false, "required": ["http"], "properties": { "repeat": { "$ref": "#/$defs/repeat" }, "http": { "$ref": "#/$defs/http" } } }
+      ]
+    },
+    "http": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url"],
+      "properties": {
+        "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"], "description": "Default GET." },
+        "url": { "$ref": "#/$defs/template", "pattern": "\\S" },
+        "headers": { "type": "object", "additionalProperties": { "$ref": "#/$defs/template" } },
+        "body": {},
+        "timeoutMillis": { "type": "integer", "minimum": 1, "description": "Default 30000 in a step; in an op, the op's timeoutMillis, else 6 × the config's steps.timeoutMillis." }
+      }
+    },
+    "check": {
+      "description": "path is a JSON Pointer into the output, \"\" for all of it; exactly one of equals, contains, exists.",
+      "type": "object",
+      "required": ["path"],
+      "oneOf": [{ "required": ["equals"] }, { "required": ["contains"] }, { "required": ["exists"] }],
+      "properties": {
+        "path": { "type": "string", "pattern": "^(/.*)?$" },
+        "equals": {},
+        "contains": { "$ref": "#/$defs/template" },
+        "exists": { "type": "boolean" }
+      }
+    },
+    "nodeState": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "text": { "type": "string" },
+        "textContains": { "type": "string" },
+        "editableText": { "type": "string" },
+        "contentDescription": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "selected": { "type": "boolean" },
+        "focused": { "type": "boolean" },
+        "toggleableState": { "type": "string", "description": "On, Off or Indeterminate." }
+      }
+    },
+    "condition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["node"],
+          "properties": { "hold": { "$ref": "#/$defs/hold" }, "on": { "$ref": "#/$defs/checkedActor" }, "node": { "$ref": "#/$defs/selector" }, "absent": { "type": "boolean" }, "has": { "$ref": "#/$defs/nodeState" } },
+          "if": { "required": ["absent"], "properties": { "absent": { "const": true } } },
+          "then": { "not": { "required": ["has"] } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["request"],
+          "properties": {
+            "hold": { "$ref": "#/$defs/hold" },
+            "on": { "$ref": "#/$defs/checkedActor" },
+            "request": { "type": "object", "additionalProperties": false, "minProperties": 1, "properties": { "method": { "type": "string", "description": "Compared ignoring case." }, "urlContains": { "type": "string" } } },
+            "status": { "type": "integer", "description": "A matching request answered with this status." },
+            "count": { "type": "integer", "minimum": 0, "description": "Exactly this many matching requests; without it, at least one." },
+            "absent": { "type": "boolean" }
+          },
+          "if": { "required": ["absent"], "properties": { "absent": { "const": true } } },
+          "then": { "not": { "anyOf": [{ "required": ["status"] }, { "required": ["count"] }] } }
+        },
+        { "allOf": [{ "$ref": "#/$defs/check" }], "required": ["op"], "properties": { "hold": { "$ref": "#/$defs/hold" }, "op": { "type": "string" }, "args": { "$ref": "#/$defs/opArgs" }, "path": {}, "equals": {}, "contains": {}, "exists": {} }, "unevaluatedProperties": false },
+        { "allOf": [{ "$ref": "#/$defs/check" }], "required": ["tool"], "properties": { "hold": { "$ref": "#/$defs/hold" }, "on": { "$ref": "#/$defs/checkedActor" }, "tool": { "type": "string" }, "arguments": { "type": "object" }, "path": {}, "equals": {}, "contains": {}, "exists": {} }, "unevaluatedProperties": false },
+        { "allOf": [{ "$ref": "#/$defs/check" }], "required": ["evidence"], "properties": { "hold": { "$ref": "#/$defs/hold" }, "on": { "$ref": "#/$defs/checkedActor" }, "evidence": { "type": "string", "description": "The providing plugin's id." }, "kind": { "type": "string" }, "path": {}, "equals": {}, "contains": {}, "exists": {} }, "unevaluatedProperties": false }
+      ]
+    },
+    "capture": {
+      "description": "Reads a node's text, or with path the output of the step's op or http, into ${vars.<as>}.",
+      "oneOf": [
+        { "type": "object", "additionalProperties": false, "required": ["as", "node"], "properties": { "as": { "$ref": "#/$defs/variableName" }, "on": { "$ref": "#/$defs/checkedActor" }, "node": { "$ref": "#/$defs/selector" }, "regex": { "type": "string" } } },
+        { "type": "object", "additionalProperties": false, "required": ["as", "path"], "properties": { "as": { "$ref": "#/$defs/variableName" }, "path": { "type": "string", "pattern": "^/" } } }
+      ]
+    },
+    "repeat": { "type": "integer", "minimum": 2, "maximum": 20, "description": "Runs the action that many times back to back, on the node found once." },
+    "hold": { "type": "integer", "minimum": 1, "maximum": 600000, "description": "In expect: once the step's expectations hold, this one has to keep holding this many ms, or the item fails." },
+    "variableName": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$" }
+  }
+}

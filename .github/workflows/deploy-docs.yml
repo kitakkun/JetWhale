@@ -6,6 +6,7 @@ on:
     paths:
       - "docs/**"
       - "docs-site/**"
+      - "plugins/jetwhale/skills/app-qa/schemas/**"
       - ".github/workflows/deploy-docs.yml"
   workflow_dispatch:
 
@@ -43,6 +44,11 @@ jobs:
           npm run docs:build
           mkdir -p "$GITHUB_WORKSPACE/site"
           cp -r .vitepress/dist/. "$GITHUB_WORKSPACE/site/"
+
+      - name: Publish the app QA schemas at their $id
+        run: |
+          mkdir -p site/schemas/app-qa
+          cp plugins/jetwhale/skills/app-qa/schemas/*.schema.json site/schemas/app-qa/
 
       - name: Build archived doc versions
         run: |

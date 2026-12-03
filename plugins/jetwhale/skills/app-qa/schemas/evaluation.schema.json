@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kitakkun.github.io/JetWhale/schemas/app-qa/evaluation.schema.json",
+  "title": "JetWhale app QA evaluation",
+  "description": "evaluation.json in a run directory, written by app-qa-evaluator. It categorizes failed, flaky and disputed items, and weighs the run's observations; it never changes a verdict.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "category", "summary", "basis"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$", "description": "scenario/item" },
+          "category": {
+            "enum": ["bug", "spec-outdated", "spec-mismatch", "unspecified-behavior", "ux-concern"],
+            "description": "spec-outdated: the PR text, an issue or a spec change says the new behavior is intended; a diff line alone is not intent. spec-mismatch: only when the evidence conflicts."
+          },
+          "severity": { "enum": ["blocker", "major", "minor"] },
+          "summary": { "type": "string", "pattern": "\\S" },
+          "basis": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Spec sections, PR text, issues, commits, tests the decision rests on." },
+          "confidence": { "enum": ["high", "medium", "low"] }
+        }
+      }
+    },
+    "observations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "summary", "basis"],
+        "dependentRequired": { "severity": ["category"] },
+        "properties": {
+          "id": { "type": "string", "pattern": "^obs-[1-9][0-9]*$", "description": "An observation id of the run, as getScenarioRun lists it." },
+          "category": { "enum": ["bug", "spec-outdated", "spec-mismatch", "unspecified-behavior", "ux-concern"], "description": "Present when the observation is a finding; left out when it is none, which summary says why." },
+          "severity": { "enum": ["blocker", "major", "minor"] },
+          "summary": { "type": "string", "pattern": "\\S" },
+          "basis": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+        }
+      }
+    },
+    "assumptions": { "type": "array", "items": { "type": "string" }, "description": "What could not be settled from the project's evidence. Never blocks." }
+  }
+}

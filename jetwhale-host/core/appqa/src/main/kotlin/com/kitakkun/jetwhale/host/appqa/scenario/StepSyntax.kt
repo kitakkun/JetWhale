@@ -49,7 +49,7 @@ class StepSyntax(private val reader: JsonDocumentReader) {
 
     fun readStep(element: JsonElement, at: String, context: StepContext): ScenarioStep? = with(reader) {
         val step = objectAt(element, at, "a step") ?: return null
-        checkKeys(step, at, setOf("on", "do", "until", "expect", "capture", "timeoutMillis", "note"))
+        checkKeys(step, at, ScenarioFormatKeys.STEP)
         if (step["do"] == null && step["until"] == null && step["expect"] == null) addError(at, "a step does, waits for or checks something")
         val on = readActorReference(step, at, context)
         val actionAt = pointer(at, "do")
@@ -432,7 +432,7 @@ class StepSyntax(private val reader: JsonDocumentReader) {
             return null
         }
         val selector = objectAt(element, at, "a node selector") ?: return null
-        checkKeys(selector, at, setOf("testTag", "text", "textContains", "contentDescription", "role", "resourceId", "within", "nth"))
+        checkKeys(selector, at, ScenarioFormatKeys.SELECTOR)
         val identifyingKeys = listOf("testTag", "text", "textContains", "contentDescription", "resourceId").filter { it in selector }
         if (identifyingKeys.isEmpty()) addError(at, "a selector names at least one of testTag, text, textContains, contentDescription or resourceId")
         val within = selector["within"]?.let { readSelector(it, pointer(at, "within")) }

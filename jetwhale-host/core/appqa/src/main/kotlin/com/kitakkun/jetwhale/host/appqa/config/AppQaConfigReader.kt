@@ -33,7 +33,7 @@ class AppQaConfigReader {
     }
 
     private fun JsonDocumentReader.readConfig(root: JsonObject): AppQaConfig {
-        checkKeys(root, "", TOP_LEVEL_KEYS)
+        checkKeys(root, "", CONFIG_TOP_LEVEL_KEYS)
         checkFormatVersion(root)
         val vocabulary = readVocabulary(root)
         val syntax = StepSyntax(this)
@@ -67,6 +67,7 @@ class AppQaConfigReader {
             budgets = readBudgets(root),
             runsToKeep = intAtLeast(section(root, "runs", setOf("keep")), "keep", "/runs", minimum = 1) ?: DEFAULT_RUNS_TO_KEEP,
             report = readReport(root),
+            models = readModels(root),
             labels = readLabels(root),
         )
     }
@@ -190,6 +191,11 @@ class AppQaConfigReader {
             if (output !in knownReportOutputs) addError("/report/outputs/$index", "one of ${knownReportOutputs.joinToString()}")
         }
         return ReportSettings(outputs = outputs ?: listOf("html", "markdown"))
+    }
+
+    private fun JsonDocumentReader.readModels(root: JsonObject): Map<String, String> {
+        val models = section(root, "models", MODEL_ROLES)
+        return MODEL_ROLES.mapNotNull { role -> string(models, role, "/models")?.let { role to it } }.toMap()
     }
 
     private fun JsonDocumentReader.readLabels(root: JsonObject): Map<String, String> = objectAt(root["labels"], "/labels", "'labels'").orEmpty().mapNotNull { (category, label) ->
@@ -342,11 +348,16 @@ private val DEFINITION_NAMESPACES = setOf("env", "args", "accounts")
 private val PROJECT_NAME_PATTERN = Regex("[A-Za-z][A-Za-z0-9_]*")
 private val COVERAGE_KEYS = setOf("enabled", "exclude", "platforms")
 private val PROBES_KEYS = setOf("enabled", "maxItems")
-private val TOP_LEVEL_KEYS = setOf(
+
+/** The agent roles a config's `models` may give a model alias to. */
+val MODEL_ROLES = setOf("writer", "supervisor", "supervisorLastAttempt", "evaluator", "judge")
+
+/** The config's sections; the JSON Schema shipped with the app-qa skill lists the same. */
+val CONFIG_TOP_LEVEL_KEYS = setOf(
     "\$schema", "formatVersion", "actors", "session", "steps", "capabilities", "accounts", "states", "ops", "preflight",
     "setup", "teardown", "progress", "video", "supervisor", "evaluator", "judge", "coverage", "flakyRetry",
     "environmentGuard", "unitTestCandidates", "scenarioPromotion", "probes", "evidence", "masking", "budgets", "runs",
-    "report", "labels",
+    "report", "models", "labels",
 )
 private const val DEFAULT_SESSION_WAIT_MILLIS = 120_000L
 private const val DEFAULT_STEP_TIMEOUT_MILLIS = 5_000L

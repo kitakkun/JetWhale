@@ -1,7 +1,7 @@
 {
   "name": "jetwhale",
-  "description": "Skills for developing JetWhale host plugins: a QA workflow that drives a plugin's real UI through the debug tool's MCP server, and a migration guide from plain Material 3 to the jetwhale-host-ui components.",
-  "version": "0.2.0",
+  "description": "Skills for JetWhale: app QA that verifies a change in an app through the debug tool, a QA workflow that drives a host plugin's real UI through its MCP server, and a migration guide from plain Material 3 to the jetwhale-host-ui components.",
+  "version": "0.3.0",
   "author": {
     "name": "kitakkun",
     "url": "https://github.com/kitakkun"

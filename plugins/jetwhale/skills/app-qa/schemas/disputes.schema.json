@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kitakkun.github.io/JetWhale/schemas/app-qa/disputes.schema.json",
+  "title": "JetWhale app QA disputes",
+  "description": "disputes.json in a run directory, written by the orchestrator when the supervisor replies that an item's expectation itself looks wrong. The evaluator settles each one.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "reason"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$", "description": "scenario/item" },
+          "reason": { "type": "string", "pattern": "\\S", "description": "The supervisor's reply after 'disputed:'." },
+          "attempt": { "type": "integer", "minimum": 1 }
+        }
+      }
+    }
+  }
+}
