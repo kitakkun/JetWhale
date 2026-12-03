@@ -1,5 +1,7 @@
 package com.kitakkun.jetwhale.plugins.mirror.host
 
+import androidx.compose.ui.geometry.Offset
+
 internal object NoMirrorActions : MirrorActions {
     override fun select(deviceId: String) = Unit
 
@@ -20,6 +22,12 @@ internal object NoMirrorActions : MirrorActions {
     override fun wake() = Unit
 
     override fun sleep() = Unit
+
+    override fun turnXrViewWithDrag(dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset) = Unit
+
+    override fun recenterXrView() = Unit
+
+    override fun setXrPassthrough(on: Boolean) = Unit
 
     override fun retryLiveVideo() = Unit
 

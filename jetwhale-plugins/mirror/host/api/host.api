@@ -23,10 +23,13 @@ public final class com/kitakkun/jetwhale/plugins/mirror/host/ComposableSingleton
 public final class com/kitakkun/jetwhale/plugins/mirror/host/ComposableSingletons$DeviceToolbarKt {
 	public static final field INSTANCE Lcom/kitakkun/jetwhale/plugins/mirror/host/ComposableSingletons$DeviceToolbarKt;
 	public fun <init> ()V
-	public final fun getLambda$-1881768358$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
+	public final fun getLambda$-1723804994$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
+	public final fun getLambda$-770508494$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
 	public final fun getLambda$1549553069$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
 	public final fun getLambda$1654128249$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
+	public final fun getLambda$1773445415$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
 	public final fun getLambda$187619354$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
+	public final fun getLambda$2076332806$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
 	public final fun getLambda$263307235$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
 	public final fun getLambda$299312758$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
 }
