@@ -19,6 +19,7 @@ import com.kitakkun.jetwhale.host.appqa.target.NodeSelection
 import com.kitakkun.jetwhale.host.appqa.target.NodeTreeCapture
 import com.kitakkun.jetwhale.host.appqa.target.RequestLog
 import com.kitakkun.jetwhale.host.appqa.target.ScenarioTarget
+import com.kitakkun.jetwhale.host.appqa.target.TargetNode
 import com.kitakkun.jetwhale.host.appqa.target.selectNode
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
@@ -60,6 +61,8 @@ class StepBinding(
  * @param uiQuietMillis How long the actor's UI tree has to stay unchanged after an action before the
  *   step checks anything, so that neither a check nor the next step's node is read from a screen the
  *   action has not changed yet.
+ * @param feedbackMillis How soon an action on the actor's UI has to change its UI tree; the step
+ *   records one that changed nothing in that time.
  * @param runDirectory The run's directory, which the evidence paths in the record are relative to.
  */
 class StepExecutor(
@@ -71,6 +74,7 @@ class StepExecutor(
     private val evidenceSettings: EvidenceSettings,
     private val defaultTimeoutMillis: Long,
     private val uiQuietMillis: Long,
+    private val feedbackMillis: Long,
     private val runDirectory: Path,
 ) {
     suspend fun runStep(step: ScenarioStep, index: Int, binding: StepBinding, scope: ResolutionScope, evidenceDirectory: Path): StepResult {
@@ -92,6 +96,7 @@ class StepExecutor(
                 judgedByCoordinates = step.action is StepAction.TapPoint || step.action is StepAction.Swipe,
                 localeSensitive = step.isLocaleSensitive(),
                 uiSettle = timeWindow.uiSettle,
+                noVisibleResponseWithinMillis = timeWindow.noVisibleResponseWithinMillis,
             ),
             blockedReason = progress.blockedReason?.let(masker::maskText),
             guardViolation = guardViolationIn(timeWindow.requestMarks.keys.toList(), binding, timeWindow),
@@ -117,7 +122,7 @@ class StepExecutor(
             val target = binding.targetOf(step.on) ?: return PhaseProgress.blocked("the step's actor is bound to no session")
             val actionProgress = runAction(action, step.actionRunCount, target, timeWindow, deadline = System.currentTimeMillis() + timeoutMillis)
             if (actionProgress.outcome != StepOutcome.Passed) return actionProgress
-            timeWindow.uiSettle = waitForUiToSettle(target, deadline = System.currentTimeMillis() + timeoutMillis)
+            waitForUiTreeToSettle(target, timeWindow, deadline = System.currentTimeMillis() + timeoutMillis)
         }
         step.until?.let { until ->
             val waited = waitUntil(until, timeWindow, evaluator, deadline = System.currentTimeMillis() + timeoutMillis)
@@ -133,24 +138,29 @@ class StepExecutor(
     }
 
     /**
-     * Waits until [target]'s UI tree has looked the same for [uiQuietMillis], or [deadline] passes;
-     * null when the tree cannot be read at all.
+     * Waits until [target]'s UI tree has looked the same for [uiQuietMillis], or [deadline] passes, and
+     * records on [timeWindow] how it settled; records nothing when the tree cannot be read at all.
+     * After an action on the UI it also waits, within [deadline], until the tree differs from the one
+     * the action found or [feedbackMillis] have passed, and records an action that changed nothing.
      */
-    private suspend fun waitForUiToSettle(target: ScenarioTarget, deadline: Long): UiSettleRecord? {
+    private suspend fun waitForUiTreeToSettle(target: ScenarioTarget, timeWindow: StepTimeWindow, deadline: Long) {
         val startedAt = System.currentTimeMillis()
-        var lastRoots = (target.captureNodeTree() as? NodeTreeCapture.Captured)?.roots ?: return null
-        var unchangedSince = System.currentTimeMillis()
-        while (System.currentTimeMillis() - unchangedSince < uiQuietMillis && System.currentTimeMillis() < deadline) {
+        val firstRoots = (target.captureNodeTree() as? NodeTreeCapture.Captured)?.roots ?: return
+        val changeTracker = UiTreeChangeTracker(firstRoots, rootsBeforeAction = timeWindow.nodeTreeRootsBeforeAction)
+        while (System.currentTimeMillis() < deadline) {
+            val isAwaitingVisibleResponse = changeTracker.changedSinceAction == false && System.currentTimeMillis() - startedAt < feedbackMillis
+            if (changeTracker.unchangedMillis >= uiQuietMillis && !isAwaitingVisibleResponse) break
             delay(UI_SETTLE_POLL_INTERVAL_MILLIS)
             val roots = (target.captureNodeTree() as? NodeTreeCapture.Captured)?.roots
-                ?: return UiSettleRecord(quietMillis = uiQuietMillis, waitedMillis = System.currentTimeMillis() - startedAt, settled = false)
-            if (roots != lastRoots) {
-                lastRoots = roots
-                unchangedSince = System.currentTimeMillis()
+            if (roots == null) {
+                timeWindow.uiSettle = UiSettleRecord(quietMillis = uiQuietMillis, waitedMillis = System.currentTimeMillis() - startedAt, settled = false)
+                return
             }
+            changeTracker.recordLook(roots)
         }
-        val endedAt = System.currentTimeMillis()
-        return UiSettleRecord(quietMillis = uiQuietMillis, waitedMillis = endedAt - startedAt, settled = endedAt - unchangedSince >= uiQuietMillis)
+        val waitedMillis = System.currentTimeMillis() - startedAt
+        timeWindow.uiSettle = UiSettleRecord(quietMillis = uiQuietMillis, waitedMillis = waitedMillis, settled = changeTracker.unchangedMillis >= uiQuietMillis)
+        if (changeTracker.changedSinceAction == false && waitedMillis >= feedbackMillis) timeWindow.noVisibleResponseWithinMillis = feedbackMillis
     }
 
     private suspend fun waitUntil(condition: Condition, timeWindow: StepTimeWindow, evaluator: ConditionEvaluator, deadline: Long): PhaseProgress {
@@ -275,6 +285,30 @@ class StepExecutor(
         val mark = timeWindow.requestMarks[actor] ?: return@firstNotNullOfOrNull null
         val requests = (binding.targetOf(actor)?.requestsSince(mark) as? RequestLog.Observed)?.requests.orEmpty()
         requests.firstNotNullOfOrNull { request -> guard.refusalOfUrl(request.url)?.let { "$actor's app called ${request.method} ${request.url}: $it" } }
+    }
+}
+
+/**
+ * What the looks at an actor's UI tree after a step's action have seen: how long the tree has stayed
+ * the same, and whether it has changed at all from the tree the action found.
+ *
+ * @param rootsBeforeAction The tree the action found; null when it found none.
+ */
+private class UiTreeChangeTracker(firstRoots: List<TargetNode>, rootsBeforeAction: List<TargetNode>?) {
+    private var lastRoots = firstRoots
+    private var unchangedSinceEpochMillis = System.currentTimeMillis()
+
+    /** Whether the tree has changed since the action; null when the action found no tree to compare with. */
+    var changedSinceAction: Boolean? = rootsBeforeAction?.let { it != firstRoots }
+        private set
+
+    val unchangedMillis: Long get() = System.currentTimeMillis() - unchangedSinceEpochMillis
+
+    fun recordLook(roots: List<TargetNode>) {
+        if (roots == lastRoots) return
+        lastRoots = roots
+        unchangedSinceEpochMillis = System.currentTimeMillis()
+        if (changedSinceAction != null) changedSinceAction = true
     }
 }
 

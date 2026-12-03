@@ -38,7 +38,7 @@ class AppQaConfigReader {
         val vocabulary = readVocabulary(root)
         val syntax = StepSyntax(this)
         val commandsContext = StepContext(actors = null, defaultActor = RECIPE_ACTOR, namespaces = setOf("env", "accounts"), vocabulary = vocabulary)
-        val steps = section(root, "steps", setOf("timeoutMillis", "uiQuietMillis"))
+        val steps = section(root, "steps", setOf("timeoutMillis", "uiQuietMillis", "feedbackMillis"))
         val actorObjects = objectAt(root["actors"], "/actors", "'actors'").orEmpty().mapNotNull { (name, element) -> objectAt(element, pointer("/actors", name), "an actor")?.let { name to it } }.toMap()
         return AppQaConfig(
             actors = readActorBindings(actorObjects),
@@ -46,6 +46,7 @@ class AppQaConfigReader {
             sessionWaitMillis = longAtLeast(section(root, "session", setOf("waitMillis")), "waitMillis", "/session", minimum = 1) ?: DEFAULT_SESSION_WAIT_MILLIS,
             stepTimeoutMillis = long(steps, "timeoutMillis", "/steps") ?: DEFAULT_STEP_TIMEOUT_MILLIS,
             uiQuietMillis = longAtLeast(steps, "uiQuietMillis", "/steps", minimum = 0) ?: DEFAULT_UI_QUIET_MILLIS,
+            feedbackMillis = longAtLeast(steps, "feedbackMillis", "/steps", minimum = 1) ?: DEFAULT_FEEDBACK_MILLIS,
             capabilities = stringList(root, "capabilities", "").orEmpty(),
             accounts = readAccounts(root, syntax, commandsContext),
             states = objectAt(root["states"], "/states", "'states'").orEmpty().mapNotNull { (name, element) ->
@@ -350,6 +351,7 @@ private val TOP_LEVEL_KEYS = setOf(
 private const val DEFAULT_SESSION_WAIT_MILLIS = 120_000L
 private const val DEFAULT_STEP_TIMEOUT_MILLIS = 5_000L
 private const val DEFAULT_UI_QUIET_MILLIS = 300L
+private const val DEFAULT_FEEDBACK_MILLIS = 500L
 private const val DEFAULT_PROCESS_TIMEOUT_MILLIS = 120_000L
 private const val DEFAULT_PREFLIGHT_TIMEOUT_MILLIS = 60_000L
 private const val DEFAULT_SUPERVISOR_ATTEMPTS = 3

@@ -128,7 +128,7 @@ class RunScenarioCommand(
 
     private val paths by stringList("Absolute paths to scenario .json files or directories of them, all in one project; run together as one run.")
     private val items by stringListOrNull("Item ids to run, plain or 'scenario/item'. Runs every item if omitted.")
-    private val revisionOf by stringOrNull("The run directory this is a revision of; the revision is checked first. A revised file outside scenarios/, named as the run's copy it revises, stands in for the project's scenario of the same id.")
+    private val revisionOf by stringOrNull("The run directory this is a revision of; the revision is checked first, and that run is then closed as superseded. A revised file outside scenarios/, named as the run's copy it revises, stands in for the project's scenario of the same id.")
     private val capabilities by stringListOrNull("Capabilities this environment offers beyond the detected ones, e.g. 'platform:android'. A declared platform stands only for actors whose app reports none.")
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): String {
@@ -156,8 +156,9 @@ class GetScenarioRunCommand(private val runService: AppQaRunService) : HostMcpCo
     override val name: String = "jetwhale.getScenarioRun"
     override val group: McpHostToolGroup = McpHostToolGroup.APP_QA
     override val description: String =
-        "App QA: where a run stands — phase, the computed verdict, and each item's outcome with its failures, or why it stopped (with every candidate node when a selector was ambiguous) or was blocked; " +
-            "actorRebinds, when an actor's session ended during the run, says whether the actor was bound to a new session before the next item that used it. " +
+        "App QA: where a run stands — phase (superseded once a revision run replaced it), the computed verdict, and each item's outcome with its failures, or why it stopped (with every candidate node when a selector was ambiguous) or was blocked; " +
+            "actorRebinds, when an actor's session ended during the run, says whether the actor was bound to a new session before the next item that used it; " +
+            "observations lists every step, in items that passed too, whose action on the app's UI changed nothing in its UI tree within the config's steps.feedbackMillis. " +
             "waitSeconds holds the call until the run finishes or the time is up. The full record is run.json in the run directory."
 
     private val runId by string("The id jetwhale.runScenario returned.")
@@ -186,6 +187,18 @@ class GetScenarioRunCommand(private val runService: AppQaRunService) : HostMcpCo
                 ),
             )
         }
+        put(
+            "observations",
+            JsonArray(
+                record.items.flatMap { item ->
+                    item.attempts.flatMap { attempt ->
+                        attempt.steps.mapNotNull { step ->
+                            step.noVisibleResponseWithinMillis?.let { JsonPrimitive("${item.qualifiedId} attempt ${attempt.attempt} step ${step.index} (${step.sentence}): no visible response; ${step.on}'s UI tree did not change within $it ms") }
+                        }
+                    }
+                },
+            ),
+        )
         put("items", JsonArray(record.items.map { it.toSummaryJson() }))
     }
 
@@ -253,7 +266,7 @@ class KeepScenarioItemsCommand : HostMcpCommand() {
     override val group: McpHostToolGroup = McpHostToolGroup.APP_QA
     override val description: String =
         "App QA: keeps items of a run as regression checks in the project's .jetwhale/app-qa/scenarios/. " +
-            "Each is copied as the run's copy of its scenario has it into the scenarios/ file of the same name: a missing file is created from that copy with only the kept items, and in an existing one the item replaces one of the same id or is added at the end. " +
+            "Each is copied as the run's copy of its scenario has it into the scenarios/ file of the same name: a missing file is created from that copy with only the kept items and the \$schema the other scenarios/ files use, and in an existing one, whose \$schema stays as it is, the item replaces one of the same id or is added at the end. " +
             "Only an item that passed is kept; any other is refused with the reason, and the rest are still kept. Returns {kept: [{id, file}], refused: [{id, reason}]}."
 
     private val runDirectory by string("Absolute path to the run directory, under the project's .jetwhale/app-qa/runs.")

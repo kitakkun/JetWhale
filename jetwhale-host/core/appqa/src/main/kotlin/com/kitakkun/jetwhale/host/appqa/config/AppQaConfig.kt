@@ -20,6 +20,8 @@ import kotlinx.serialization.json.JsonObject
  *   actor without a launch to connect.
  * @property uiQuietMillis How long an actor's UI tree has to stay unchanged after a step's action
  *   before the step checks anything; 0 checks right after one look.
+ * @property feedbackMillis How soon an action on an actor's UI has to change its UI tree; a step whose
+ *   action changed nothing in that time is recorded as showing no visible response.
  * @property capabilities Capabilities this environment declares beyond the ones the runner detects,
  *   such as `platform:android`. A declared platform stands only for actors whose app reports none.
  * @property accounts Test accounts by name, each a map of fields whose values may reference secrets.
@@ -32,6 +34,7 @@ data class AppQaConfig(
     val sessionWaitMillis: Long,
     val stepTimeoutMillis: Long,
     val uiQuietMillis: Long,
+    val feedbackMillis: Long,
     val capabilities: List<String>,
     val accounts: Map<String, Map<String, TemplatedText>>,
     val states: Map<String, StateDefinition>,

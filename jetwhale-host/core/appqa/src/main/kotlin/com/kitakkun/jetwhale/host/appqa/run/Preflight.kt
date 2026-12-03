@@ -8,7 +8,6 @@ import com.kitakkun.jetwhale.host.appqa.scenario.BuiltIns
 import com.kitakkun.jetwhale.host.appqa.scenario.PLATFORM_PREFIX
 import com.kitakkun.jetwhale.host.appqa.scenario.Scenario
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioItem
-import com.kitakkun.jetwhale.host.appqa.scenario.TemplatedText
 import com.kitakkun.jetwhale.host.appqa.scenario.actorBindingsOver
 import com.kitakkun.jetwhale.host.appqa.scenario.isDeviceInput
 import com.kitakkun.jetwhale.host.appqa.target.ScenarioTarget
@@ -60,6 +59,7 @@ class PreflightResult(
  *
  * @param configText The config as written, to find the environment variables it refers to.
  * @param actorLauncher Starts an actor's app, once per run, for an actor no session matches.
+ * @param resolver Fills in the references in the setup commands preflight runs again.
  * @param masker Masks the logs of the setup processes preflight starts as they are written.
  * @param runId The run this preflight is for, which [PreflightFixes] counts among the active runs.
  */
@@ -71,6 +71,7 @@ class Preflight(
     private val fixes: PreflightFixes,
     private val actorLauncher: ActorLauncher,
     private val services: ExternalServices,
+    private val resolver: TemplateResolver,
     private val masker: EvidenceMasker,
     private val commandsAllowed: Boolean,
     private val runDirectory: Path,
@@ -132,7 +133,7 @@ class Preflight(
         recordCheck(name = name, problem = bindingProblem(bindingResult), fix = fixSummary, passedDetail = bindingSummary(bindingResult))
         blockers += PreflightBlocker(name) { scenarioId, _ -> scenarioId == scenario.id }
         (bindingResult as? ActorBindingResult.Bound)?.let { bound ->
-            checkPlugins(scenario.id, PluginNeeds(scenario, config.states).byActor(bound.actors), bound.actors)
+            checkPlugins(scenario.id, PluginNeeds(scenario, config.states).byActor(bound.actors), bound.actors, sessionWaitDeadlines)
             bound.actors.targets.forEach { (actor, target) ->
                 actorEnvironments[actor] = target.describeEnvironment()
                 bound.actors.bindings[actor]?.deviceSerial?.let { serial -> checkDevice(scenarioId = scenario.id, actor = actor, serial = serial, target = target) }
@@ -225,13 +226,24 @@ class Preflight(
         blockers += PreflightBlocker(name) { blockedScenarioId, item -> blockedScenarioId == scenarioId && item.usesDeviceOf(actor) }
     }
 
-    /** Checks that every actor has the plugins the scenario drives it through, enabling one that is off. */
-    private suspend fun checkPlugins(scenarioId: String, needed: Map<String, List<PluginNeed>>, actors: BoundActors) {
+    /**
+     * Checks that every actor has the plugins the scenario drives it through, enabling one that is off.
+     * The app of an actor in [sessionWaitDeadlines], which a fix brought, turns its plugins on a moment
+     * after it connects, so its session's plugins are waited for until that actor's deadline, whether
+     * or not they were on in the host already.
+     */
+    private suspend fun checkPlugins(scenarioId: String, needed: Map<String, List<PluginNeed>>, actors: BoundActors, sessionWaitDeadlines: Map<String, Long>) {
         needed.forEach { (actor, plugins) ->
             val sessionId = actors.sessionIds[actor] ?: return@forEach
             plugins.forEach { plugin ->
                 val probeSessionId = if (plugin.hostScoped) HostSession.ID else sessionId
                 val fix = if (fixes.isToolOffered(probeSessionId, plugin.probeTool)) null else fixes.enablePluginForRun(pluginId = plugin.pluginId, sessionId = probeSessionId, probeTool = plugin.probeTool, runId = runId)
+                val sessionWaitDeadline = sessionWaitDeadlines[actor]
+                if (sessionWaitDeadline != null && !plugin.hostScoped) {
+                    withTimeoutOrNull(millisUntil(sessionWaitDeadline)) {
+                        while (!fixes.isToolOffered(probeSessionId, plugin.probeTool)) delay(PLUGIN_POLL_MILLIS)
+                    }
+                }
                 val name = "plugin:${plugin.pluginId}@$actor"
                 val problem = if (fixes.isToolOffered(probeSessionId, plugin.probeTool)) null else "${plugin.pluginId} is not on in $actor's session; enable it in the host (a run turns a plugin on only with the \"Manage plugins\" permission)"
                 recordCheck(name = name, problem = problem, fix = fix)
@@ -256,23 +268,27 @@ class Preflight(
     }
 
     private suspend fun rerunSetup(): String {
-        val background = config.setup.filter(ProcessCommand::background)
         val foregroundSummaries = config.setup.filterNot(ProcessCommand::background).map { command ->
             val result = operationRunner.runCommand(command, ResolutionScope.Scenario, label = "setup ${command.arguments.first().template}")
             "${command.arguments.first().template} ${if (result.succeeded) "ran" else "failed"}"
         }
-        return (foregroundSummaries + startProcesses("setup", background.map { it to it.arguments.map(TemplatedText::template) })).joinToString("; ", prefix = "reran setup: ")
+        val backgroundSummaries = config.setup.filter(ProcessCommand::background).mapIndexed { index, command ->
+            val label = command.arguments.first().template
+            val arguments = try {
+                command.arguments.map { resolver.resolve(it, ResolutionScope.Scenario) }
+            } catch (e: UnresolvedReferenceException) {
+                return@mapIndexed "$label was not run: ${e.message}"
+            }
+            services.startBackground(command, arguments, runDirectory.resolve("setup-$index.log").toFile(), masker).fold(
+                onSuccess = { process ->
+                    startedProcesses += process
+                    "started $label"
+                },
+                onFailure = { "$label failed: ${masker.maskText(it.message.orEmpty())}" },
+            )
+        }
+        return (foregroundSummaries + backgroundSummaries).joinToString("; ", prefix = "reran setup: ")
     }
-
-    private suspend fun startProcesses(logFilePrefix: String, commands: List<Pair<ProcessCommand, List<String>>>): String = commands.mapIndexed { index, (command, arguments) ->
-        services.startBackground(command, arguments, runDirectory.resolve("$logFilePrefix-$index.log").toFile(), masker).fold(
-            onSuccess = { process ->
-                startedProcesses += process
-                "started ${arguments.first()}"
-            },
-            onFailure = { "${arguments.first()} failed: ${it.message}" },
-        )
-    }.joinToString("; ")
 
     private fun checkEnvironmentVariables(scenarios: List<LoadedScenario>) {
         val byItem = scenarios.flatMap { loaded -> loaded.itemJson.map { (id, json) -> "${loaded.scenario.id}/$id" to envReferencesIn(json.toString()) } }.toMap()
@@ -331,6 +347,7 @@ class Preflight(
 private val ENV_REFERENCE = Regex("\\$\\{env\\.([A-Za-z_][A-Za-z0-9_]*)}")
 private const val CHECK_TIMEOUT_MILLIS = 5_000L
 private const val SESSION_POLL_MILLIS = 1_000L
+private const val PLUGIN_POLL_MILLIS = 200L
 
 /** An app already running reconnects within its agent's longest backoff, 5 s, once its port is mapped. */
 private const val RECONNECT_WAIT_MILLIS = 10_000L

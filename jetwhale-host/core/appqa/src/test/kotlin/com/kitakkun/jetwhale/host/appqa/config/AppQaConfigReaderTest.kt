@@ -105,6 +105,16 @@ class AppQaConfigReaderTest {
     }
 
     @Test
+    fun `an action's feedback time is 500 ms unless the config sets it, and at least 1 ms`() {
+        val defaults = assertNotNull(AppQaConfigReader().read(null).value)
+        val configured = assertNotNull(AppQaConfigReader().read(Json.parseToJsonElement("""{"formatVersion": 1, "steps": {"feedbackMillis": 1}}""")).value)
+        val errors = AppQaConfigReader().read(Json.parseToJsonElement("""{"formatVersion": 1, "steps": {"feedbackMillis": 0}}""")).errors
+
+        assertEquals(500L to 1L, defaults.feedbackMillis to configured.feedbackMillis)
+        assertEquals(listOf("/steps/feedbackMillis"), errors.map(DocumentProblem::at))
+    }
+
+    @Test
     fun `a preflight budget or a session wait below 1 ms is refused`() {
         val errors = AppQaConfigReader().read(Json.parseToJsonElement("""{"formatVersion": 1, "preflight": {"timeoutMillis": 0}, "session": {"waitMillis": 0}}""")).errors
 

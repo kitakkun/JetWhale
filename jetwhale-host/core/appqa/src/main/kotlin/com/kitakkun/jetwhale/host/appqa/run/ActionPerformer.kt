@@ -20,7 +20,8 @@ import kotlinx.serialization.json.JsonObject
  * succeed ends it. A node to act on is waited for until the deadline and found once for every run;
  * when it never appears the step stops as not found, and when several match it stops at once as
  * ambiguous. An action the target refuses, or an op or request that does not succeed, stops the
- * step. An op's or request's output is kept on the time window for captures.
+ * step. An op's or request's output is kept on the time window for captures, and so is the UI tree an
+ * action on the UI found.
  */
 class ActionPerformer(
     private val target: ScenarioTarget,
@@ -29,39 +30,44 @@ class ActionPerformer(
     private val timeWindow: StepTimeWindow,
     private val actionRunCount: Int,
 ) {
-    suspend fun runAction(action: StepAction, deadline: Long): PhaseProgress = when (action) {
-        is StepAction.NodeAction -> waitForNodeAndAct(action.selector, deadline) { node ->
-            target.performNodeAction(
-                node,
-                NodeActionRequest(
-                    actionName = action.actionName,
-                    text = action.text?.let { resolver.resolve(it, timeWindow.scope) },
-                    index = action.index,
-                    scrollX = action.scrollX,
-                    scrollY = action.scrollY,
-                ),
-            ).toProgressKeepingOutput()
+    suspend fun runAction(action: StepAction, deadline: Long): PhaseProgress {
+        if (action is StepAction.TapPoint || action is StepAction.Swipe || action is StepAction.TypeText || action is StepAction.PressButton) {
+            timeWindow.nodeTreeRootsBeforeAction = (target.captureNodeTree() as? NodeTreeCapture.Captured)?.roots
         }
+        return when (action) {
+            is StepAction.NodeAction -> waitForNodeAndAct(action.selector, deadline) { node ->
+                target.performNodeAction(
+                    node,
+                    NodeActionRequest(
+                        actionName = action.actionName,
+                        text = action.text?.let { resolver.resolve(it, timeWindow.scope) },
+                        index = action.index,
+                        scrollX = action.scrollX,
+                        scrollY = action.scrollY,
+                    ),
+                ).toProgressKeepingOutput()
+            }
 
-        is StepAction.TapNode -> waitForNodeAndAct(action.selector, deadline) { node ->
-            val bounds = node.bounds ?: return@waitForNodeAndAct refusedActionProgress("the node has no bounds to tap")
-            target.tap(bounds.centerX, bounds.centerY).toProgressKeepingOutput()
-        }
+            is StepAction.TapNode -> waitForNodeAndAct(action.selector, deadline) { node ->
+                val bounds = node.bounds ?: return@waitForNodeAndAct refusedActionProgress("the node has no bounds to tap")
+                target.tap(bounds.centerX, bounds.centerY).toProgressKeepingOutput()
+            }
 
-        is StepAction.TapPoint -> runUpToActionRunCount { target.tap(action.x, action.y).toProgressKeepingOutput() }
+            is StepAction.TapPoint -> runUpToActionRunCount { target.tap(action.x, action.y).toProgressKeepingOutput() }
 
-        is StepAction.Swipe -> runUpToActionRunCount { target.swipe(fromX = action.fromX, fromY = action.fromY, toX = action.toX, toY = action.toY, durationMillis = action.durationMillis).toProgressKeepingOutput() }
+            is StepAction.Swipe -> runUpToActionRunCount { target.swipe(fromX = action.fromX, fromY = action.fromY, toX = action.toX, toY = action.toY, durationMillis = action.durationMillis).toProgressKeepingOutput() }
 
-        is StepAction.TypeText -> runUpToActionRunCount { target.typeText(resolver.resolve(action.text, timeWindow.scope)).toProgressKeepingOutput() }
+            is StepAction.TypeText -> runUpToActionRunCount { target.typeText(resolver.resolve(action.text, timeWindow.scope)).toProgressKeepingOutput() }
 
-        is StepAction.PressButton -> runUpToActionRunCount { target.pressButton(action.button).toProgressKeepingOutput() }
+            is StepAction.PressButton -> runUpToActionRunCount { target.pressButton(action.button).toProgressKeepingOutput() }
 
-        is StepAction.CallTool -> runUpToActionRunCount { target.callTool(action.tool, resolver.resolve(action.arguments, timeWindow.scope) as JsonObject).toProgressKeepingOutput() }
+            is StepAction.CallTool -> runUpToActionRunCount { target.callTool(action.tool, resolver.resolve(action.arguments, timeWindow.scope) as JsonObject).toProgressKeepingOutput() }
 
-        is StepAction.RunOp -> runUpToActionRunCount { recordOperationOutcome(operationRunner.runOp(action.call, timeWindow.scope, target)) }
+            is StepAction.RunOp -> runUpToActionRunCount { recordOperationOutcome(operationRunner.runOp(action.call, timeWindow.scope, target)) }
 
-        is StepAction.Http -> runUpToActionRunCount {
-            recordOperationOutcome(operationRunner.sendHttp(action.request, timeWindow.scope, label = "${action.request.method} ${action.request.url.template}", timeoutMillis = HTTP_TIMEOUT_MILLIS))
+            is StepAction.Http -> runUpToActionRunCount {
+                recordOperationOutcome(operationRunner.sendHttp(action.request, timeWindow.scope, label = "${action.request.method} ${action.request.url.template}", timeoutMillis = HTTP_TIMEOUT_MILLIS))
+            }
         }
     }
 
@@ -80,7 +86,10 @@ class ActionPerformer(
                 is NodeTreeCapture.Captured -> capture.roots
             }
             when (val selection = selectNode(roots, selector)) {
-                is NodeSelection.Unique -> return runUpToActionRunCount { act(selection.node) }
+                is NodeSelection.Unique -> {
+                    timeWindow.nodeTreeRootsBeforeAction = roots
+                    return runUpToActionRunCount { act(selection.node) }
+                }
 
                 is NodeSelection.Ambiguous -> return PhaseProgress.stopped(
                     StopReason.Ambiguous,

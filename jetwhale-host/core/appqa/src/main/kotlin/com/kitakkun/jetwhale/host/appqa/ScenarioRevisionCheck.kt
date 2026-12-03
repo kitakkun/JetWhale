@@ -27,6 +27,12 @@ class ScenarioRevisionCheck {
             (originalItems.keys intersect revisedItems.keys).flatMap { id -> itemProblems(id, originalItems.getValue(id), revisedItems.getValue(id)) }
     }
 
+    /** The ids of the items [revised] changes in any way from [original], a selector alone included. */
+    fun changedItemIds(original: JsonElement, revised: JsonElement): List<String> {
+        val originalItems = itemsById(original)
+        return itemsById(revised).filter { (id, revisedItem) -> originalItems[id]?.item != revisedItem.item }.keys.toList()
+    }
+
     private fun itemProblems(id: String, original: IndexedItem, revised: IndexedItem): List<DocumentProblem> = UNREVISABLE_ITEM_KEYS.filter { original.item[it] != revised.item[it] }.map { key ->
         DocumentProblem("/items/${revised.index}/$key", "a revision cannot change '$key' of item '$id'")
     } + stepProblems(id, original, revised)

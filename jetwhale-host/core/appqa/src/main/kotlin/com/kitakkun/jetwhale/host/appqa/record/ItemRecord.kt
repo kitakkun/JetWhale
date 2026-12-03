@@ -113,6 +113,9 @@ enum class StepOutcome {
  * @property localeSensitive The step picks a node by text that changes with the app's language.
  * @property uiSettle How the step waited after its action for the actor's UI to stop changing; null
  *   when it took no action, or the actor's UI tree could not be read.
+ * @property noVisibleResponseWithinMillis Set, to the config's `steps.feedbackMillis`, when the step's
+ *   action on the actor's UI changed nothing in its UI tree within that time; null when it did, or the
+ *   step took no such action.
  */
 @Serializable
 data class StepRecord(
@@ -130,6 +133,7 @@ data class StepRecord(
     val judgedByCoordinates: Boolean,
     val localeSensitive: Boolean,
     val uiSettle: UiSettleRecord?,
+    val noVisibleResponseWithinMillis: Long?,
 )
 
 /**

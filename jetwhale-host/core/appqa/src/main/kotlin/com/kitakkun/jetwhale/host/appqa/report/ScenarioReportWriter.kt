@@ -30,7 +30,8 @@ data class WrittenReport(val record: RunRecord, val markdownFile: Path, val html
 class ScenarioReportWriter {
     /**
      * @param record The run as it stands; the caller persists the record this returns. A run still
-     *   in preflight or running keeps its phase, so its report is a progress report.
+     *   in preflight or running keeps its phase, so its report is a progress report; so does a
+     *   superseded one. Any other run is done.
      */
     fun write(runDirectory: Path, record: RunRecord, diffText: String?, diffBase: String?): WrittenReport {
         val project = AppQaProject.containing(runDirectory)
@@ -40,8 +41,8 @@ class ScenarioReportWriter {
         } else {
             record.coverage
         }
-        val isRunning = record.phase == RunPhase.Preflight || record.phase == RunPhase.Running
-        val renderedRecord = if (isRunning) {
+        val keepsPhase = record.phase == RunPhase.Preflight || record.phase == RunPhase.Running || record.phase == RunPhase.Superseded
+        val renderedRecord = if (keepsPhase) {
             record.copy(coverage = coverage)
         } else {
             record.copy(coverage = coverage, phase = RunPhase.Done, finishedAtEpochMillis = record.finishedAtEpochMillis ?: System.currentTimeMillis())

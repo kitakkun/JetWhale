@@ -71,6 +71,7 @@ class ScenarioRunFactory(
                 fixes = preflightFixes,
                 actorLauncher = actorLauncher,
                 services = parts.services,
+                resolver = parts.resolver,
                 masker = parts.masker,
                 commandsAllowed = request.commandsAllowed,
                 runDirectory = runDirectory,
@@ -169,6 +170,7 @@ class ScenarioRunFactory(
         evidenceSettings = config.evidence,
         defaultTimeoutMillis = config.stepTimeoutMillis,
         uiQuietMillis = config.uiQuietMillis,
+        feedbackMillis = config.feedbackMillis,
         runDirectory = runDirectory,
     )
 

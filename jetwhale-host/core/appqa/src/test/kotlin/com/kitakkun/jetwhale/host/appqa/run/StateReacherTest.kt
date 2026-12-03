@@ -22,7 +22,7 @@ class StateReacherTest {
         val services = ExternalServices(runDirectory.toFile())
         val guard = EnvironmentGuard(allowedHosts = null, enabled = false)
         val operationRunner = OperationRunner(ops = config.ops, services = services, resolver = resolver, masker = masker, guard = guard, commandsAllowed = false, defaultTimeoutMillis = 1_000)
-        val stepExecutor = StepExecutor(operationRunner, resolver, masker, ScenarioPlanRenderer(includesActorNames = false), guard, config.evidence, defaultTimeoutMillis = 1_000, uiQuietMillis = 0, runDirectory = runDirectory)
+        val stepExecutor = StepExecutor(operationRunner, resolver, masker, ScenarioPlanRenderer(includesActorNames = false), guard, config.evidence, defaultTimeoutMillis = 1_000, uiQuietMillis = 0, feedbackMillis = 1, runDirectory = runDirectory)
         val stateReacher = StateReacher(config.states, operationRunner, stepExecutor, resolver, masker, services, commandsAllowed = false)
 
         val outcome = stateReacher.reach(StateRef(on = "app", state = "signedIn", args = emptyMap()), mapOf("app" to PasswordEchoingTarget()), emptyMap(), runDirectory)

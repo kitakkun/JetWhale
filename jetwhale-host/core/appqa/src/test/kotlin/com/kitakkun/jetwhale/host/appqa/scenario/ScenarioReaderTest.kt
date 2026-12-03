@@ -29,6 +29,7 @@ class ScenarioReaderTest {
     @Test
     fun `an item with a hypothesis reads as a probe, and a blank hypothesis is refused`() {
         val probe = validItem().replace("\"intent\": \"Cancelling shows Cancelled.\",", "\"intent\": \"Cancelling shows Cancelled.\", \"hypothesis\": \"A second cancel tap charges a fee.\",")
+            .replace("\"has\": {\"text\": \"Cancelled\"}", "\"has\": {\"text\": \"Cancelled\"}, \"hold\": 1000")
 
         val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = probe)))
         val blankHypothesisReading = reader.read(Json.parseToJsonElement(scenarioJson(items = probe.replace("A second cancel tap charges a fee.", " "))))
@@ -163,15 +164,15 @@ class ScenarioReaderTest {
     }
 
     @Test
-    fun `a probe's expectation without a hold is warned about, and one with a hold is not`() {
+    fun `a probe's expectation without a hold is refused, and one with a hold is read`() {
         val probe = validItem().replace("\"intent\": \"Cancelling shows Cancelled.\",", "\"intent\": \"Cancelling shows Cancelled.\", \"hypothesis\": \"A second cancel tap charges a fee.\",")
 
         val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = probe)))
         val heldReading = reader.read(Json.parseToJsonElement(scenarioJson(items = probe.replace("\"has\": {\"text\": \"Cancelled\"}", "\"has\": {\"text\": \"Cancelled\"}, \"hold\": 1000"))))
 
-        assertEquals(emptyList(), reading.errors)
-        assertEquals(listOf("/items/0/steps/0/expect/0"), reading.warnings.map(DocumentProblem::at))
-        assertEquals(emptyList(), heldReading.warnings)
+        assertNull(reading.value)
+        assertEquals(listOf("/items/0/steps/0/expect/0"), reading.errors.map(DocumentProblem::at))
+        assertEquals(emptyList(), heldReading.errors)
     }
 
     private fun scenarioJson(items: String) = """{"formatVersion": 1, "id": "orders", "title": "Orders", "items": [$items]}"""

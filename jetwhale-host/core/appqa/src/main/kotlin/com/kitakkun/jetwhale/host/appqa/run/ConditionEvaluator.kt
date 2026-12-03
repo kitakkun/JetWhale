@@ -56,6 +56,15 @@ class StepTimeWindow(
     /** How the step waited after its action for the UI to settle. */
     var uiSettle: UiSettleRecord? = null
 
+    /**
+     * The step's actor's UI tree just before its action, to tell whether the action changed anything;
+     * null when the action is not on the actor's UI, or the tree could not be read.
+     */
+    var nodeTreeRootsBeforeAction: List<TargetNode>? = null
+
+    /** Set when the step's action changed nothing in its actor's UI tree within this many ms. */
+    var noVisibleResponseWithinMillis: Long? = null
+
     fun recordOperation(record: OpRunRecord) {
         operationRecords += record
     }

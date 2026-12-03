@@ -39,7 +39,7 @@ class StepExecutorTest {
     @Test
     fun `a screenshot of a kind the config turns off is neither recorded nor left in the run directory`() = runBlocking<Unit> {
         val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
-        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(EvidenceSettings(enabled = true, disabledProviderIds = emptySet(), disabledKinds = setOf("screenshot")), uiQuietMillis = 0)
+        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(EvidenceSettings(enabled = true, disabledProviderIds = emptySet(), disabledKinds = setOf("screenshot")), uiQuietMillis = 0, feedbackMillis = 1)
         val step = ScenarioStep(on = ACTOR, action = StepAction.TapPoint(x = 10, y = 10), actionRunCount = 1, until = null, expectations = emptyList(), captures = emptyList(), timeoutMillis = 1_000, note = null)
         val target = ScreenshotWritingTarget()
 
@@ -52,7 +52,7 @@ class StepExecutorTest {
     @Test
     fun `what the providers write while an evidence condition is checked is not left in the run directory`() = runBlocking<Unit> {
         val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
-        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()), uiQuietMillis = 0)
+        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()), uiQuietMillis = 0, feedbackMillis = 1)
         val countEvidenceIsOne = Condition.Evidence(on = ACTOR, providerId = "com.example.inspector", kind = "count", check = OutputCheck(path = "/count", equalTo = JsonPrimitive(1), contains = null, exists = null))
         val step = ScenarioStep(on = ACTOR, action = null, actionRunCount = 1, until = null, expectations = listOf(Expectation(countEvidenceIsOne, holdMillis = null)), captures = emptyList(), timeoutMillis = 1_000, note = null)
         val target = CountAndScreenshotTarget()
@@ -66,7 +66,7 @@ class StepExecutorTest {
     @Test
     fun `evidence written to a file is recorded relative to the run directory`() = runBlocking<Unit> {
         val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
-        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(EvidenceSettings(enabled = true, disabledProviderIds = emptySet(), disabledKinds = emptySet()), uiQuietMillis = 0)
+        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(EvidenceSettings(enabled = true, disabledProviderIds = emptySet(), disabledKinds = emptySet()), uiQuietMillis = 0, feedbackMillis = 1)
         val step = ScenarioStep(on = ACTOR, action = StepAction.TapPoint(x = 10, y = 10), actionRunCount = 1, until = null, expectations = emptyList(), captures = emptyList(), timeoutMillis = 1_000, note = null)
 
         val result = stepExecutor.runStep(step, index = 0, binding = StepBinding(mapOf(ACTOR to UiTreeEvidenceTarget())) { it }, scope = ResolutionScope.Scenario, evidenceDirectory = runDirectory.resolve("evidence/demo/item/step-00"))
@@ -79,7 +79,7 @@ class StepExecutorTest {
     @Test
     fun `a step whose request does not succeed stops, even with no expectation left to fail`() = runBlocking<Unit> {
         val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
-        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()), uiQuietMillis = 0)
+        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()), uiQuietMillis = 0, feedbackMillis = 1)
         val request = HttpRequestTemplate(method = "POST", url = TemplatedText("http://127.0.0.1:1/orders"), headers = emptyMap(), body = null, timeoutMillis = 2_000)
         val step = ScenarioStep(on = ACTOR, action = StepAction.Http(request), actionRunCount = 1, until = null, expectations = emptyList(), captures = emptyList(), timeoutMillis = 1_000, note = null)
 
@@ -117,7 +117,7 @@ class StepExecutorTest {
     @Test
     fun `an expectation is first checked once the UI an action changes a moment later has settled`() = runBlocking<Unit> {
         val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
-        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(NO_EVIDENCE, uiQuietMillis = UI_QUIET_MILLIS)
+        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(NO_EVIDENCE, uiQuietMillis = UI_QUIET_MILLIS, feedbackMillis = 1)
         val noSecondRow = Expectation(Condition.Node(on = ACTOR, selector = testTagSelector("row", nth = 1), absent = true, has = null), holdMillis = null)
         val step = ScenarioStep(on = ACTOR, action = clickAction("add", nth = null), actionRunCount = 1, until = null, expectations = listOf(noSecondRow), captures = emptyList(), timeoutMillis = 600, note = null)
 
@@ -130,7 +130,7 @@ class StepExecutorTest {
     @Test
     fun `the next step finds its node on the screen the previous action left, not the one before it`() = runBlocking<Unit> {
         val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
-        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(NO_EVIDENCE, uiQuietMillis = UI_QUIET_MILLIS)
+        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(NO_EVIDENCE, uiQuietMillis = UI_QUIET_MILLIS, feedbackMillis = 1)
         val target = RowDeletedLateTarget(deleteDelayMillis = UI_CHANGE_DELAY_MILLIS)
         val deleteFirstRow = ScenarioStep(on = ACTOR, action = clickAction("delete", nth = 0), actionRunCount = 1, until = null, expectations = emptyList(), captures = emptyList(), timeoutMillis = 600, note = null)
 
@@ -142,7 +142,7 @@ class StepExecutorTest {
     @Test
     fun `a repeated action runs back to back on the node it found once`() = runBlocking<Unit> {
         val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
-        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(NO_EVIDENCE, uiQuietMillis = 0)
+        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(NO_EVIDENCE, uiQuietMillis = 0, feedbackMillis = 1)
         val target = RowDeletedLateTarget(deleteDelayMillis = 0)
         val step = ScenarioStep(on = ACTOR, action = clickAction("delete", nth = 0), actionRunCount = 3, until = null, expectations = emptyList(), captures = emptyList(), timeoutMillis = 600, note = null)
 
@@ -155,7 +155,7 @@ class StepExecutorTest {
     @Test
     fun `an expectation with a hold fails when it stops holding, saying after how long, and one without passes`() = runBlocking<Unit> {
         val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
-        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(NO_EVIDENCE, uiQuietMillis = 0)
+        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(NO_EVIDENCE, uiQuietMillis = 0, feedbackMillis = 1)
         val countShowsOne = Condition.Node(on = ACTOR, selector = testTagSelector("count", nth = null), absent = false, has = NodeState(text = "1 item", textContains = null, editableText = null, contentDescription = null, enabled = null, selected = null, focused = null, toggleableState = null))
 
         val results = listOf(1_000L, null).map { holdMillis ->
@@ -165,6 +165,36 @@ class StepExecutorTest {
 
         assertEquals(listOf(StepOutcome.Failed, StepOutcome.Passed), results.map { it.record.outcome })
         assertContains(results.first().record.failures.single(), "to hold for 1000 ms; it stopped holding after ")
+    }
+
+    @Test
+    fun `an action on the UI that changes nothing in the actor's UI tree within the feedback time is recorded as showing no visible response`() = runBlocking<Unit> {
+        val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
+        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(NO_EVIDENCE, uiQuietMillis = 0, feedbackMillis = FEEDBACK_MILLIS)
+        val clickSave = ScenarioStep(on = ACTOR, action = clickAction("save", nth = null), actionRunCount = 1, until = null, expectations = emptyList(), captures = emptyList(), timeoutMillis = 1_000, note = null)
+        val tapAtPoint = clickSave.copy(action = StepAction.TapPoint(x = 10, y = 10))
+
+        val results = listOf(clickSave, tapAtPoint).map { step ->
+            stepExecutor.runStep(step, index = 0, binding = StepBinding(mapOf(ACTOR to UnchangingSaveButtonTarget())) { it }, scope = ResolutionScope.Scenario, evidenceDirectory = runDirectory.resolve("evidence"))
+        }
+
+        assertEquals(listOf(FEEDBACK_MILLIS, FEEDBACK_MILLIS), results.map { it.record.noVisibleResponseWithinMillis })
+    }
+
+    @Test
+    fun `an action whose UI change shows before the step first looks, or a moment later, or that is not on the UI, records no missing response`() = runBlocking<Unit> {
+        val runDirectory = Files.createTempDirectory("jetwhale-step-executor-test")
+        val stepExecutor = UnconfiguredRunParts(runDirectory).stepExecutor(NO_EVIDENCE, uiQuietMillis = 0, feedbackMillis = FEEDBACK_MILLIS)
+        val deleteRowAtOnce = ScenarioStep(on = ACTOR, action = clickAction("delete", nth = 0), actionRunCount = 1, until = null, expectations = emptyList(), captures = emptyList(), timeoutMillis = 1_000, note = null)
+        val addRowLater = deleteRowAtOnce.copy(action = clickAction("add", nth = null))
+        val callTool = deleteRowAtOnce.copy(action = StepAction.CallTool(tool = "com.example.app.itemCount", arguments = JsonObject(emptyMap())))
+
+        val results = listOf(deleteRowAtOnce to RowDeletedLateTarget(deleteDelayMillis = 0), addRowLater to RowAddedLateTarget(), callTool to ItemCountTarget()).map { (step, target) ->
+            stepExecutor.runStep(step, index = 0, binding = StepBinding(mapOf(ACTOR to target)) { it }, scope = ResolutionScope.Scenario, evidenceDirectory = runDirectory.resolve("evidence"))
+        }
+
+        assertEquals(listOf(StepOutcome.Passed, StepOutcome.Passed, StepOutcome.Passed), results.map { it.record.outcome })
+        assertEquals(listOf(null, null, null), results.map { it.record.noVisibleResponseWithinMillis })
     }
 
     private fun clickAction(testTag: String, nth: Int?) = StepAction.NodeAction(actionName = "Click", selector = testTagSelector(testTag, nth), text = null, index = null, scrollX = null, scrollY = null)
@@ -230,6 +260,11 @@ class StepExecutorTest {
         }
     }
 
+    /** A save button that changes nothing on the screen when it is clicked. */
+    private class UnchangingSaveButtonTarget : FakeScenarioTarget() {
+        override suspend fun captureNodeTree(): NodeTreeCapture = NodeTreeCapture.Captured(roots = listOf(targetNode(id = "r/save", testTag = "save")), json = JsonArray(emptyList()))
+    }
+
     /** A count that shows "1 item", then "2 items" from [changeAfterMillis] after it is first read. */
     private class CountChangingLaterTarget(private val changeAfterMillis: Long) : FakeScenarioTarget() {
         private var firstReadAtEpochMillis: Long? = null
@@ -254,6 +289,7 @@ class StepExecutorTest {
             evidenceSettings = EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()),
             defaultTimeoutMillis = 1_000,
             uiQuietMillis = 0,
+            feedbackMillis = 1,
             runDirectory = runDirectory,
         )
     }
@@ -282,6 +318,7 @@ class StepExecutorTest {
         const val ACTOR = "app"
         const val UI_QUIET_MILLIS = 100L
         const val UI_CHANGE_DELAY_MILLIS = 40L
+        const val FEEDBACK_MILLIS = 200L
         val NO_EVIDENCE = EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet())
         val ITEM_COUNT_OPS = mapOf("itemCount" to OpDefinition(description = null, params = emptyMap(), implementation = OpImplementation.Tool(tool = "com.example.app.itemCount", arguments = JsonObject(emptyMap())), timeoutMillis = null))
     }

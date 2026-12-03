@@ -26,8 +26,9 @@ data class ItemKeepingOutcome(val keptFiles: Map<String, Path>, val refusals: Ma
 /**
  * Keeps items of a run as regression checks in the project's `scenarios/`: each is copied, as the
  * run's copy of its scenario has it, into the file of the same name there. A file that does not exist
- * yet starts as that copy with only the kept items; in one that does, the item replaces one of the
- * same id or is added at the end. Only an item that passed is kept, so a kept check starts out passing.
+ * yet starts as that copy with only the kept items, referring to its schema as the files already there
+ * do; in one that does, the item replaces one of the same id or is added at the end, and the rest of
+ * the file stays as it is. Only an item that passed is kept, so a kept check starts out passing.
  */
 class ScenarioItemKeeper(private val project: AppQaProject) {
     /** @param itemIds `scenario/item` ids, or plain item ids that one item of the run has. */
@@ -76,7 +77,7 @@ class ScenarioItemKeeper(private val project: AppQaProject) {
             val addedItems = keptItems.filter { kept -> existingItems.none { itemIdOf(it) == itemIdOf(kept) } }
             JsonObject(existingScenario + ("items" to JsonArray(updatedExistingItems + addedItems)))
         } else {
-            JsonObject(copy + ("items" to JsonArray(keptItems)))
+            JsonObject(withSchemaReferenceOfCommittedScenarios(copy) + ("items" to JsonArray(keptItems)))
         }
         val config = project.readConfig().config ?: return ScenarioKeeping.Refused("the project's config.json has problems, so the kept scenario cannot be checked; jetwhale.validateScenario lists them")
         ScenarioReader(project.vocabularyOf(config)).read(mergedScenario).errors.firstOrNull()?.let { error ->
@@ -87,10 +88,29 @@ class ScenarioItemKeeper(private val project: AppQaProject) {
         return ScenarioKeeping.Written(destination)
     }
 
+    /**
+     * [scenario] with the `$schema` most of the files already in `scenarios/` have, or without one
+     * when most have none, so that a new file refers to the schema as they do; [scenario] as it is
+     * when there are none yet.
+     */
+    private fun withSchemaReferenceOfCommittedScenarios(scenario: JsonObject): JsonObject {
+        val committedScenarios = if (project.scenariosDirectory.isDirectory()) {
+            Files.list(project.scenariosDirectory).use { stream -> stream.filter { it.extension == "json" }.sorted().toList() }.mapNotNull(::readJsonObject)
+        } else {
+            emptyList()
+        }
+        if (committedScenarios.isEmpty()) return scenario
+        val schemaReference = committedScenarios.groupingBy { it[SCHEMA_KEY] }.eachCount().maxBy { it.value }.key
+        val scenarioWithoutSchemaReference = JsonObject(scenario - SCHEMA_KEY)
+        return if (schemaReference == null) scenarioWithoutSchemaReference else JsonObject(mapOf(SCHEMA_KEY to schemaReference) + scenarioWithoutSchemaReference)
+    }
+
     private fun readJsonObject(file: Path): JsonObject? = runCatching { Json.parseToJsonElement(Files.readString(file)) as? JsonObject }.getOrNull()
 
     private fun itemIdOf(item: JsonElement): String? = ((item as? JsonObject)?.get("id") as? JsonPrimitive)?.content
 }
+
+private const val SCHEMA_KEY = "\$schema"
 
 /** Writes a scenario file as the committed ones are written: indented by two spaces. */
 @OptIn(ExperimentalSerializationApi::class)

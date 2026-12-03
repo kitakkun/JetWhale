@@ -107,7 +107,7 @@ class ScenarioReader(private val vocabulary: ProjectVocabulary) {
             result.steps.forEachIndexed { stepIndex, step ->
                 step.expectations.forEachIndexed { index, expectation ->
                     if (expectation.holdMillis == null) {
-                        addWarning("${pointer(at, "steps")}/$stepIndex/expect/$index", "a probe's expectation without 'hold' passes the first time it holds, which can be before the action took effect; give it a 'hold' in ms that it has to keep holding for")
+                        addError("${pointer(at, "steps")}/$stepIndex/expect/$index", "a probe's expectation needs a 'hold': without one it passes the first time it holds, which can be before the action took effect; give it a 'hold' in ms that it has to keep holding for")
                     }
                 }
             }

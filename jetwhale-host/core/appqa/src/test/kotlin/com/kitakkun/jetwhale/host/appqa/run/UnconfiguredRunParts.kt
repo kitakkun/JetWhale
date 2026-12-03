@@ -13,7 +13,7 @@ class UnconfiguredRunParts(private val runDirectory: Path) {
     private val services = ExternalServices(runDirectory.toFile())
     private val operationRunner = OperationRunner(ops = emptyMap(), services = services, resolver = resolver, masker = masker, guard = guard, commandsAllowed = false, defaultTimeoutMillis = 1_000)
 
-    fun stepExecutor(evidenceSettings: EvidenceSettings, uiQuietMillis: Long): StepExecutor = StepExecutor(
+    fun stepExecutor(evidenceSettings: EvidenceSettings, uiQuietMillis: Long, feedbackMillis: Long): StepExecutor = StepExecutor(
         operationRunner = operationRunner,
         resolver = resolver,
         masker = masker,
@@ -22,6 +22,7 @@ class UnconfiguredRunParts(private val runDirectory: Path) {
         evidenceSettings = evidenceSettings,
         defaultTimeoutMillis = 1_000,
         uiQuietMillis = uiQuietMillis,
+        feedbackMillis = feedbackMillis,
         runDirectory = runDirectory,
     )
 

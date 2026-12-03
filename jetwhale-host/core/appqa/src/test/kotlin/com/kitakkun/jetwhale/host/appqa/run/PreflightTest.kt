@@ -155,6 +155,47 @@ class PreflightTest {
         assertEquals(listOf("app"), launcher.launchedActors)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `an actor's app that preflight launched is waited for until it offers a plugin already on in the host`() = runTest {
+        val launcher = RecordingActorLauncher(actorsWithLaunch = setOf("app"), launchSucceeds = true)
+        val fixes = ToolsOfferedLaterPreflightFixes(areToolsOffered = { testScheduler.currentTime >= 3_000 })
+        val preflight = preflightWith(
+            binder = { bindings -> if (launcher.launchedActors.isEmpty()) unbound(bindings.keys) else bound(bindings.keys) },
+            fixes = fixes,
+            config = MINUTE_PREFLIGHT_BUDGET_CONFIG,
+            commandsAllowed = true,
+            launcher = launcher,
+        )
+
+        val result = preflight.runChecks(listOf(appActorScenario()), declaredCapabilities = emptySet())
+
+        assertEquals(true, result.records.single { it.name == "plugin:com.kitakkun.jetwhale.semantics@app" }.passed)
+    }
+
+    @Test
+    fun `a background setup command that preflight runs again gets its references filled in`() = runBlocking<Unit> {
+        val setupConfig = assertNotNull(
+            AppQaConfigReader().read(
+                Json.parseToJsonElement(
+                    """
+                    {"formatVersion": 1, "ops": {"ping": {"command": ["true"]}}, "preflight": {"ops": [{"op": "ping"}]},
+                     "setup": [{"command": ["sh", "-c", "printf '%s' \"${'$'}1\" > setup-argument.txt; echo ready; sleep 30", "sh", "${'$'}{env.SETUP_TOKEN}"], "background": true, "readyLine": "ready"}]}
+                    """.trimIndent(),
+                ),
+            ).value,
+        )
+        val preflight = preflightWith(binder = { bindings -> bound(bindings.keys) }, fixes = FakePreflightFixes(emptySet()), config = setupConfig, commandsAllowed = true, launcher = RecordingActorLauncher(actorsWithLaunch = emptySet(), launchSucceeds = true), environmentVariables = mapOf("SETUP_TOKEN" to "token-123"))
+
+        try {
+            preflight.runChecks(listOf(appActorScenario()), declaredCapabilities = emptySet())
+
+            assertEquals("token-123", Files.readString(runDirectory.resolve("setup-argument.txt")))
+        } finally {
+            preflight.undoFixes()
+        }
+    }
+
     @Test
     fun `a plugin that only a given state's recipe uses is turned on too`() = runTest {
         val stateConfig = assertNotNull(
@@ -174,8 +215,10 @@ class PreflightTest {
 
     private fun preflightWith(binder: ActorBinder, fixes: PreflightFixes, config: AppQaConfig, commandsAllowed: Boolean): Preflight = preflightWith(binder, fixes, config, commandsAllowed, RecordingActorLauncher(actorsWithLaunch = emptySet(), launchSucceeds = true))
 
-    private fun preflightWith(binder: ActorBinder, fixes: PreflightFixes, config: AppQaConfig, commandsAllowed: Boolean, launcher: ActorLauncher): Preflight {
-        val resolver = TemplateResolver(environmentVariables = emptyMap(), accounts = emptyMap())
+    private fun preflightWith(binder: ActorBinder, fixes: PreflightFixes, config: AppQaConfig, commandsAllowed: Boolean, launcher: ActorLauncher): Preflight = preflightWith(binder, fixes, config, commandsAllowed, launcher, environmentVariables = emptyMap())
+
+    private fun preflightWith(binder: ActorBinder, fixes: PreflightFixes, config: AppQaConfig, commandsAllowed: Boolean, launcher: ActorLauncher, environmentVariables: Map<String, String>): Preflight {
+        val resolver = TemplateResolver(environmentVariables = environmentVariables, accounts = emptyMap())
         val services = ExternalServices(runDirectory.toFile())
         return Preflight(
             config = config,
@@ -193,6 +236,7 @@ class PreflightTest {
             fixes = fixes,
             actorLauncher = launcher,
             services = services,
+            resolver = resolver,
             masker = EvidenceMasker(config.masking, resolver::resolvedSecrets),
             commandsAllowed = commandsAllowed,
             runDirectory = runDirectory,
@@ -272,6 +316,18 @@ class PreflightTest {
         return LoadedScenario(assertNotNull(reading.value, reading.errors.toString()), runDirectory.resolve("$id.json"), sha256 = "", itemSha256 = emptyMap(), itemJson = emptyMap())
     }
 
+    /** One actor, `app`, and one item that checks a node on its screen. */
+    private fun appActorScenario(): LoadedScenario {
+        val document = Json.parseToJsonElement(
+            """
+            {"formatVersion": 1, "id": "home", "title": "Home", "actors": {"app": {"sessionName": "app"}},
+             "items": [{"id": "home-shows", "title": "t", "intent": "i", "source": [{"pr": "x"}], "steps": [{"expect": [{"node": {"testTag": "home"}}]}]}]}
+            """.trimIndent(),
+        )
+        val reading = ScenarioReader(ProjectVocabulary(states = emptyMap(), ops = emptyMap(), accounts = emptyMap(), nodeActions = ScenarioReader.APP_NODE_ACTIONS)).read(document)
+        return LoadedScenario(assertNotNull(reading.value, reading.errors.toString()), runDirectory.resolve("home.json"), sha256 = "", itemSha256 = emptyMap(), itemJson = emptyMap())
+    }
+
     /** One item that reaches the state "home" and then checks only a tool's output. */
     private fun scenarioReachingHomeState(): LoadedScenario {
         val document = Json.parseToJsonElement(
@@ -304,6 +360,25 @@ class PreflightTest {
 
     private class FakePreflightFixes(private val sessionIdsOfferingTools: Set<String>) : PreflightFixes {
         override fun isToolOffered(sessionId: String, tool: String): Boolean = sessionId in sessionIdsOfferingTools
+
+        override suspend fun enablePlugin(pluginId: String, sessionId: String, probeTool: String): String? = null
+
+        override suspend fun enablePluginForRun(pluginId: String, sessionId: String, probeTool: String, runId: String): String? = null
+
+        override suspend fun addActiveRun(runId: String) = Unit
+
+        override suspend fun restorePlugins(runId: String): List<String> = emptyList()
+
+        override suspend fun addAdbReverse(deviceSerial: String, services: ExternalServices): AdbReverse? = null
+
+        override suspend fun removeAdbReverse(reverse: AdbReverse, services: ExternalServices): Boolean = false
+
+        override suspend fun isAndroidPackageInstalled(deviceSerial: String, androidPackage: String, services: ExternalServices): Boolean? = null
+    }
+
+    /** Plugins already on in the host, whose tools a session offers once [areToolsOffered] says so. */
+    private class ToolsOfferedLaterPreflightFixes(private val areToolsOffered: () -> Boolean) : PreflightFixes {
+        override fun isToolOffered(sessionId: String, tool: String): Boolean = areToolsOffered()
 
         override suspend fun enablePlugin(pluginId: String, sessionId: String, probeTool: String): String? = null
 

@@ -53,6 +53,38 @@ class KeepScenarioItemsCommandTest {
         assertEquals(listOf("refund" to "Refund the order"), readItemIdsAndTitlesOfKeptFile())
     }
 
+    @Test
+    fun `an existing scenario file keeps its own schema reference`() = runBlocking<Unit> {
+        writeRun(mapOf("cancel" to ItemOutcome.Passed, "refund" to ItemOutcome.Passed, "track" to ItemOutcome.Passed))
+        rewriteWithSchemaReference(runDirectory.resolve("scenarios/orders.json"), SCHEMA_URL)
+        Files.writeString(Files.createDirectories(project.scenariosDirectory).resolve("orders.json"), withSchemaReference(scenarioJson(listOf("cancel" to "An old title")), RELATIVE_SCHEMA_PATH))
+
+        keepItems(listOf("orders/cancel"))
+
+        assertEquals(JsonPrimitive(RELATIVE_SCHEMA_PATH), Json.parseToJsonElement(Files.readString(project.scenariosDirectory.resolve("orders.json"))).jsonObject["\$schema"])
+    }
+
+    @Test
+    fun `a new scenario file refers to the schema as most files already in scenarios do`() = runBlocking<Unit> {
+        writeRun(mapOf("cancel" to ItemOutcome.Passed, "refund" to ItemOutcome.Passed, "track" to ItemOutcome.Passed))
+        rewriteWithSchemaReference(runDirectory.resolve("scenarios/orders.json"), SCHEMA_URL)
+        Files.createDirectories(project.scenariosDirectory)
+        Files.writeString(project.scenariosDirectory.resolve("billing.json"), withSchemaReference(scenarioJson(listOf("pay" to "Pay")).replace("\"orders\"", "\"billing\""), RELATIVE_SCHEMA_PATH))
+        Files.writeString(project.scenariosDirectory.resolve("shipping.json"), withSchemaReference(scenarioJson(listOf("ship" to "Ship")).replace("\"orders\"", "\"shipping\""), RELATIVE_SCHEMA_PATH))
+        Files.writeString(project.scenariosDirectory.resolve("returns.json"), scenarioJson(listOf("return" to "Return")).replace("\"orders\"", "\"returns\""))
+
+        keepItems(listOf("orders/refund"))
+
+        val keptScenario = Json.parseToJsonElement(Files.readString(project.scenariosDirectory.resolve("orders.json"))).jsonObject
+        assertEquals("\$schema" to JsonPrimitive(RELATIVE_SCHEMA_PATH), keptScenario.entries.first().toPair())
+    }
+
+    private fun withSchemaReference(scenarioJson: String, schemaReference: String): String = scenarioJson.replaceFirst("{", "{\"\$schema\": \"$schemaReference\", ")
+
+    private fun rewriteWithSchemaReference(scenarioFile: Path, schemaReference: String) {
+        Files.writeString(scenarioFile, withSchemaReference(Files.readString(scenarioFile), schemaReference))
+    }
+
     private suspend fun keepItems(itemIds: List<String>): JsonObject {
         val arguments = JsonObject(mapOf("runDirectory" to JsonPrimitive(runDirectory.toString()), "items" to JsonArray(itemIds.map(::JsonPrimitive))))
         return Json.parseToJsonElement(KeepScenarioItemsCommand().execute(JetWhaleMcpArguments(arguments))).jsonObject
@@ -116,4 +148,9 @@ class KeepScenarioItemsCommandTest {
         coverage = null,
         unitTestCandidates = emptyList(),
     )
+
+    private companion object {
+        const val SCHEMA_URL = "https://example.com/schemas/scenario.schema.json"
+        const val RELATIVE_SCHEMA_PATH = "../schemas/scenario.schema.json"
+    }
 }

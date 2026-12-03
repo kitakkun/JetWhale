@@ -19,6 +19,7 @@ class MarkdownReport(private val labels: Map<String, String>) {
         appendPreflight(record)
         appendActorRebinds(record)
         appendFindings(record, evaluation, disputes)
+        appendObservations(record)
         appendBlocked(record)
         appendSkipped(record)
         appendCoverage(record)
@@ -97,6 +98,21 @@ class MarkdownReport(private val labels: Map<String, String>) {
             attempt.steps.flatMap(StepRecord::failures).forEach { appendLine("  - $prefix${escape(it)}") }
             attempt.steps.mapNotNull(StepRecord::stop).forEach { appendLine("  - $prefix${it.reason.wireName}: ${escape(it.message)}") }
         }
+    }
+
+    /** Every step, of an item that passed or not, whose action changed nothing on its actor's UI in time. */
+    private fun StringBuilder.appendObservations(record: RunRecord) {
+        val stepsWithNoVisibleResponse = record.items.flatMap { item ->
+            item.attempts.flatMap { attempt -> attempt.steps.filter { it.noVisibleResponseWithinMillis != null }.map { step -> Triple(item, attempt, step) } }
+        }
+        if (stepsWithNoVisibleResponse.isEmpty()) return
+        appendLine("### Observations")
+        appendLine()
+        stepsWithNoVisibleResponse.forEach { (item, attempt, step) ->
+            val attemptText = if (item.attempts.size > 1) "attempt ${attempt.attempt} " else ""
+            appendLine("- `${item.qualifiedId}` ${item.outcome.name.lowercase()}, ${attemptText}step ${step.index} (${escape(step.sentence)}): no visible response; ${step.on}'s UI tree did not change within ${step.noVisibleResponseWithinMillis} ms")
+        }
+        appendLine()
     }
 
     private fun severityRank(severity: String?): Int = when (severity) {
@@ -192,6 +208,7 @@ class MarkdownReport(private val labels: Map<String, String>) {
                     "coordinates".takeIf { step.judgedByCoordinates },
                     "locale-sensitive".takeIf { step.localeSensitive },
                     "UI still changing after ${step.uiSettle?.waitedMillis} ms".takeIf { step.uiSettle?.settled == false },
+                    step.noVisibleResponseWithinMillis?.let { "no visible response within $it ms" },
                 )
                 appendLine("  - attempt ${attempt.attempt} step ${step.index}: ${step.outcome.name.lowercase()} in ${(step.endedAtEpochMillis ?: step.startedAtEpochMillis) - step.startedAtEpochMillis} ms${marks.takeIf { it.isNotEmpty() }?.joinToString(prefix = " (", postfix = ")").orEmpty()}")
             }

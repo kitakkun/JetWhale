@@ -32,6 +32,17 @@ class ScenarioRevisionCheckTest {
     }
 
     @Test
+    fun `an item whose selector alone the revision changed is among the changed items, and an item it left as it was is not`() {
+        val twoItems = """
+            {"items": [{"id": "a", "source": [{"spec": "s#1"}], "steps": [{"do": {"node": {"text": "Go"}, "action": "Click"}, "expect": [{"node": {"testTag": "done"}}]}]},
+                       {"id": "b", "source": [{"spec": "s#2"}], "steps": [{"expect": [{"node": {"testTag": "b"}}]}]}]}
+        """.trimIndent()
+        val revised = twoItems.replace("{\"text\": \"Go\"}", "{\"testTag\": \"go\"}")
+
+        assertEquals(listOf("a"), check.changedItemIds(Json.parseToJsonElement(twoItems), Json.parseToJsonElement(revised)))
+    }
+
+    @Test
     fun `removing an action, or changing what it does, is rejected`() {
         val withoutTheClick = original.replace("{\"do\": {\"node\": {\"text\": \"Go\"}, \"action\": \"Click\"}, \"expect\"", "{\"expect\"")
         val longClickInstead = original.replace("\"action\": \"Click\"", "\"action\": \"LongClick\"")

@@ -48,6 +48,13 @@ enum class RunPhase {
 
     @SerialName("done")
     Done,
+
+    /**
+     * Closed without a report of its own: a revision run, whose `revision.previousRunDirectory` names
+     * this run, replaced it.
+     */
+    @SerialName("superseded")
+    Superseded,
 }
 
 /** @property sha256 Of the scenario file's bytes as run. */
@@ -109,7 +116,10 @@ data class ActorRebindRecord(
 @Serializable
 data class VideoRecord(val actor: String, val path: String, val startedAtEpochMillis: Long)
 
-/** @property changedItems Items whose steps the revision changed compared with the previous run. */
+/**
+ * @property changedItems The `scenario/item` id of every item the revision changed in any way from the
+ *   previous run's copy, a selector alone included.
+ */
 @Serializable
 data class RevisionRecord(val previousRunDirectory: String, val changedItems: List<String>)
 

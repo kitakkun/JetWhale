@@ -39,6 +39,15 @@ class ScenarioReportWriterTest {
     }
 
     @Test
+    fun `a report written for a superseded run leaves it superseded`() {
+        val runDirectory = Files.createTempDirectory("jetwhale-report-writer-test")
+
+        val writtenReport = ScenarioReportWriter().write(runDirectory, runRecord(RunPhase.Superseded), diffText = null, diffBase = null)
+
+        assertEquals(RunPhase.Superseded, writtenReport.record.phase)
+    }
+
+    @Test
     fun `a report rendered again applies the coverage rules of the config the run copied`() {
         val project = AppQaProject(Files.createTempDirectory("jetwhale-report-writer-test"))
         Files.createDirectories(project.appQaDirectory)

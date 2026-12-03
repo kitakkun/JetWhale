@@ -30,7 +30,7 @@ class ItemRunnerTest {
         val liveAttemptLists = mutableListOf<List<AttemptRecord>>()
 
         val runParts = UnconfiguredRunParts(runDirectory)
-        val stepExecutor = runParts.stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()), uiQuietMillis = 0)
+        val stepExecutor = runParts.stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()), uiQuietMillis = 0, feedbackMillis = 1)
 
         val itemRun = runParts.itemRunnerWithFlakyRetry(stepExecutor).run(
             item = tapThenExpectDoneItem(),
@@ -109,7 +109,7 @@ class ItemRunnerTest {
     private suspend fun runTapThenExpectDone(target: ScenarioTarget): ItemRunner.ItemRun {
         val runDirectory = Files.createTempDirectory("jetwhale-item-runner-test")
         val runParts = UnconfiguredRunParts(runDirectory)
-        val stepExecutor = runParts.stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()), uiQuietMillis = 0)
+        val stepExecutor = runParts.stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()), uiQuietMillis = 0, feedbackMillis = 1)
         return runParts.itemRunnerWithFlakyRetry(stepExecutor).run(
             item = tapThenExpectDoneItem(),
             actors = BoundActors(targets = mapOf(ACTOR to target), sessionIds = mapOf(ACTOR to "session-1"), bindings = emptyMap(), unboundActors = emptySet(), capabilities = emptyMap()),

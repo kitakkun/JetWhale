@@ -104,6 +104,18 @@ class MarkdownReportTest {
         assertContains(details, "step 1: passed in 1 ms (UI still changing after 5000 ms)")
     }
 
+    @Test
+    fun `a step whose action changed nothing in time is an observation, in a passed item too, and is marked in its item's details`() {
+        val stepWithNoVisibleResponse = stepRecord(StepOutcome.Passed, failures = emptyList(), stop = null).copy(index = 1, sentence = "clicks [tag=save]", noVisibleResponseWithinMillis = 500)
+        val stepWithVisibleResponse = stepRecord(StepOutcome.Passed, failures = emptyList(), stop = null)
+
+        val markdown = report.render(runRecord(itemRecord("save", ItemOutcome.Passed, attemptRecord(1, stepWithVisibleResponse, stepWithNoVisibleResponse))), evaluation = null, judgment = null, disputes = null)
+
+        val observations = markdown.substringAfter("### Observations").substringBefore("###")
+        assertEquals(listOf("- `s/save` passed, step 1 (clicks [tag=save]): no visible response; app's UI tree did not change within 500 ms"), observations.lines().filter { it.startsWith("- ") })
+        assertContains(markdown.substringAfter("<summary>Items"), "step 1: passed in 1 ms (no visible response within 500 ms)")
+    }
+
     private fun runRecord(vararg items: ItemRecord) = RunRecord(
         schemaVersion = 1,
         runId = "r",
@@ -161,5 +173,6 @@ class MarkdownReportTest {
         judgedByCoordinates = false,
         localeSensitive = false,
         uiSettle = null,
+        noVisibleResponseWithinMillis = null,
     )
 }

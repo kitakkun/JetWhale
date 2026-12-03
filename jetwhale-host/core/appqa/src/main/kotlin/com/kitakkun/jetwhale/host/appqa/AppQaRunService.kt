@@ -116,6 +116,7 @@ class AppQaRunService(
             }
         }
         runsFlow.update { it + TrackedRun(runId, runDirectory, store.recordFlow) }
+        request.previousRunDirectory?.let(::markRunSuperseded)
         pruneOldRuns(project, config)
         return RunStart.Started(runId, runDirectory, store.recordFlow)
     }
@@ -123,7 +124,7 @@ class AppQaRunService(
     /** Waits up to [waitMillis] for the run to leave its running phases, then returns where it stands. */
     suspend fun awaitRun(runId: String, waitMillis: Long): RunRecord? {
         val run = runsFlow.value.firstOrNull { it.runId == runId } ?: return null
-        return withTimeoutOrNull(waitMillis) { run.recordFlow.first { it.phase == RunPhase.Evaluating || it.phase == RunPhase.Done } } ?: run.recordFlow.value
+        return withTimeoutOrNull(waitMillis) { run.recordFlow.first { it.phase == RunPhase.Evaluating || it.phase == RunPhase.Done || it.phase == RunPhase.Superseded } } ?: run.recordFlow.value
     }
 
     /**
@@ -137,7 +138,7 @@ class AppQaRunService(
         val store = stores[trackedRun?.runId]
         when {
             store == null -> Files.writeString(runDirectory.resolve(RUN_JSON_FILE_NAME), RUN_RECORD_JSON.encodeToString(writtenReport.record))
-            writtenReport.record.phase == RunPhase.Done -> store.update { writtenReport.record }
+            writtenReport.record.phase == RunPhase.Done || writtenReport.record.phase == RunPhase.Superseded -> store.update { writtenReport.record }
             else -> Unit
         }
         return writtenReport
@@ -168,7 +169,7 @@ class AppQaRunService(
         videos = emptyList(),
         hostChanges = emptyList(),
         aborted = null,
-        revision = request.previousRunDirectory?.let { RevisionRecord(previousRunDirectory = it.toString(), changedItems = emptyList()) },
+        revision = request.previousRunDirectory?.let { RevisionRecord(previousRunDirectory = it.toString(), changedItems = changedItemQualifiedIds(scenarios, it)) },
         coverage = null,
         unitTestCandidates = scenarios.flatMap { it.scenario.unitTestCandidates }.map { UnitTestCandidateRecord(source = sourceLabel(it.source), expectation = it.expectation) }
             .takeIf { config.features.unitTestCandidates }.orEmpty(),
@@ -194,6 +195,32 @@ class AppQaRunService(
             original = Json.parseToJsonElement(Files.readString(original)),
             revised = Json.parseToJsonElement(Files.readString(loaded.path)),
         ).map { FileProblem(loaded.path.toString(), it) }
+    }
+
+    /** The `scenario/item` ids of the items the revisions among [scenarios] changed from the previous run's copies. */
+    private fun changedItemQualifiedIds(scenarios: List<LoadedScenario>, previousRunDirectory: Path): List<String> = scenarios.flatMap { loaded ->
+        val original = previousRunDirectory.resolve("scenarios").resolve(loaded.path.fileName)
+        if (!original.isRegularFile()) return@flatMap emptyList()
+        ScenarioRevisionCheck().changedItemIds(original = Json.parseToJsonElement(Files.readString(original)), revised = Json.parseToJsonElement(Files.readString(loaded.path)))
+            .map { "${loaded.scenario.id}/$it" }
+    }
+
+    /**
+     * Closes the run in [runDirectory] as superseded, as the revision run starting now replaces it; a
+     * run this host tracks is closed in its live record too.
+     */
+    private fun markRunSuperseded(runDirectory: Path) {
+        val store = runsFlow.value.firstOrNull { it.runDirectory == runDirectory.toAbsolutePath().normalize() }?.let { stores[it.runId] }
+        when {
+            store != null -> store.update { it.copy(phase = RunPhase.Superseded) }
+
+            runDirectory.resolve(RUN_JSON_FILE_NAME).isRegularFile() -> Files.writeString(
+                runDirectory.resolve(RUN_JSON_FILE_NAME),
+                RUN_RECORD_JSON.encodeToString(ScenarioReportWriter.readRunRecord(runDirectory).copy(phase = RunPhase.Superseded)),
+            )
+
+            else -> Unit
+        }
     }
 
     private fun pruneOldRuns(project: AppQaProject, config: AppQaConfig) {
