@@ -52,13 +52,18 @@ class StepSyntax(private val reader: JsonDocumentReader) {
         checkKeys(step, at, setOf("on", "do", "until", "expect", "capture", "timeoutMillis", "note"))
         if (step["do"] == null && step["until"] == null && step["expect"] == null) addError(at, "a step does, waits for or checks something")
         val on = readActorReference(step, at, context)
-        val action = step["do"]?.let { readAction(it, pointer(at, "do"), context) }
+        val actionAt = pointer(at, "do")
+        val actionObject = step["do"] as? JsonObject
+        val action = step["do"]?.let { readAction(actionObject?.let { JsonObject(it - "repeat") } ?: it, actionAt, context) }
         return ScenarioStep(
             on = on,
             action = action,
+            actionRunCount = actionObject?.let { int(it, "repeat", actionAt) }?.also {
+                if (it !in 2..MAX_ACTION_RUN_COUNT) addError(pointer(actionAt, "repeat"), "'repeat' is 2..$MAX_ACTION_RUN_COUNT; leave it out to act once")
+            } ?: 1,
             until = step["until"]?.let { readCondition(it, pointer(at, "until"), context, on) },
             expectations = arrayAt(step["expect"], pointer(at, "expect"), "'expect'").orEmpty()
-                .mapIndexedNotNull { index, expectation -> readCondition(expectation, "${pointer(at, "expect")}/$index", context, on) },
+                .mapIndexedNotNull { index, expectation -> readExpectation(expectation, "${pointer(at, "expect")}/$index", context, on) },
             captures = arrayAt(step["capture"], pointer(at, "capture"), "'capture'").orEmpty()
                 .mapIndexedNotNull { index, capture -> readCapture(capture, "${pointer(at, "capture")}/$index", context, on, action) }
                 .onEach { context.addCapturedVariable(it.name) },
@@ -67,6 +72,15 @@ class StepSyntax(private val reader: JsonDocumentReader) {
             },
             note = string(step, "note", at),
         )
+    }
+
+    private fun readExpectation(element: JsonElement, at: String, context: StepContext, defaultActor: String): Expectation? = with(reader) {
+        val expectation = element as? JsonObject
+        val holdMillis = expectation?.let { long(it, "hold", at) }?.also {
+            if (it !in 1..MAX_STEP_TIMEOUT_MILLIS) addError(pointer(at, "hold"), "'hold' is 1..$MAX_STEP_TIMEOUT_MILLIS ms")
+        }
+        val condition = readCondition(expectation?.let { JsonObject(it - "hold") } ?: element, at, context, defaultActor) ?: return null
+        return Expectation(condition, holdMillis)
     }
 
     fun readCondition(element: JsonElement, at: String, context: StepContext, defaultActor: String): Condition? = with(reader) {
@@ -481,6 +495,7 @@ private fun editDistance(a: String, b: String): Int {
 }
 
 const val MAX_STEP_TIMEOUT_MILLIS = 600_000L
+private const val MAX_ACTION_RUN_COUNT = 20
 private val ACTION_KINDS = listOf("node", "tap", "swipe", "typeText", "pressButton", "tool", "op", "http")
 private val VARIABLE_NAME_PATTERN = Regex("[A-Za-z][A-Za-z0-9_]*")
 

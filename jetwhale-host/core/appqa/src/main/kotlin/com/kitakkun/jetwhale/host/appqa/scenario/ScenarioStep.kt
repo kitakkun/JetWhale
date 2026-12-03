@@ -6,6 +6,8 @@ import kotlinx.serialization.json.JsonObject
 /**
  * @property on The actor the step's action runs on.
  * @property action What the step does; null for a step that only waits and checks.
+ * @property actionRunCount How many times [action] runs, back to back and on the node it found once:
+ *   the action's `repeat`, else 1.
  * @property until What the step waits for after acting. Waiting longer than the timeout stops the
  *   item: the runner could not reach what the item checks.
  * @property expectations Checked after [until] holds. These, and nothing else, decide whether the
@@ -16,12 +18,21 @@ import kotlinx.serialization.json.JsonObject
 data class ScenarioStep(
     val on: String,
     val action: StepAction?,
+    val actionRunCount: Int,
     val until: Condition?,
-    val expectations: List<Condition>,
+    val expectations: List<Expectation>,
     val captures: List<Capture>,
     val timeoutMillis: Long?,
     val note: String?,
 )
+
+/**
+ * A condition a step checks to decide the item.
+ *
+ * @property holdMillis How long the condition has to keep holding once the step's expectations all
+ *   hold; null when holding once is enough.
+ */
+data class Expectation(val condition: Condition, val holdMillis: Long?)
 
 sealed interface StepAction {
     /** A node's own semantics action, the first choice: it needs no coordinates. */
@@ -56,6 +67,10 @@ sealed interface StepAction {
     /** A plain HTTP request, allowed only to a host on the environment guard's list. */
     data class Http(val request: HttpRequestTemplate) : StepAction
 }
+
+/** Whether the action is input that Mirror sends through the actor's device, rather than through the app's nodes or tools. */
+val StepAction.isDeviceInput: Boolean
+    get() = this is StepAction.TapNode || this is StepAction.TapPoint || this is StepAction.Swipe || this is StepAction.TypeText || this is StepAction.PressButton
 
 /** A call of a named operation from the config, with its arguments as templates. */
 data class OpCall(val op: String, val args: Map<String, TemplatedText>)

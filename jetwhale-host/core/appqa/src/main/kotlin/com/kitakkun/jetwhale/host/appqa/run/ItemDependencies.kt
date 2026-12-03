@@ -4,6 +4,7 @@ import com.kitakkun.jetwhale.host.appqa.config.AppQaConfig
 import com.kitakkun.jetwhale.host.appqa.config.OpImplementation
 import com.kitakkun.jetwhale.host.appqa.config.RecipeStep
 import com.kitakkun.jetwhale.host.appqa.scenario.Condition
+import com.kitakkun.jetwhale.host.appqa.scenario.Expectation
 import com.kitakkun.jetwhale.host.appqa.scenario.OpCall
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioItem
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioStep
@@ -33,5 +34,5 @@ class ItemDependencyResolver(private val config: AppQaConfig) {
         is RecipeStep.Command, is RecipeStep.CallTool -> emptyList()
     }
 
-    private fun opsOf(step: ScenarioStep): List<String> = listOfNotNull((step.action as? StepAction.RunOp)?.call?.op) + (listOfNotNull(step.until) + step.expectations).mapNotNull { (it as? Condition.Op)?.call?.op }
+    private fun opsOf(step: ScenarioStep): List<String> = listOfNotNull((step.action as? StepAction.RunOp)?.call?.op) + (listOfNotNull(step.until) + step.expectations.map(Expectation::condition)).mapNotNull { (it as? Condition.Op)?.call?.op }
 }

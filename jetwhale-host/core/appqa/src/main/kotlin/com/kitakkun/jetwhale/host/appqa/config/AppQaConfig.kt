@@ -13,6 +13,10 @@ import kotlinx.serialization.json.JsonObject
  * config turns it off; [disabledFeatures] lists what it turned off, for the report's header.
  *
  * @property actors Default bindings for actors by name, which a scenario's own bindings extend.
+ * @property sessionWaitMillis How long a headless run waits for every actor's app to connect after
+ *   its setup and launch.
+ * @property uiQuietMillis How long an actor's UI tree has to stay unchanged after a step's action
+ *   before the step checks anything; 0 checks right after one look.
  * @property capabilities Capabilities this environment declares beyond the ones the runner detects,
  *   such as `platform:android`. A declared platform stands only for actors whose app reports none.
  * @property accounts Test accounts by name, each a map of fields whose values may reference secrets.
@@ -23,6 +27,7 @@ data class AppQaConfig(
     val actors: Map<String, ActorBinding>,
     val sessionWaitMillis: Long,
     val stepTimeoutMillis: Long,
+    val uiQuietMillis: Long,
     val capabilities: List<String>,
     val accounts: Map<String, Map<String, TemplatedText>>,
     val states: Map<String, StateDefinition>,
@@ -124,6 +129,9 @@ data class MaskingRules(
 )
 
 /**
+ * @property timeoutMillis How long preflight may spend, across all scenarios, on its fixes for actors
+ *   no session matches and on waiting for their apps to connect after them. An actor still unbound
+ *   then has its items skipped.
  * @property ops Project checks, such as a backend's health, run before any item.
  * @property disabledChecks Preflight checks turned off by name.
  */

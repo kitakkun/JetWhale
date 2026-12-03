@@ -16,6 +16,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * The one-attempt fixes preflight may apply to the host for a check that failed. Each says what it
@@ -46,9 +48,18 @@ interface PreflightFixes {
      */
     suspend fun restorePlugins(runId: String): List<String>
 
-    /** Maps the host's agent port on an Android device with `adb reverse`; returns what it did. */
-    suspend fun restoreAdbReverse(deviceSerial: String, services: ExternalServices): String?
+    /**
+     * Maps the host's agent port on an Android device with `adb reverse`, unless the device already
+     * maps that port; returns the mapping it added, or null when it added none.
+     */
+    suspend fun addAdbReverse(deviceSerial: String, services: ExternalServices): AdbReverse?
+
+    /** Removes a mapping [addAdbReverse] added; returns whether adb removed it. */
+    suspend fun removeAdbReverse(reverse: AdbReverse, services: ExternalServices): Boolean
 }
+
+/** An `adb reverse` that maps [port] on the device [deviceSerial] to the same port on the host. */
+data class AdbReverse(val deviceSerial: String, val port: Int)
 
 @Inject
 @SingleIn(AppScope::class)
@@ -107,11 +118,27 @@ class HostPreflightFixes(
         }
     }
 
-    override suspend fun restoreAdbReverse(deviceSerial: String, services: ExternalServices): String? {
+    /**
+     * A device port that already has a mapping is left alone: running `adb reverse` again would change
+     * nothing, and removing it after the run would take away a mapping someone else made, such as
+     * the host's own automatic port mapping.
+     */
+    override suspend fun addAdbReverse(deviceSerial: String, services: ExternalServices): AdbReverse? {
         val port = (debugWebSocketServer.statusFlow.value as? DebugWebSocketServerStatus.Started)?.port ?: return null
-        val arguments = listOf("adb", "-s", deviceSerial, "reverse", "tcp:$port", "tcp:$port")
-        val result = services.runCommand(arguments = arguments, displayArguments = arguments, workingDirectory = null, timeoutMillis = ADB_REVERSE_TIMEOUT_MILLIS)
-        return if (result.succeeded) "adb reverse tcp:$port on $deviceSerial" else null
+        val listing = runAdb(services, "-s", deviceSerial, "reverse", "--list")
+        if (!listing.succeeded) return null
+        val stdout = ((listing.output as? JsonObject)?.get("stdout") as? JsonPrimitive)?.content.orEmpty()
+        // `adb reverse --list` prints each mapping as "<transport> <device port> <host port>".
+        if (stdout.lines().any { it.trim().split(Regex("\\s+")).getOrNull(1) == "tcp:$port" }) return null
+        val added = runAdb(services, "-s", deviceSerial, "reverse", "tcp:$port", "tcp:$port")
+        return AdbReverse(deviceSerial, port).takeIf { added.succeeded }
+    }
+
+    override suspend fun removeAdbReverse(reverse: AdbReverse, services: ExternalServices): Boolean = runAdb(services, "-s", reverse.deviceSerial, "reverse", "--remove", "tcp:${reverse.port}").succeeded
+
+    private suspend fun runAdb(services: ExternalServices, vararg arguments: String): ServiceCallResult {
+        val command = listOf("adb") + arguments
+        return services.runCommand(arguments = command, displayArguments = command, workingDirectory = null, timeoutMillis = ADB_REVERSE_TIMEOUT_MILLIS)
     }
 }
 

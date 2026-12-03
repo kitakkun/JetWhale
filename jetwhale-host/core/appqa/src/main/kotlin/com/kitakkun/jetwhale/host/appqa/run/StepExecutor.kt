@@ -6,8 +6,10 @@ import com.kitakkun.jetwhale.host.appqa.record.StepOutcome
 import com.kitakkun.jetwhale.host.appqa.record.StepRecord
 import com.kitakkun.jetwhale.host.appqa.record.StopReason
 import com.kitakkun.jetwhale.host.appqa.record.StopRecord
+import com.kitakkun.jetwhale.host.appqa.record.UiSettleRecord
 import com.kitakkun.jetwhale.host.appqa.scenario.Capture
 import com.kitakkun.jetwhale.host.appqa.scenario.Condition
+import com.kitakkun.jetwhale.host.appqa.scenario.Expectation
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioPlanRenderer
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioStep
 import com.kitakkun.jetwhale.host.appqa.scenario.StepAction
@@ -51,9 +53,13 @@ class StepBinding(
 }
 
 /**
- * Runs one step: its action, then its wait, then its expectations, polled until they hold or the
- * step's time runs out. Whether the item passes rests on the expectations alone.
+ * Runs one step: its action, then a wait for the actor's UI to settle, then its `until`, then its
+ * expectations, polled until they hold or the step's time runs out; one with a hold then has to keep
+ * holding. Whether the item passes rests on the expectations alone.
  *
+ * @param uiQuietMillis How long the actor's UI tree has to stay unchanged after an action before the
+ *   step checks anything, so that neither a check nor the next step's node is read from a screen the
+ *   action has not changed yet.
  * @param runDirectory The run's directory, which the evidence paths in the record are relative to.
  */
 class StepExecutor(
@@ -64,6 +70,7 @@ class StepExecutor(
     private val guard: EnvironmentGuard,
     private val evidenceSettings: EvidenceSettings,
     private val defaultTimeoutMillis: Long,
+    private val uiQuietMillis: Long,
     private val runDirectory: Path,
 ) {
     suspend fun runStep(step: ScenarioStep, index: Int, binding: StepBinding, scope: ResolutionScope, evidenceDirectory: Path): StepResult {
@@ -84,6 +91,7 @@ class StepExecutor(
                 evidence = collectEvidence(timeWindow.requestMarks.keys.toList(), binding, timeWindow.startedAtEpochMillis, evidenceDirectory),
                 judgedByCoordinates = step.action is StepAction.TapPoint || step.action is StepAction.Swipe,
                 localeSensitive = step.isLocaleSensitive(),
+                uiSettle = timeWindow.uiSettle,
             ),
             blockedReason = progress.blockedReason?.let(masker::maskText),
             guardViolation = guardViolationIn(timeWindow.requestMarks.keys.toList(), binding, timeWindow),
@@ -94,7 +102,7 @@ class StepExecutor(
     /** Marks where each actor the step touches stands, so the step sees only what happens during it. */
     private suspend fun openTimeWindow(step: ScenarioStep, binding: StepBinding, scope: ResolutionScope, evidenceDirectory: Path): StepTimeWindow {
         val startedAt = System.currentTimeMillis()
-        val involvedActors = (listOf(step.on) + (listOfNotNull(step.until) + step.expectations).mapNotNull(Condition::actor)).map(binding::actorOf).distinct()
+        val involvedActors = (listOf(step.on) + (listOfNotNull(step.until) + step.expectations.map(Expectation::condition)).mapNotNull(Condition::actor)).map(binding::actorOf).distinct()
         return StepTimeWindow(
             startedAtEpochMillis = startedAt,
             requestMarks = involvedActors.mapNotNull { actor -> binding.targetOf(actor)?.let { actor to it.markRequests() } }.toMap(),
@@ -105,8 +113,12 @@ class StepExecutor(
 
     private suspend fun runPhases(step: ScenarioStep, timeWindow: StepTimeWindow, evaluator: ConditionEvaluator, binding: StepBinding): PhaseProgress {
         val timeoutMillis = step.timeoutMillis ?: defaultTimeoutMillis
-        val actionProgress = step.action?.let { runAction(it, binding.targetOf(step.on), timeWindow, deadline = System.currentTimeMillis() + timeoutMillis) }
-        if (actionProgress != null && actionProgress.outcome != StepOutcome.Passed) return actionProgress
+        step.action?.let { action ->
+            val target = binding.targetOf(step.on) ?: return PhaseProgress.blocked("the step's actor is bound to no session")
+            val actionProgress = runAction(action, step.actionRunCount, target, timeWindow, deadline = System.currentTimeMillis() + timeoutMillis)
+            if (actionProgress.outcome != StepOutcome.Passed) return actionProgress
+            timeWindow.uiSettle = waitForUiToSettle(target, deadline = System.currentTimeMillis() + timeoutMillis)
+        }
         step.until?.let { until ->
             val waited = waitUntil(until, timeWindow, evaluator, deadline = System.currentTimeMillis() + timeoutMillis)
             if (waited.outcome != StepOutcome.Passed) return waited
@@ -114,13 +126,31 @@ class StepExecutor(
         return checkExpectations(step.expectations, timeWindow, evaluator, deadline = System.currentTimeMillis() + timeoutMillis)
     }
 
-    private suspend fun runAction(action: StepAction, target: ScenarioTarget?, timeWindow: StepTimeWindow, deadline: Long): PhaseProgress {
-        target ?: return PhaseProgress.blocked("the step's actor is bound to no session")
-        return try {
-            ActionPerformer(target, operationRunner, resolver, timeWindow).runAction(action, deadline)
-        } catch (e: UnresolvedReferenceException) {
-            PhaseProgress.blocked(e.message.orEmpty())
+    private suspend fun runAction(action: StepAction, actionRunCount: Int, target: ScenarioTarget, timeWindow: StepTimeWindow, deadline: Long): PhaseProgress = try {
+        ActionPerformer(target, operationRunner, resolver, timeWindow, actionRunCount).runAction(action, deadline)
+    } catch (e: UnresolvedReferenceException) {
+        PhaseProgress.blocked(e.message.orEmpty())
+    }
+
+    /**
+     * Waits until [target]'s UI tree has looked the same for [uiQuietMillis], or [deadline] passes;
+     * null when the tree cannot be read at all.
+     */
+    private suspend fun waitForUiToSettle(target: ScenarioTarget, deadline: Long): UiSettleRecord? {
+        val startedAt = System.currentTimeMillis()
+        var lastRoots = (target.captureNodeTree() as? NodeTreeCapture.Captured)?.roots ?: return null
+        var unchangedSince = System.currentTimeMillis()
+        while (System.currentTimeMillis() - unchangedSince < uiQuietMillis && System.currentTimeMillis() < deadline) {
+            delay(UI_SETTLE_POLL_INTERVAL_MILLIS)
+            val roots = (target.captureNodeTree() as? NodeTreeCapture.Captured)?.roots
+                ?: return UiSettleRecord(quietMillis = uiQuietMillis, waitedMillis = System.currentTimeMillis() - startedAt, settled = false)
+            if (roots != lastRoots) {
+                lastRoots = roots
+                unchangedSince = System.currentTimeMillis()
+            }
         }
+        val endedAt = System.currentTimeMillis()
+        return UiSettleRecord(quietMillis = uiQuietMillis, waitedMillis = endedAt - startedAt, settled = endedAt - unchangedSince >= uiQuietMillis)
     }
 
     private suspend fun waitUntil(condition: Condition, timeWindow: StepTimeWindow, evaluator: ConditionEvaluator, deadline: Long): PhaseProgress {
@@ -142,20 +172,56 @@ class StepExecutor(
         }
     }
 
-    private suspend fun checkExpectations(expectations: List<Condition>, timeWindow: StepTimeWindow, evaluator: ConditionEvaluator, deadline: Long): PhaseProgress {
+    private suspend fun checkExpectations(expectations: List<Expectation>, timeWindow: StepTimeWindow, evaluator: ConditionEvaluator, deadline: Long): PhaseProgress {
         while (true) {
             timeWindow.clearCachedScreens()
-            val verdicts = expectations.map { evaluator.evaluate(it, timeWindow) }
-            verdicts.filterIsInstance<ConditionVerdict.Ambiguous>().firstOrNull()?.let { return PhaseProgress.stopped(StopReason.Ambiguous, it.detail, it.candidates) }
-            verdicts.filterIsInstance<ConditionVerdict.Unavailable>().firstOrNull()?.let { return PhaseProgress.blocked(it.reason) }
-            if (verdicts.all { it is ConditionVerdict.Holds }) return PhaseProgress.Passed
-            if (System.currentTimeMillis() >= deadline) return PhaseProgress(StepOutcome.Failed, failures = failuresOf(expectations, verdicts), stop = null, blockedReason = null)
+            val verdicts = expectations.map { evaluator.evaluate(it.condition, timeWindow) }
+            progressCutShortBy(verdicts)?.let { return it }
+            if (verdicts.all { it is ConditionVerdict.Holds }) return checkExpectationsWithHoldKeepHolding(expectations.filter { it.holdMillis != null }, timeWindow, evaluator)
+            if (System.currentTimeMillis() >= deadline) {
+                val failures = failuresOf(expectations, verdicts) { expectation, pending -> "expected ${plan.conditionText(expectation.condition)}: ${pending.detail}" }
+                return PhaseProgress(StepOutcome.Failed, failures = failures, stop = null, blockedReason = null)
+            }
             delay(POLL_INTERVAL_MILLIS)
         }
     }
 
-    private fun failuresOf(expectations: List<Condition>, verdicts: List<ConditionVerdict>): List<String> = expectations.zip(verdicts).mapNotNull { (expectation, verdict) ->
-        (verdict as? ConditionVerdict.Pending)?.let { "expected ${plan.conditionText(expectation)}: ${it.detail}" }
+    /**
+     * Looks again at each expectation with a hold, from the moment the step's expectations all held
+     * until its hold is over, and fails the step at the first look one no longer holds.
+     */
+    private suspend fun checkExpectationsWithHoldKeepHolding(expectationsWithHold: List<Expectation>, timeWindow: StepTimeWindow, evaluator: ConditionEvaluator): PhaseProgress {
+        val heldSince = System.currentTimeMillis()
+        var checkedForMillis = 0L
+        while (true) {
+            val expectationsWithHoldRemaining = expectationsWithHold.filter { requireNotNull(it.holdMillis) > checkedForMillis }
+            if (expectationsWithHoldRemaining.isEmpty()) return PhaseProgress.Passed
+            delay(POLL_INTERVAL_MILLIS)
+            checkedForMillis = System.currentTimeMillis() - heldSince
+            progressEndingHold(expectationsWithHoldRemaining, checkedForMillis, timeWindow, evaluator)?.let { return it }
+        }
+    }
+
+    /** Looks once at expectations that all held [heldForMillis] ago; returns how the step ends when one no longer holds. */
+    private suspend fun progressEndingHold(expectations: List<Expectation>, heldForMillis: Long, timeWindow: StepTimeWindow, evaluator: ConditionEvaluator): PhaseProgress? {
+        timeWindow.clearCachedScreens()
+        val verdicts = expectations.map { evaluator.evaluate(it.condition, timeWindow) }
+        progressCutShortBy(verdicts)?.let { return it }
+        val failures = failuresOf(expectations, verdicts) { expectation, pending ->
+            "expected ${plan.conditionText(expectation.condition)} to hold for ${expectation.holdMillis} ms; it stopped holding after $heldForMillis ms: ${pending.detail}"
+        }
+        return PhaseProgress(StepOutcome.Failed, failures = failures, stop = null, blockedReason = null).takeIf { failures.isNotEmpty() }
+    }
+
+    /** Each expectation that did not hold, worded by [failureText]. */
+    private fun failuresOf(expectations: List<Expectation>, verdicts: List<ConditionVerdict>, failureText: (Expectation, ConditionVerdict.Pending) -> String): List<String> = expectations.zip(verdicts).mapNotNull { (expectation, verdict) ->
+        (verdict as? ConditionVerdict.Pending)?.let { failureText(expectation, it) }
+    }
+
+    /** How a look ends the step before any verdict: stopped on an ambiguous selector, or blocked. */
+    private fun progressCutShortBy(verdicts: List<ConditionVerdict>): PhaseProgress? {
+        verdicts.filterIsInstance<ConditionVerdict.Ambiguous>().firstOrNull()?.let { return PhaseProgress.stopped(StopReason.Ambiguous, it.detail, it.candidates) }
+        return verdicts.filterIsInstance<ConditionVerdict.Unavailable>().firstOrNull()?.let { PhaseProgress.blocked(it.reason) }
     }
 
     private suspend fun captureValues(step: ScenarioStep, binding: StepBinding, timeWindow: StepTimeWindow): Map<String, String> = step.captures.mapNotNull { capture ->
@@ -237,8 +303,9 @@ private fun ScenarioStep.isLocaleSensitive(): Boolean {
         is StepAction.TapNode -> action.selector
         else -> null
     }
-    val conditionSelectors = (listOfNotNull(until) + expectations).mapNotNull { (it as? Condition.Node)?.selector }
+    val conditionSelectors = (listOfNotNull(until) + expectations.map(Expectation::condition)).mapNotNull { (it as? Condition.Node)?.selector }
     return (listOfNotNull(actionSelector) + conditionSelectors).any { it.testTag == null && it.isLocaleSensitive }
 }
 
 private const val POLL_INTERVAL_MILLIS = 250L
+private const val UI_SETTLE_POLL_INTERVAL_MILLIS = 50L

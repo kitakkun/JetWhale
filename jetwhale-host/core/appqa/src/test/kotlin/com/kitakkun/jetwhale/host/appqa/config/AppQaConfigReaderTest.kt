@@ -78,6 +78,23 @@ class AppQaConfigReaderTest {
     }
 
     @Test
+    fun `the UI quiet period after an action is 300 ms unless the config sets it, and never negative`() {
+        val defaults = assertNotNull(AppQaConfigReader().read(null).value)
+        val configured = assertNotNull(AppQaConfigReader().read(Json.parseToJsonElement("""{"formatVersion": 1, "steps": {"uiQuietMillis": 0}}""")).value)
+        val errors = AppQaConfigReader().read(Json.parseToJsonElement("""{"formatVersion": 1, "steps": {"uiQuietMillis": -1}}""")).errors
+
+        assertEquals(300L to 0L, defaults.uiQuietMillis to configured.uiQuietMillis)
+        assertEquals(listOf("/steps/uiQuietMillis"), errors.map(DocumentProblem::at))
+    }
+
+    @Test
+    fun `a preflight budget or a session wait below 1 ms is refused`() {
+        val errors = AppQaConfigReader().read(Json.parseToJsonElement("""{"formatVersion": 1, "preflight": {"timeoutMillis": 0}, "session": {"waitMillis": 0}}""")).errors
+
+        assertEquals(setOf("/preflight/timeoutMillis", "/session/waitMillis"), errors.map(DocumentProblem::at).toSet())
+    }
+
+    @Test
     fun `a process or op timeout below 1 ms is refused`() {
         val configDocument = Json.parseToJsonElement(
             """

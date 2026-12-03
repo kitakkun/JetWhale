@@ -8,6 +8,7 @@ import com.kitakkun.jetwhale.host.appqa.record.ItemRecord
 import com.kitakkun.jetwhale.host.appqa.record.RunPhase
 import com.kitakkun.jetwhale.host.appqa.record.RunRecord
 import com.kitakkun.jetwhale.host.appqa.record.RunRecordStore
+import com.kitakkun.jetwhale.host.appqa.run.AdbReverse
 import com.kitakkun.jetwhale.host.appqa.run.ExternalServices
 import com.kitakkun.jetwhale.host.appqa.run.PreflightFixes
 import com.kitakkun.jetwhale.host.appqa.run.pendingItemRecord
@@ -53,7 +54,7 @@ class ScenarioRunFactoryTest {
             Json.parseToJsonElement(
                 """
                 {"formatVersion": 1, "actors": {"phone": {"appName": "Demo", "deviceSerial": "emulator-5554", "androidPackage": "com.example.app"}, "admin": {"appName": "Admin"}},
-                 "states": {"home": {"recipe": [{"tool": "com.example.app.reset"}]}}}
+                 "states": {"home": {"recipe": [{"tool": "com.example.app.reset"}]}}, "steps": {"uiQuietMillis": 0}}
                 """.trimIndent(),
             ),
         ).value,
@@ -101,6 +102,24 @@ class ScenarioRunFactoryTest {
         val result = assertIs<OutsideRunResult.StepDone>(factoryWithPluginsOff.runOutsideRunAction(project, config, SESSION_ID, commandsAllowed = false, action = toolStep("com.example.app.listThings")))
 
         assertEquals(listOf("enabled com.kitakkun.jetwhale.semantics", "enabled com.example.app"), result.hostChanges)
+    }
+
+    @Test
+    fun `a device gesture has Mirror list its devices before it taps`() = runTest {
+        val result = factory.runOutsideRunAction(project, config, SESSION_ID, commandsAllowed = false, action = OutsideRunAction.Step(tapStep()))
+
+        assertIs<OutsideRunResult.StepDone>(result)
+        val mirrorToolCalls = toolCaller.calls.map { it.second }.filter { it.startsWith("com.kitakkun.jetwhale.mirror.") }
+        assertEquals(listOf("com.kitakkun.jetwhale.mirror.listDevices", "com.kitakkun.jetwhale.mirror.tap"), mirrorToolCalls)
+    }
+
+    @Test
+    fun `a device gesture on a device Mirror does not list is refused`() = runTest {
+        val factoryListingAnotherDevice = ScenarioRunFactory(SingleDebugSessionRepository(SESSION_ID, appPlatform = null), MirrorListingToolCaller(listedDeviceSerial = "emulator-5556"), EmptyEvidenceCollector, PluginsOnPreflightFixes(), sessionLocks)
+
+        val result = factoryListingAnotherDevice.runOutsideRunAction(project, config, SESSION_ID, commandsAllowed = false, action = OutsideRunAction.Step(tapStep()))
+
+        assertContains(assertIs<OutsideRunResult.Refused>(result).reason, "Mirror lists no device 'emulator-5554'")
     }
 
     @Test
@@ -197,12 +216,24 @@ class ScenarioRunFactoryTest {
         ScenarioStep(
             on = DEFAULT_ACTOR,
             action = StepAction.CallTool(tool = tool, arguments = JsonObject(emptyMap())),
+            actionRunCount = 1,
             until = null,
             expectations = emptyList(),
             captures = emptyList(),
             timeoutMillis = null,
             note = null,
         ),
+    )
+
+    private fun tapStep() = ScenarioStep(
+        on = DEFAULT_ACTOR,
+        action = StepAction.TapPoint(x = 10, y = 10),
+        actionRunCount = 1,
+        until = null,
+        expectations = emptyList(),
+        captures = emptyList(),
+        timeoutMillis = null,
+        note = null,
     )
 
     private class RecordingToolCaller : PluginToolCaller {
@@ -270,7 +301,9 @@ class ScenarioRunFactoryTest {
 
         override suspend fun restorePlugins(runId: String): List<String> = emptyList()
 
-        override suspend fun restoreAdbReverse(deviceSerial: String, services: ExternalServices): String? = null
+        override suspend fun addAdbReverse(deviceSerial: String, services: ExternalServices): AdbReverse? = null
+
+        override suspend fun removeAdbReverse(reverse: AdbReverse, services: ExternalServices): Boolean = false
     }
 
     private class PluginsOffPreflightFixes : PluginsOnPreflightFixes() {

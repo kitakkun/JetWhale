@@ -28,6 +28,7 @@ import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioPlanRenderer
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioStep
 import com.kitakkun.jetwhale.host.appqa.scenario.StateRef
 import com.kitakkun.jetwhale.host.appqa.scenario.StepAction
+import com.kitakkun.jetwhale.host.appqa.scenario.isDeviceInput
 import com.kitakkun.jetwhale.host.appqa.target.AppScenarioTarget
 import com.kitakkun.jetwhale.host.appqa.target.EvidenceCollector
 import com.kitakkun.jetwhale.host.appqa.target.PluginToolCaller
@@ -59,6 +60,7 @@ class ScenarioRunFactory(
                 operationRunner = parts.operations,
                 fixes = preflightFixes,
                 services = parts.services,
+                masker = parts.masker,
                 commandsAllowed = request.commandsAllowed,
                 runDirectory = runDirectory,
                 runId = runDirectory.fileName.toString(),
@@ -75,8 +77,9 @@ class ScenarioRunFactory(
      * navigating and setting an app up, and for calling a plugin's tool through the host when the
      * caller's own connection does not offer it. It turns on, as a run's preflight would, the Semantics
      * plugin and the plugin of a tool the step calls, and leaves them on: no run turns them off. The config's one actor that matches the session,
-     * if there is one, gives the device and package that gestures and the built-in states need. Its
-     * evidence goes under the project's `runs/steps/`.
+     * if there is one, gives the device and package that gestures and the built-in states need; a
+     * step that acts on that device first has Mirror list its devices, as a run's preflight does, and
+     * is refused when that device is not among them. Its evidence goes under the project's `runs/steps/`.
      */
     suspend fun runOutsideRunAction(project: AppQaProject, config: AppQaConfig, sessionId: String, commandsAllowed: Boolean, action: OutsideRunAction): OutsideRunResult {
         val session = debugSessionRepository.debugSessionsFlow.first().firstOrNull { it.id == sessionId && it.isActive }
@@ -85,7 +88,13 @@ class ScenarioRunFactory(
         val hostChanges = enablePluginsFor(action, sessionId)
         val outsideRunActionRunner = OutsideRunActionRunner(session, config, project, commandsAllowed)
         return when (action) {
-            is OutsideRunAction.Step -> OutsideRunResult.StepDone(hostChanges, outsideRunActionRunner.runStep(action.step))
+            is OutsideRunAction.Step -> {
+                if (action.step.action?.isDeviceInput == true && outsideRunActionRunner.isDeviceListed() == false) {
+                    return OutsideRunResult.Refused("Mirror lists no device '${outsideRunActionRunner.deviceSerial}'; 'deviceSerial' of the config's actor that matches this session names the device for Mirror and adb, so attach that device or correct the serial")
+                }
+                OutsideRunResult.StepDone(hostChanges, outsideRunActionRunner.runStep(action.step))
+            }
+
             is OutsideRunAction.State -> OutsideRunResult.StateDone(hostChanges, outsideRunActionRunner.reachState(action.ref))
         }
     }
@@ -105,6 +114,11 @@ class ScenarioRunFactory(
         private val actorBinding = config.actors.values.singleOrNull { it.matchesSession(session) }
         private val targets = mapOf(DEFAULT_ACTOR to AppScenarioTarget(session, actorBinding?.deviceSerial, toolCaller, evidenceCollector, debugSessionRepository))
         private val stepExecutor = stepExecutorFor(config, parts, evidenceDirectory)
+
+        val deviceSerial: String? get() = actorBinding?.deviceSerial
+
+        /** Asks Mirror for its devices, which a freshly enabled Mirror needs before a gesture can find the device. */
+        suspend fun isDeviceListed(): Boolean? = targets.getValue(DEFAULT_ACTOR).isDeviceListed()
 
         suspend fun runStep(step: ScenarioStep): StepResult = stepExecutor.runStep(step, index = 0, binding = StepBinding(targets) { DEFAULT_ACTOR }, scope = ResolutionScope.Scenario, evidenceDirectory = evidenceDirectory)
 
@@ -136,6 +150,7 @@ class ScenarioRunFactory(
         guard = EnvironmentGuard(config.allowedHosts, config.features.environmentGuard),
         evidenceSettings = config.evidence,
         defaultTimeoutMillis = config.stepTimeoutMillis,
+        uiQuietMillis = config.uiQuietMillis,
         runDirectory = runDirectory,
     )
 

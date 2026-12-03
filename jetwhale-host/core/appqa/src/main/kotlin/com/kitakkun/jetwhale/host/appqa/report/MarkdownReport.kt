@@ -174,7 +174,11 @@ class MarkdownReport(private val labels: Map<String, String>) {
         item.plan.forEach { appendLine("- ${escape(it)}") }
         item.attempts.forEach { attempt ->
             attempt.steps.forEach { step ->
-                val marks = listOfNotNull("coordinates".takeIf { step.judgedByCoordinates }, "locale-sensitive".takeIf { step.localeSensitive })
+                val marks = listOfNotNull(
+                    "coordinates".takeIf { step.judgedByCoordinates },
+                    "locale-sensitive".takeIf { step.localeSensitive },
+                    "UI still changing after ${step.uiSettle?.waitedMillis} ms".takeIf { step.uiSettle?.settled == false },
+                )
                 appendLine("  - attempt ${attempt.attempt} step ${step.index}: ${step.outcome.name.lowercase()} in ${(step.endedAtEpochMillis ?: step.startedAtEpochMillis) - step.startedAtEpochMillis} ms${marks.takeIf { it.isNotEmpty() }?.joinToString(prefix = " (", postfix = ")").orEmpty()}")
             }
         }

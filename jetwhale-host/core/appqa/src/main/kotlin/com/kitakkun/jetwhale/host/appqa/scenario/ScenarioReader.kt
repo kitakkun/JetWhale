@@ -100,6 +100,15 @@ class ScenarioReader(private val vocabulary: ProjectVocabulary) {
         if (result.skip == null && result.steps.isNotEmpty() && result.steps.none { it.expectations.isNotEmpty() }) {
             addError(pointer(at, "steps"), "an item needs at least one 'expect': its expectations alone decide whether it passes")
         }
+        if (result.hypothesis != null) {
+            result.steps.forEachIndexed { stepIndex, step ->
+                step.expectations.forEachIndexed { index, expectation ->
+                    if (expectation.holdMillis == null) {
+                        addWarning("${pointer(at, "steps")}/$stepIndex/expect/$index", "a probe's expectation without 'hold' passes the first time it holds, which can be before the action took effect; give it a 'hold' in ms that it has to keep holding for")
+                    }
+                }
+            }
+        }
         return result
     }
 

@@ -31,8 +31,9 @@ class ScenarioTest {
         val step = ScenarioStep(
             on = "alice",
             action = StepAction.TapPoint(x = 10, y = 10),
+            actionRunCount = 1,
             until = null,
-            expectations = listOf(Condition.Node(on = "bob", selector = selector, absent = false, has = null)),
+            expectations = listOf(Expectation(Condition.Node(on = "bob", selector = selector, absent = false, has = null), holdMillis = null)),
             captures = listOf(Capture.FromNode(name = "status", on = "carol", selector = selector, regex = null)),
             timeoutMillis = null,
             note = null,

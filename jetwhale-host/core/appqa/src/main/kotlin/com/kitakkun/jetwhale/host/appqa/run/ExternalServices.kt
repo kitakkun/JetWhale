@@ -123,13 +123,27 @@ class ExternalServices(private val projectDirectory: File) {
      * Starts a process that keeps running, and waits until its output prints [ProcessCommand.readyLine]
      * (or until it has run for a moment, without one). A wait that is cancelled stops the process.
      *
+     * @param logFile Where the process's output goes, each line masked by [masker] before it is
+     *   written, so the file never holds a secret.
      * @return The running process, or the reason it did not get ready.
      */
-    suspend fun startBackground(command: ProcessCommand, arguments: List<String>, logFile: File): Result<Process> = withContext(Dispatchers.IO) {
+    suspend fun startBackground(command: ProcessCommand, arguments: List<String>, logFile: File, masker: EvidenceMasker): Result<Process> = withContext(Dispatchers.IO) {
         val directory = command.workingDirectory?.let { File(projectDirectory, it) } ?: projectDirectory
+        val logWriter = logFile.bufferedWriter()
         val process = runCatching {
-            ProcessBuilder(arguments).directory(directory).redirectErrorStream(true).redirectOutput(logFile).start()
-        }.getOrElse { return@withContext Result.failure(it) }
+            ProcessBuilder(arguments).directory(directory).redirectErrorStream(true).start()
+        }.getOrElse {
+            logWriter.close()
+            return@withContext Result.failure(it)
+        }
+        thread(isDaemon = true, name = "app-qa-process-log") {
+            logWriter.use { writer ->
+                process.inputStream.bufferedReader().forEachLine { line ->
+                    writer.appendLine(masker.maskText(line))
+                    writer.flush()
+                }
+            }
+        }
         val readyLine = command.readyLine
         val ready = try {
             withTimeoutOrNull(command.timeoutMillis) {

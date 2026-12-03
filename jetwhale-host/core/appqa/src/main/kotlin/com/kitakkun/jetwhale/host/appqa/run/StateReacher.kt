@@ -9,6 +9,7 @@ import com.kitakkun.jetwhale.host.appqa.record.StepOutcome
 import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
 import com.kitakkun.jetwhale.host.appqa.scenario.BuiltIns
 import com.kitakkun.jetwhale.host.appqa.scenario.Condition
+import com.kitakkun.jetwhale.host.appqa.scenario.Expectation
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioStep
 import com.kitakkun.jetwhale.host.appqa.scenario.StateRef
 import com.kitakkun.jetwhale.host.appqa.target.ScenarioTarget
@@ -20,7 +21,7 @@ import java.nio.file.Path
  * The outcome of reaching a state.
  *
  * @property unsupportedPlatformReason Set for a built-in state the actor's platform cannot reach, which
- *   skips the item rather than blocking it.
+ *   skips the item rather than blocking it: what the state would need, worded to follow "needs".
  * @property guardViolation Set when the app called a host the guard does not allow while the state was
  *   being reached; the run stops.
  */
@@ -66,7 +67,7 @@ class StateReacher(
 
     /** Checks a state's condition; returns how it was reached, or null when the check did not hold. */
     private suspend fun checkState(check: Condition, context: RecipeContext): String? {
-        val checkStep = ScenarioStep(on = RECIPE_ACTOR, action = null, until = null, expectations = listOf(check), captures = emptyList(), timeoutMillis = null, note = null)
+        val checkStep = ScenarioStep(on = RECIPE_ACTOR, action = null, actionRunCount = 1, until = null, expectations = listOf(Expectation(check, holdMillis = null)), captures = emptyList(), timeoutMillis = null, note = null)
         val checked = stepExecutor.runStep(checkStep, index = 0, binding = context.binding, scope = context.scope, evidenceDirectory = context.evidenceDirectory.resolve("check"))
         checked.guardViolation?.let { context.guardViolation = it }
         return "reached and checked".takeIf { checked.record.outcome == StepOutcome.Passed && checked.guardViolation == null }
@@ -114,7 +115,7 @@ class StateReacher(
         if (serial == null || androidPackage == null) {
             return StateOutcome(
                 record = StateRunRecord(on = ref.on, state = ref.state, reached = false, detail = "needs an Android actor with 'deviceSerial' and 'androidPackage'", operations = emptyList()),
-                unsupportedPlatformReason = "${ref.state} is implemented for Android actors that name 'deviceSerial' and 'androidPackage'",
+                unsupportedPlatformReason = "an Android actor that names 'deviceSerial' and 'androidPackage', the only kind ${ref.state} is implemented for",
                 guardViolation = null,
             )
         }

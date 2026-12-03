@@ -37,12 +37,14 @@ class AppQaConfigReader {
         val vocabulary = readVocabulary(root)
         val syntax = StepSyntax(this)
         val commandsContext = StepContext(actors = null, defaultActor = RECIPE_ACTOR, namespaces = setOf("env", "accounts"), vocabulary = vocabulary)
+        val steps = section(root, "steps", setOf("timeoutMillis", "uiQuietMillis"))
         return AppQaConfig(
             actors = objectAt(root["actors"], "/actors", "'actors'").orEmpty().mapNotNull { (name, element) ->
                 objectAt(element, pointer("/actors", name), "an actor")?.let { name to readActorBinding(it, pointer("/actors", name)) }
             }.toMap(),
-            sessionWaitMillis = long(section(root, "session", setOf("waitMillis")), "waitMillis", "/session") ?: DEFAULT_SESSION_WAIT_MILLIS,
-            stepTimeoutMillis = long(section(root, "steps", setOf("timeoutMillis")), "timeoutMillis", "/steps") ?: DEFAULT_STEP_TIMEOUT_MILLIS,
+            sessionWaitMillis = longAtLeast(section(root, "session", setOf("waitMillis")), "waitMillis", "/session", minimum = 1) ?: DEFAULT_SESSION_WAIT_MILLIS,
+            stepTimeoutMillis = long(steps, "timeoutMillis", "/steps") ?: DEFAULT_STEP_TIMEOUT_MILLIS,
+            uiQuietMillis = longAtLeast(steps, "uiQuietMillis", "/steps", minimum = 0) ?: DEFAULT_UI_QUIET_MILLIS,
             capabilities = stringList(root, "capabilities", "").orEmpty(),
             accounts = readAccounts(root, syntax, commandsContext),
             states = objectAt(root["states"], "/states", "'states'").orEmpty().mapNotNull { (name, element) ->
@@ -187,7 +189,7 @@ class AppQaConfigReader {
     private fun JsonDocumentReader.readPreflight(root: JsonObject, syntax: StepSyntax, context: StepContext): PreflightSettings {
         val preflight = section(root, "preflight", setOf("timeoutMillis", "ops", "checks"))
         return PreflightSettings(
-            timeoutMillis = long(preflight, "timeoutMillis", "/preflight") ?: DEFAULT_PREFLIGHT_TIMEOUT_MILLIS,
+            timeoutMillis = longAtLeast(preflight, "timeoutMillis", "/preflight", minimum = 1) ?: DEFAULT_PREFLIGHT_TIMEOUT_MILLIS,
             ops = arrayAt(preflight["ops"], "/preflight/ops", "'ops'").orEmpty().mapIndexedNotNull { index, entry ->
                 objectAt(entry, "/preflight/ops/$index", "an op call")?.let { syntax.readOpCall(it, "/preflight/ops/$index", context, extraKeys = emptySet()) }
             },
@@ -337,6 +339,7 @@ private val TOP_LEVEL_KEYS = setOf(
 )
 private const val DEFAULT_SESSION_WAIT_MILLIS = 120_000L
 private const val DEFAULT_STEP_TIMEOUT_MILLIS = 5_000L
+private const val DEFAULT_UI_QUIET_MILLIS = 300L
 private const val DEFAULT_PROCESS_TIMEOUT_MILLIS = 120_000L
 private const val DEFAULT_PREFLIGHT_TIMEOUT_MILLIS = 60_000L
 private const val DEFAULT_SUPERVISOR_ATTEMPTS = 3

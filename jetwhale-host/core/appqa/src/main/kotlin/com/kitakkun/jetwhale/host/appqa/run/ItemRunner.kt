@@ -43,6 +43,8 @@ class BoundActors(
 /**
  * Why an item cannot run before it starts, decided from the item, the bound actors and the run so
  * far; null when it can run.
+ *
+ * @property reason What the item would need, worded to follow "needs".
  */
 data class ItemPrecondition(val outcome: ItemOutcome, val reason: String, val skipReason: SkipReason?)
 
@@ -186,7 +188,8 @@ fun ScenarioItem.preconditionIn(actors: BoundActors, declaredCapabilities: Set<S
     if (unbound.isNotEmpty()) {
         val requiredPlatforms = unbound.flatMap { actors.bindings[it]?.requires.orEmpty() }.filter { it.startsWith(PLATFORM_PREFIX) }
         val skipReason = if (requiredPlatforms.isEmpty()) SkipReason.DevicesUnavailable else SkipReason.PlatformUnavailable
-        return ItemPrecondition(ItemOutcome.Skipped, reason = "no session for ${unbound.sorted().joinToString()}" + requiredPlatforms.joinToString(prefix = " with ").takeIf { requiredPlatforms.isNotEmpty() }.orEmpty(), skipReason = skipReason)
+        val neededSessionsText = if (unbound.size == 1) "a session that matches actor ${unbound.single()}" else "sessions that match actors ${unbound.sorted().joinToString()}"
+        return ItemPrecondition(ItemOutcome.Skipped, reason = neededSessionsText + requiredPlatforms.joinToString(prefix = " on ").takeIf { requiredPlatforms.isNotEmpty() }.orEmpty(), skipReason = skipReason)
     }
     val offered = actorsUsed.flatMap { actors.capabilitiesOf(it, declaredCapabilities) }.ifEmpty { declaredCapabilities }
     val missingForActors = actorsUsed.flatMap { actor -> actors.bindings[actor]?.requires.orEmpty().filterNot { it in actors.capabilitiesOf(actor, declaredCapabilities) } }
@@ -197,7 +200,7 @@ fun ScenarioItem.preconditionIn(actors: BoundActors, declaredCapabilities: Set<S
         missing.any { it.startsWith(PLATFORM_PREFIX) } -> SkipReason.PlatformUnavailable
         else -> SkipReason.DevicesUnavailable
     }
-    return ItemPrecondition(ItemOutcome.Skipped, reason = "the environment lacks ${missing.joinToString()}", skipReason = skipReason)
+    return ItemPrecondition(ItemOutcome.Skipped, reason = "${missing.joinToString()}, which the environment lacks", skipReason = skipReason)
 }
 
 /** An item that has not started: what the record shows for it until it runs. */

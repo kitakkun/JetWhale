@@ -1,0 +1,118 @@
+package com.kitakkun.jetwhale.host.appqa.mcp
+
+import com.kitakkun.jetwhale.host.appqa.AppQaProject
+import com.kitakkun.jetwhale.host.appqa.record.EnvironmentSection
+import com.kitakkun.jetwhale.host.appqa.record.FeaturesSection
+import com.kitakkun.jetwhale.host.appqa.record.ItemOutcome
+import com.kitakkun.jetwhale.host.appqa.record.ItemRecord
+import com.kitakkun.jetwhale.host.appqa.record.RUN_JSON_FILE_NAME
+import com.kitakkun.jetwhale.host.appqa.record.RUN_RECORD_JSON
+import com.kitakkun.jetwhale.host.appqa.record.RunPhase
+import com.kitakkun.jetwhale.host.appqa.record.RunRecord
+import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
+
+class KeepScenarioItemsCommandTest {
+    private val project = AppQaProject(Files.createTempDirectory("jetwhale-keep-items-test").also { Files.createDirectories(it.resolve(".jetwhale/app-qa")) })
+    private val runDirectory: Path = Files.createDirectories(project.runsDirectory.resolve("run-1"))
+
+    @Test
+    fun `a kept item replaces the one of its id or joins the end of the same-named scenario file, and one that did not pass is refused`() = runBlocking<Unit> {
+        writeRun(mapOf("cancel" to ItemOutcome.Passed, "refund" to ItemOutcome.Failed, "track" to ItemOutcome.Passed))
+        Files.writeString(Files.createDirectories(project.scenariosDirectory).resolve("orders.json"), scenarioJson(listOf("cancel" to "An old title", "archive" to "Archive an order")))
+
+        val response = keepItems(listOf("orders/cancel", "refund", "orders/track"))
+
+        assertEquals(listOf("orders/cancel", "orders/track"), response.getValue("kept").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content })
+        val refusal = response.getValue("refused").jsonArray.single().jsonObject
+        assertEquals("refund", refusal.getValue("id").jsonPrimitive.content)
+        assertContains(refusal.getValue("reason").jsonPrimitive.content, "failed")
+        assertEquals(listOf("cancel" to "Cancel the order", "archive" to "Archive an order", "track" to "Track the order"), readItemIdsAndTitlesOfKeptFile())
+    }
+
+    @Test
+    fun `a scenario file that does not exist yet starts as the run's copy with only the kept items`() = runBlocking<Unit> {
+        writeRun(mapOf("cancel" to ItemOutcome.Passed, "refund" to ItemOutcome.Passed, "track" to ItemOutcome.Passed))
+
+        keepItems(listOf("orders/refund"))
+
+        val keptScenario = Json.parseToJsonElement(Files.readString(project.scenariosDirectory.resolve("orders.json"))).jsonObject
+        assertEquals("Orders", keptScenario.getValue("title").jsonPrimitive.content)
+        assertEquals(listOf("refund" to "Refund the order"), readItemIdsAndTitlesOfKeptFile())
+    }
+
+    private suspend fun keepItems(itemIds: List<String>): JsonObject {
+        val arguments = JsonObject(mapOf("runDirectory" to JsonPrimitive(runDirectory.toString()), "items" to JsonArray(itemIds.map(::JsonPrimitive))))
+        return Json.parseToJsonElement(KeepScenarioItemsCommand().execute(JetWhaleMcpArguments(arguments))).jsonObject
+    }
+
+    private fun readItemIdsAndTitlesOfKeptFile(): List<Pair<String, String>> = Json.parseToJsonElement(Files.readString(project.scenariosDirectory.resolve("orders.json"))).jsonObject.getValue("items").jsonArray
+        .map { it.jsonObject.getValue("id").jsonPrimitive.content to it.jsonObject.getValue("title").jsonPrimitive.content }
+
+    /** Writes a run of the orders scenario, with [outcomes] by item id, and the scenario copy it keeps. */
+    private fun writeRun(outcomes: Map<String, ItemOutcome>) {
+        Files.writeString(
+            Files.createDirectories(runDirectory.resolve("scenarios")).resolve("orders.json"),
+            scenarioJson(listOf("cancel" to "Cancel the order", "refund" to "Refund the order", "track" to "Track the order")),
+        )
+        Files.writeString(runDirectory.resolve(RUN_JSON_FILE_NAME), RUN_RECORD_JSON.encodeToString(runRecord(outcomes.map { (id, outcome) -> itemRecord(id, outcome) })))
+    }
+
+    private fun scenarioJson(itemIdsAndTitles: List<Pair<String, String>>): String {
+        val items = itemIdsAndTitles.joinToString { (id, title) ->
+            """{"id": "$id", "title": "$title", "intent": "i", "source": [{"pr": "x"}], "steps": [{"expect": [{"node": {"testTag": "$id"}}]}]}"""
+        }
+        return """{"formatVersion": 1, "id": "orders", "title": "Orders", "items": [$items]}"""
+    }
+
+    private fun itemRecord(id: String, outcome: ItemOutcome) = ItemRecord(
+        scenarioId = "orders",
+        id = id,
+        title = "t",
+        intent = "i",
+        hypothesis = null,
+        sources = emptyList(),
+        actors = emptyList(),
+        platforms = emptyList(),
+        plan = emptyList(),
+        outcome = outcome,
+        attempts = emptyList(),
+        cleanup = emptyList(),
+        skipReason = null,
+        skipNeeds = null,
+        blockedReason = null,
+        itemSha256 = "",
+        sourceFileSha256 = emptyMap(),
+    )
+
+    private fun runRecord(items: List<ItemRecord>) = RunRecord(
+        schemaVersion = 1,
+        runId = "run-1",
+        phase = RunPhase.Done,
+        startedAtEpochMillis = 0,
+        finishedAtEpochMillis = 1,
+        scenarios = emptyList(),
+        environment = EnvironmentSection(hostVersion = "0", actors = emptyMap(), capabilities = emptyList(), guard = ""),
+        features = FeaturesSection(disabled = emptyList(), budgetsHit = emptyList()),
+        preflight = emptyList(),
+        items = items,
+        videos = emptyList(),
+        hostChanges = emptyList(),
+        aborted = null,
+        revision = null,
+        coverage = null,
+        unitTestCandidates = emptyList(),
+    )
+}

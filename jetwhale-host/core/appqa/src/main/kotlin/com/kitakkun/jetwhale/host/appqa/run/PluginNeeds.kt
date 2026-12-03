@@ -2,6 +2,7 @@ package com.kitakkun.jetwhale.host.appqa.run
 
 import com.kitakkun.jetwhale.host.appqa.scenario.Capture
 import com.kitakkun.jetwhale.host.appqa.scenario.Condition
+import com.kitakkun.jetwhale.host.appqa.scenario.Expectation
 import com.kitakkun.jetwhale.host.appqa.scenario.Scenario
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioItem
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioStep
@@ -25,7 +26,7 @@ class PluginNeeds(private val scenario: Scenario) {
         )
     }
 
-    private fun ScenarioStep.conditions(): List<Condition> = listOfNotNull(until) + expectations
+    private fun ScenarioStep.conditions(): List<Condition> = listOfNotNull(until) + expectations.map(Expectation::condition)
 
     private fun ScenarioStep.usesNodesOn(actor: String): Boolean {
         val acts = on == actor && (action is StepAction.NodeAction || action is StepAction.TapNode)

@@ -95,7 +95,7 @@ data class ScenarioItem(
     val actorsUsed: Set<String>
         get() = (
             given.map(StateRef::on) +
-                steps.flatMap { step -> listOf(step.on) + (listOfNotNull(step.until) + step.expectations).mapNotNull(Condition::actor) + step.captures.mapNotNull { (it as? Capture.FromNode)?.on } }
+                steps.flatMap { step -> listOf(step.on) + (listOfNotNull(step.until) + step.expectations.map(Expectation::condition)).mapNotNull(Condition::actor) + step.captures.mapNotNull { (it as? Capture.FromNode)?.on } }
             ).toSet()
 }
 

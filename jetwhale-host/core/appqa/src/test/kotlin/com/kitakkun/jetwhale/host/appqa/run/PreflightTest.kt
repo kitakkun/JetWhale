@@ -1,5 +1,6 @@
 package com.kitakkun.jetwhale.host.appqa.run
 
+import com.kitakkun.jetwhale.host.appqa.config.AppQaConfig
 import com.kitakkun.jetwhale.host.appqa.config.AppQaConfigReader
 import com.kitakkun.jetwhale.host.appqa.record.PreflightCheckRecord
 import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
@@ -14,6 +15,8 @@ import com.kitakkun.jetwhale.host.appqa.target.RequestMark
 import com.kitakkun.jetwhale.host.appqa.target.ScenarioTarget
 import com.kitakkun.jetwhale.host.appqa.target.TargetNode
 import com.kitakkun.jetwhale.host.appqa.target.TargetResult
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -24,6 +27,7 @@ import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class PreflightTest {
     private val config = assertNotNull(AppQaConfigReader().read(null).value)
@@ -77,9 +81,43 @@ class PreflightTest {
         assertEquals(listOf("tap-reaches-the-app"), blockedItemIds)
     }
 
-    private fun preflightWith(binder: ActorBinder, offeredOnlyIn: Set<String>): Preflight = preflightWith(binder, FakePreflightFixes(offeredOnlyIn))
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `an actor no session matches is waited for only within preflight's budget, and the adb reverse added for it is removed after`() = runTest {
+        val budgetConfig = assertNotNull(AppQaConfigReader().read(Json.parseToJsonElement("""{"formatVersion": 1, "preflight": {"timeoutMillis": 2000}}""")).value)
+        val fixes = AdbReverseRecordingPreflightFixes()
+        val preflight = preflightWith(binder = { bindings -> unbound(bindings.keys) }, fixes = fixes, config = budgetConfig, commandsAllowed = true)
+        val startedAt = testScheduler.currentTime
 
-    private fun preflightWith(binder: ActorBinder, fixes: PreflightFixes): Preflight {
+        val result = preflight.runChecks(listOf(deviceScenario()))
+        val waitedMillis = testScheduler.currentTime - startedAt
+        val undone = preflight.undoFixes()
+
+        assertTrue(waitedMillis in 1_000..3_000, "waited $waitedMillis ms")
+        assertEquals("no actor bound; no session for phone within preflight's 2 s (their items are skipped)", result.records.single { it.name == "actors:tap" }.detail)
+        assertEquals(listOf(AdbReverse(DEVICE_SERIAL, AGENT_PORT)), fixes.removedReverses)
+        assertEquals(listOf("adb reverse tcp:$AGENT_PORT on $DEVICE_SERIAL, added by preflight: removed"), undone)
+    }
+
+    @Test
+    fun `a scenario whose turn comes after preflight's budget is spent tries no fix`() = runBlocking {
+        val budgetConfig = assertNotNull(AppQaConfigReader().read(Json.parseToJsonElement("""{"formatVersion": 1, "preflight": {"timeoutMillis": 1000}}""")).value)
+        val fixes = AdbReverseRecordingPreflightFixes()
+        val preflight = preflightWith(binder = { bindings -> unbound(bindings.keys) }, fixes = fixes, config = budgetConfig, commandsAllowed = true)
+        val firstScenario = deviceScenario()
+        val secondScenario = LoadedScenario(firstScenario.scenario.copy(id = "tap-again"), runDirectory.resolve("tap-again.json"), sha256 = "", itemSha256 = emptyMap(), itemJson = firstScenario.itemJson)
+
+        val result = preflight.runChecks(listOf(firstScenario, secondScenario))
+
+        assertEquals("nothing, as preflight's 1 s were spent before this scenario's turn", result.records.single { it.name == "actors:tap-again" }.fixAttempted)
+        assertEquals(listOf(DEVICE_SERIAL), fixes.addedDeviceSerials)
+    }
+
+    private fun preflightWith(binder: ActorBinder, offeredOnlyIn: Set<String>): Preflight = preflightWith(binder, FakePreflightFixes(offeredOnlyIn), config, commandsAllowed = false)
+
+    private fun preflightWith(binder: ActorBinder, fixes: PreflightFixes): Preflight = preflightWith(binder, fixes, config, commandsAllowed = false)
+
+    private fun preflightWith(binder: ActorBinder, fixes: PreflightFixes, config: AppQaConfig, commandsAllowed: Boolean): Preflight {
         val resolver = TemplateResolver(environmentVariables = emptyMap(), accounts = emptyMap())
         val services = ExternalServices(runDirectory.toFile())
         return Preflight(
@@ -97,7 +135,8 @@ class PreflightTest {
             ),
             fixes = fixes,
             services = services,
-            commandsAllowed = false,
+            masker = EvidenceMasker(config.masking, resolver::resolvedSecrets),
+            commandsAllowed = commandsAllowed,
             runDirectory = runDirectory,
             runId = "run-1",
         )
@@ -109,6 +148,16 @@ class PreflightTest {
             sessionIds = actors.associateWith { "session-$it" },
             bindings = actors.associateWith { ActorBinding(appName = null, sessionName = it, deviceName = null, deviceId = null, deviceSerial = null, androidPackage = null, requires = emptyList()) },
             unboundActors = emptySet(),
+            capabilities = emptyMap(),
+        ),
+    )
+
+    private fun unbound(actors: Set<String>) = ActorBindingResult.Bound(
+        actors = BoundActors(
+            targets = emptyMap(),
+            sessionIds = emptyMap(),
+            bindings = actors.associateWith { ActorBinding(appName = null, sessionName = it, deviceName = null, deviceId = null, deviceSerial = DEVICE_SERIAL, androidPackage = null, requires = emptyList()) },
+            unboundActors = actors,
             capabilities = emptyMap(),
         ),
     )
@@ -169,7 +218,9 @@ class PreflightTest {
 
         override suspend fun restorePlugins(runId: String): List<String> = emptyList()
 
-        override suspend fun restoreAdbReverse(deviceSerial: String, services: ExternalServices): String? = null
+        override suspend fun addAdbReverse(deviceSerial: String, services: ExternalServices): AdbReverse? = null
+
+        override suspend fun removeAdbReverse(reverse: AdbReverse, services: ExternalServices): Boolean = false
     }
 
     /** Offers a plugin's tools only once a run has turned the plugin on. */
@@ -189,7 +240,32 @@ class PreflightTest {
 
         override suspend fun restorePlugins(runId: String): List<String> = emptyList()
 
-        override suspend fun restoreAdbReverse(deviceSerial: String, services: ExternalServices): String? = null
+        override suspend fun addAdbReverse(deviceSerial: String, services: ExternalServices): AdbReverse? = null
+
+        override suspend fun removeAdbReverse(reverse: AdbReverse, services: ExternalServices): Boolean = false
+    }
+
+    /** Adds an `adb reverse` for every device it is asked to, and records which devices it added one for and which ones it removed. */
+    private class AdbReverseRecordingPreflightFixes : PreflightFixes {
+        val addedDeviceSerials = mutableListOf<String>()
+        val removedReverses = mutableListOf<AdbReverse>()
+
+        override fun isToolOffered(sessionId: String, tool: String): Boolean = true
+
+        override suspend fun enablePlugin(pluginId: String, sessionId: String, probeTool: String): String? = null
+
+        override suspend fun enablePluginForRun(pluginId: String, sessionId: String, probeTool: String, runId: String): String? = null
+
+        override suspend fun addActiveRun(runId: String) = Unit
+
+        override suspend fun restorePlugins(runId: String): List<String> = emptyList()
+
+        override suspend fun addAdbReverse(deviceSerial: String, services: ExternalServices): AdbReverse {
+            addedDeviceSerials += deviceSerial
+            return AdbReverse(deviceSerial, AGENT_PORT)
+        }
+
+        override suspend fun removeAdbReverse(reverse: AdbReverse, services: ExternalServices): Boolean = removedReverses.add(reverse)
     }
 
     /** Describes its device only while Mirror is on, as Mirror's device list answers only then. */
@@ -226,3 +302,4 @@ class PreflightTest {
 }
 
 private const val DEVICE_SERIAL = "emulator-5554"
+private const val AGENT_PORT = 5080

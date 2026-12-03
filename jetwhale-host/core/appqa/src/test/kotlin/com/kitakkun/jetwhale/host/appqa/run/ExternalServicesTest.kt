@@ -1,5 +1,8 @@
 package com.kitakkun.jetwhale.host.appqa.run
 
+import com.kitakkun.jetwhale.host.appqa.config.MaskingRules
+import com.kitakkun.jetwhale.host.appqa.config.ProcessCommand
+import com.kitakkun.jetwhale.host.appqa.scenario.TemplatedText
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -23,6 +26,27 @@ class ExternalServicesTest {
         assertFalse(result.succeeded)
         assertEquals(JsonPrimitive("timed out after 3000 ms"), (result.output as JsonObject)["error"])
         assertTrue(System.currentTimeMillis() - startedAt < 30_000, "took ${System.currentTimeMillis() - startedAt} ms")
+    }
+
+    @Test
+    fun `a background process's log is masked as it is written`() = runBlocking<Unit> {
+        val directory = Files.createTempDirectory("jetwhale-external-services-test")
+        val talkerSourceFile = Files.writeString(
+            directory.resolve("Talker.java"),
+            "class Talker { public static void main(String[] args) throws Exception { System.out.println(\"signed in with hunter2, key sk-abc123\"); System.out.println(\"ready\"); System.out.flush(); Thread.sleep(60_000); } }",
+        )
+        val arguments = listOf(ProcessHandle.current().info().command().orElseThrow(), talkerSourceFile.toString())
+        val command = ProcessCommand(arguments = arguments.map(::TemplatedText), workingDirectory = null, background = true, readyLine = "ready", timeoutMillis = 30_000)
+        val masker = EvidenceMasker(MaskingRules(headers = emptySet(), jsonFields = emptySet(), jsonPointers = emptyList(), patterns = listOf(Regex("sk-[a-z0-9]+"))), secrets = { listOf("hunter2") })
+        val services = ExternalServices(directory.toFile())
+        val logFile = directory.resolve("launch-0.log").toFile()
+
+        val process = services.startBackground(command, arguments, logFile, masker).getOrThrow()
+        try {
+            assertEquals("signed in with ***, key ***\nready\n", logFile.readText())
+        } finally {
+            services.stopBackground(process)
+        }
     }
 
     @Test

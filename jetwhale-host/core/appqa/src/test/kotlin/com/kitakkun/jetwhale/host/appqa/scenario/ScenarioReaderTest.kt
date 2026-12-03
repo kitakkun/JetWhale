@@ -131,6 +131,40 @@ class ScenarioReaderTest {
         assertTrue(reading.warnings.any { it.at == "/items/0/steps/0/do/node" }, reading.warnings.toString())
     }
 
+    @Test
+    fun `a repeat outside 2 to 20 and a hold below 1 ms are refused`() {
+        val item = validItem().replace("\"action\": \"Click\"", "\"action\": \"Click\", \"repeat\": 1").replace("\"has\": {\"text\": \"Cancelled\"}", "\"has\": {\"text\": \"Cancelled\"}, \"hold\": 0")
+        val inRangeItem = validItem().replace("\"action\": \"Click\"", "\"action\": \"Click\", \"repeat\": 20").replace("\"has\": {\"text\": \"Cancelled\"}", "\"has\": {\"text\": \"Cancelled\"}, \"hold\": 1")
+
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = item)))
+        val inRangeReading = reader.read(Json.parseToJsonElement(scenarioJson(items = inRangeItem)))
+
+        assertEquals(listOf("/items/0/steps/0/do/repeat", "/items/0/steps/0/expect/0/hold"), reading.errors.map(DocumentProblem::at))
+        assertEquals(emptyList(), inRangeReading.errors)
+    }
+
+    @Test
+    fun `a repeated action and a held expectation read into the step and show in its plan`() {
+        val item = validItem().replace("\"action\": \"Click\"", "\"action\": \"Click\", \"repeat\": 2").replace("\"has\": {\"text\": \"Cancelled\"}", "\"has\": {\"text\": \"Cancelled\"}, \"hold\": 1000")
+
+        val step = assertNotNull(reader.read(Json.parseToJsonElement(scenarioJson(items = item))).value).items.single().steps.single()
+
+        assertEquals(2 to 1_000L, step.actionRunCount to step.expectations.single().holdMillis)
+        assertEquals(listOf("clicks [tag=cancel] 2 times", "expect [tag=status] shows \"Cancelled\", held for 1 s"), ScenarioPlanRenderer(includesActorNames = false).renderStep(step))
+    }
+
+    @Test
+    fun `a probe's expectation without a hold is warned about, and one with a hold is not`() {
+        val probe = validItem().replace("\"intent\": \"Cancelling shows Cancelled.\",", "\"intent\": \"Cancelling shows Cancelled.\", \"hypothesis\": \"A second cancel tap charges a fee.\",")
+
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = probe)))
+        val heldReading = reader.read(Json.parseToJsonElement(scenarioJson(items = probe.replace("\"has\": {\"text\": \"Cancelled\"}", "\"has\": {\"text\": \"Cancelled\"}, \"hold\": 1000"))))
+
+        assertEquals(emptyList(), reading.errors)
+        assertEquals(listOf("/items/0/steps/0/expect/0"), reading.warnings.map(DocumentProblem::at))
+        assertEquals(emptyList(), heldReading.warnings)
+    }
+
     private fun scenarioJson(items: String) = """{"formatVersion": 1, "id": "orders", "title": "Orders", "items": [$items]}"""
 
     private fun validItem() = """

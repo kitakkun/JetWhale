@@ -6,6 +6,7 @@ import com.kitakkun.jetwhale.host.appqa.record.ItemOutcome
 import com.kitakkun.jetwhale.host.appqa.record.StepRecord
 import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
 import com.kitakkun.jetwhale.host.appqa.scenario.Condition
+import com.kitakkun.jetwhale.host.appqa.scenario.Expectation
 import com.kitakkun.jetwhale.host.appqa.scenario.NodeSelector
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioItem
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioStep
@@ -29,7 +30,7 @@ class ItemRunnerTest {
         val liveAttemptLists = mutableListOf<List<AttemptRecord>>()
 
         val runParts = UnconfiguredRunParts(runDirectory)
-        val stepExecutor = runParts.stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()))
+        val stepExecutor = runParts.stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()), uiQuietMillis = 0)
 
         val itemRun = runParts.itemRunnerWithFlakyRetry(stepExecutor).run(
             item = tapThenExpectDoneItem(),
@@ -51,7 +52,16 @@ class ItemRunnerTest {
         val precondition = tapThenExpectDoneItem().preconditionIn(actors, declaredCapabilities = emptySet())
 
         assertEquals(ItemOutcome.Skipped, precondition?.outcome)
-        assertEquals("the environment lacks device", precondition?.reason)
+        assertEquals("device, which the environment lacks", precondition?.reason)
+    }
+
+    @Test
+    fun `an item of an actor no session matches is skipped as needing a session that matches it`() {
+        val actors = BoundActors(targets = emptyMap(), sessionIds = emptyMap(), bindings = emptyMap(), unboundActors = setOf(ACTOR), capabilities = emptyMap())
+
+        val precondition = tapThenExpectDoneItem().preconditionIn(actors, declaredCapabilities = emptySet())
+
+        assertEquals(SkipReason.DevicesUnavailable to "a session that matches actor $ACTOR", precondition?.skipReason to precondition?.reason)
     }
 
     @Test
@@ -92,7 +102,7 @@ class ItemRunnerTest {
     private suspend fun runTapThenExpectDone(target: ScenarioTarget): ItemRunner.ItemRun {
         val runDirectory = Files.createTempDirectory("jetwhale-item-runner-test")
         val runParts = UnconfiguredRunParts(runDirectory)
-        val stepExecutor = runParts.stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()))
+        val stepExecutor = runParts.stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()), uiQuietMillis = 0)
         return runParts.itemRunnerWithFlakyRetry(stepExecutor).run(
             item = tapThenExpectDoneItem(),
             actors = BoundActors(targets = mapOf(ACTOR to target), sessionIds = mapOf(ACTOR to "session-1"), bindings = emptyMap(), unboundActors = emptySet(), capabilities = emptyMap()),
@@ -143,8 +153,9 @@ class ItemRunnerTest {
             ScenarioStep(
                 on = ACTOR,
                 action = StepAction.TapPoint(x = 10, y = 10),
+                actionRunCount = 1,
                 until = null,
-                expectations = listOf(Condition.Node(on = ACTOR, selector = testTagSelector(DONE_TAG), absent = false, has = null)),
+                expectations = listOf(Expectation(Condition.Node(on = ACTOR, selector = testTagSelector(DONE_TAG), absent = false, has = null), holdMillis = null)),
                 captures = emptyList(),
                 timeoutMillis = 300,
                 note = null,

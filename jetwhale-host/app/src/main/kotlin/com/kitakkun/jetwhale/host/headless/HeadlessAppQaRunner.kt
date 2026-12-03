@@ -5,11 +5,13 @@ import com.kitakkun.jetwhale.host.appqa.AppQaRunService
 import com.kitakkun.jetwhale.host.appqa.RunRequest
 import com.kitakkun.jetwhale.host.appqa.RunStart
 import com.kitakkun.jetwhale.host.appqa.config.AppQaConfig
+import com.kitakkun.jetwhale.host.appqa.config.MaskingRules
 import com.kitakkun.jetwhale.host.appqa.config.ProcessCommand
 import com.kitakkun.jetwhale.host.appqa.matchesSession
 import com.kitakkun.jetwhale.host.appqa.record.RunPhase
 import com.kitakkun.jetwhale.host.appqa.report.OverallVerdict
 import com.kitakkun.jetwhale.host.appqa.report.overallVerdict
+import com.kitakkun.jetwhale.host.appqa.run.EvidenceMasker
 import com.kitakkun.jetwhale.host.appqa.run.ExternalServices
 import com.kitakkun.jetwhale.host.appqa.run.LoadedScenario
 import com.kitakkun.jetwhale.host.appqa.run.ResolutionScope
@@ -67,6 +69,7 @@ class HeadlessAppQaRunner(
         val environment = ProjectEnvironment(
             services = ExternalServices(project.projectDirectory.toFile()),
             resolver = TemplateResolver(environmentVariables = System.getenv(), accounts = config.accounts),
+            maskingRules = config.masking,
             logDirectory = Files.createDirectories(project.runsDirectory.resolve("environment")),
         )
         try {
@@ -95,6 +98,7 @@ class HeadlessAppQaRunner(
         log("run ${start.runId} in ${start.runDirectory}")
         start.recordFlow.first { it.phase == RunPhase.Evaluating || it.phase == RunPhase.Done }
         val writtenReport = runService.renderReport(start.runDirectory, diff?.diffFile?.let(Path::of), diff?.diffBase)
+        writtenReport.agentFileProblems.forEach { log("${it.file}${it.problem.at}: ${it.problem.message}") }
         val verdict = writtenReport.record.overallVerdict()
         log("verdict: ${verdict.label}; report: ${writtenReport.markdownFile}")
         return when (verdict) {
@@ -122,15 +126,19 @@ class HeadlessAppQaRunner(
         return AppQaExitCode.Refused
     }
 
-    /** The processes `setup` and `launch` start, kept until `teardown`. */
-    private class ProjectEnvironment(private val services: ExternalServices, private val resolver: TemplateResolver, private val logDirectory: Path) {
+    /**
+     * The processes `setup` and `launch` start, kept until `teardown`. Their logs are masked by
+     * [maskingRules] and by every secret [resolver] resolves.
+     */
+    private class ProjectEnvironment(private val services: ExternalServices, private val resolver: TemplateResolver, maskingRules: MaskingRules, private val logDirectory: Path) {
+        private val masker = EvidenceMasker(maskingRules, resolver::resolvedSecrets)
         private val backgroundProcesses = mutableListOf<Process>()
 
         suspend fun runCommands(commands: List<ProcessCommand>) {
             commands.forEachIndexed { index, command ->
                 val arguments = resolvedArgumentsOf(command) ?: return@forEachIndexed
                 if (command.background) {
-                    services.startBackground(command, arguments, logDirectory.resolve("process-$index.log").toFile())
+                    services.startBackground(command, arguments, logDirectory.resolve("process-$index.log").toFile(), masker)
                         .onSuccess { backgroundProcesses += it }
                         .onFailure { log("${command.arguments.first().template} did not start: ${it.message}") }
                 } else {

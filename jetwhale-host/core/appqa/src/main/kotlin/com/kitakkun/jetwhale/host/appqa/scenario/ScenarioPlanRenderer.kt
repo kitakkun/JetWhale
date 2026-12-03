@@ -29,9 +29,9 @@ class ScenarioPlanRenderer(private val includesActorNames: Boolean) {
 
     fun renderStep(step: ScenarioStep): List<String> = buildList {
         val timeoutText = step.timeoutMillis?.let { " (up to ${formatDuration(it)})" }.orEmpty()
-        step.action?.let { add(actorPrefix(step.on, possessive = false) + actionText(it)) }
+        step.action?.let { add(actorPrefix(step.on, possessive = false) + actionText(it) + (" ${step.actionRunCount} times".takeIf { step.actionRunCount > 1 }.orEmpty())) }
         step.until?.let { add("wait$timeoutText until ${conditionText(it)}") }
-        step.expectations.forEach { add("expect ${conditionText(it)}") }
+        step.expectations.forEach { expectation -> add("expect ${conditionText(expectation.condition)}" + expectation.holdMillis?.let { ", held for ${formatDuration(it)}" }.orEmpty()) }
         step.captures.forEach { capture ->
             add(
                 when (capture) {

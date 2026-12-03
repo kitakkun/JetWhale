@@ -11,6 +11,7 @@ import com.kitakkun.jetwhale.host.appqa.record.StepOutcome
 import com.kitakkun.jetwhale.host.appqa.record.StepRecord
 import com.kitakkun.jetwhale.host.appqa.record.StopReason
 import com.kitakkun.jetwhale.host.appqa.record.StopRecord
+import com.kitakkun.jetwhale.host.appqa.record.UiSettleRecord
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -79,6 +80,17 @@ class MarkdownReportTest {
         assertContains(markdown.substringAfter("<summary>Items"), "Probes: A second cancel tap charges a fee.")
     }
 
+    @Test
+    fun `a step that went on while the UI was still changing says so in its item's details`() {
+        val settledStep = stepRecord(StepOutcome.Passed, failures = emptyList(), stop = null).copy(uiSettle = UiSettleRecord(quietMillis = 300, waitedMillis = 320, settled = true))
+        val unsettledStep = stepRecord(StepOutcome.Passed, failures = emptyList(), stop = null).copy(index = 1, uiSettle = UiSettleRecord(quietMillis = 300, waitedMillis = 5_000, settled = false))
+
+        val details = report.render(runRecord(itemRecord("clock", ItemOutcome.Passed, attemptRecord(1, settledStep, unsettledStep))), evaluation = null, judgment = null, disputes = null).substringAfter("<summary>Items")
+
+        assertContains(details, "step 0: passed in 1 ms\n")
+        assertContains(details, "step 1: passed in 1 ms (UI still changing after 5000 ms)")
+    }
+
     private fun runRecord(vararg items: ItemRecord) = RunRecord(
         schemaVersion = 1,
         runId = "r",
@@ -134,5 +146,6 @@ class MarkdownReportTest {
         evidence = emptyList(),
         judgedByCoordinates = false,
         localeSensitive = false,
+        uiSettle = null,
     )
 }

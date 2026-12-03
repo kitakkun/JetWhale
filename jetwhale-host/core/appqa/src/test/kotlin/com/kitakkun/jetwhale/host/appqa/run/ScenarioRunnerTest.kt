@@ -35,7 +35,7 @@ class ScenarioRunnerTest {
             config = config,
             store = store,
             preflight = preflightBindingEveryActorTo(FakeScenarioTarget(), config),
-            itemRunner = runParts.itemRunnerWithFlakyRetry(runParts.stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()))),
+            itemRunner = runParts.itemRunnerWithFlakyRetry(runParts.stepExecutor(EvidenceSettings(enabled = false, disabledProviderIds = emptySet(), disabledKinds = emptySet()), uiQuietMillis = 0)),
             runDirectory = runDirectory,
             itemIds = null,
             declaredCapabilities = emptySet(),
@@ -62,6 +62,7 @@ class ScenarioRunnerTest {
             operationRunner = OperationRunner(ops = emptyMap(), services = services, resolver = resolver, masker = EvidenceMasker(config.masking, resolver::resolvedSecrets), guard = EnvironmentGuard(allowedHosts = null, enabled = false), commandsAllowed = false, defaultTimeoutMillis = 1_000),
             fixes = EveryToolOfferedPreflightFixes,
             services = services,
+            masker = EvidenceMasker(config.masking, resolver::resolvedSecrets),
             commandsAllowed = false,
             runDirectory = runDirectory,
             runId = "run-1",
@@ -98,7 +99,9 @@ class ScenarioRunnerTest {
 
         override suspend fun restorePlugins(runId: String): List<String> = emptyList()
 
-        override suspend fun restoreAdbReverse(deviceSerial: String, services: ExternalServices): String? = null
+        override suspend fun addAdbReverse(deviceSerial: String, services: ExternalServices): AdbReverse? = null
+
+        override suspend fun removeAdbReverse(reverse: AdbReverse, services: ExternalServices): Boolean = false
     }
 }
 

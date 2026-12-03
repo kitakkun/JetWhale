@@ -111,6 +111,8 @@ enum class StepOutcome {
  * @property stop For a stopped step, why the runner could not go on.
  * @property judgedByCoordinates The step tapped or swiped at fixed points rather than at a node.
  * @property localeSensitive The step picks a node by text that changes with the app's language.
+ * @property uiSettle How the step waited after its action for the actor's UI to stop changing; null
+ *   when it took no action, or the actor's UI tree could not be read.
  */
 @Serializable
 data class StepRecord(
@@ -127,7 +129,17 @@ data class StepRecord(
     val evidence: List<EvidenceRecord>,
     val judgedByCoordinates: Boolean,
     val localeSensitive: Boolean,
+    val uiSettle: UiSettleRecord?,
 )
+
+/**
+ * @property quietMillis How long the UI tree had to stay unchanged to count as settled.
+ * @property waitedMillis How long the step waited after its action before it went on.
+ * @property settled False when the step's timeout ran out first, so the step went on while the UI was
+ *   still changing.
+ */
+@Serializable
+data class UiSettleRecord(val quietMillis: Long, val waitedMillis: Long, val settled: Boolean)
 
 @Serializable
 data class StopRecord(

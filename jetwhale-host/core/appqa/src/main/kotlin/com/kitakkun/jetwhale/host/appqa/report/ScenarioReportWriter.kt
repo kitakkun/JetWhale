@@ -1,8 +1,10 @@
 package com.kitakkun.jetwhale.host.appqa.report
 
 import com.kitakkun.jetwhale.host.appqa.AppQaProject
+import com.kitakkun.jetwhale.host.appqa.FileProblem
 import com.kitakkun.jetwhale.host.appqa.config.AppQaConfig
 import com.kitakkun.jetwhale.host.appqa.config.AppQaConfigReader
+import com.kitakkun.jetwhale.host.appqa.record.ItemRecord
 import com.kitakkun.jetwhale.host.appqa.record.RUN_JSON_FILE_NAME
 import com.kitakkun.jetwhale.host.appqa.record.RUN_RECORD_JSON
 import com.kitakkun.jetwhale.host.appqa.record.RunPhase
@@ -13,8 +15,13 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.isRegularFile
 
-/** A finished report: the record it was rendered from, and the files written. */
-data class WrittenReport(val record: RunRecord, val markdownFile: Path, val htmlFile: Path?)
+/**
+ * A finished report: the record it was rendered from, and the files written.
+ *
+ * @property agentFileProblems What is wrong in the agents' files in the run directory, for the agents
+ *   to fix; the report folds in what it could read regardless.
+ */
+data class WrittenReport(val record: RunRecord, val markdownFile: Path, val htmlFile: Path?, val agentFileProblems: List<FileProblem>)
 
 /**
  * Finishes a run's report from its directory: computes coverage against a diff, folds in the
@@ -41,12 +48,13 @@ class ScenarioReportWriter {
         }
         val markdown = MarkdownReport(config?.labels.orEmpty()).render(
             renderedRecord,
-            readAgentFile<Evaluation>(runDirectory, "evaluation.json"),
-            readAgentFile<Judgment>(runDirectory, "judgment.json"),
-            readAgentFile<Disputes>(runDirectory, "disputes.json"),
+            readAgentFile<Evaluation>(runDirectory, EVALUATION_FILE_NAME),
+            readAgentFile<Judgment>(runDirectory, JUDGMENT_FILE_NAME),
+            readAgentFile<Disputes>(runDirectory, DISPUTES_FILE_NAME),
         )
         val markdownFile = Files.writeString(runDirectory.resolve("report.md"), markdown)
-        return WrittenReport(renderedRecord, markdownFile, htmlFile = null)
+        val agentFileProblems = AgentFileValidator(record.items.map(ItemRecord::qualifiedId).toSet()).problemsIn(runDirectory)
+        return WrittenReport(renderedRecord, markdownFile, htmlFile = null, agentFileProblems = agentFileProblems)
     }
 
     private fun scenariosOf(runDirectory: Path, config: AppQaConfig?): List<Scenario> {
@@ -65,3 +73,12 @@ class ScenarioReportWriter {
         fun readRunRecord(runDirectory: Path): RunRecord = RUN_RECORD_JSON.decodeFromString(Files.readString(runDirectory.resolve(RUN_JSON_FILE_NAME)))
     }
 }
+
+/** The evaluator's file in a run directory; see [Evaluation]. */
+const val EVALUATION_FILE_NAME = "evaluation.json"
+
+/** The judge's file in a run directory; see [Judgment]. */
+const val JUDGMENT_FILE_NAME = "judgment.json"
+
+/** The orchestrator's file of disputed items in a run directory; see [Disputes]. */
+const val DISPUTES_FILE_NAME = "disputes.json"

@@ -1,6 +1,7 @@
 package com.kitakkun.jetwhale.host.appqa.run
 
 import com.kitakkun.jetwhale.host.appqa.record.OpRunRecord
+import com.kitakkun.jetwhale.host.appqa.record.UiSettleRecord
 import com.kitakkun.jetwhale.host.appqa.scenario.Condition
 import com.kitakkun.jetwhale.host.appqa.scenario.NodeState
 import com.kitakkun.jetwhale.host.appqa.scenario.OutputCheck
@@ -51,6 +52,9 @@ class StepTimeWindow(
 
     /** The step's op or HTTP output, for a capture by path. */
     var actionOutput: JsonElement? = null
+
+    /** How the step waited after its action for the UI to settle. */
+    var uiSettle: UiSettleRecord? = null
 
     fun recordOperation(record: OpRunRecord) {
         operationRecords += record
