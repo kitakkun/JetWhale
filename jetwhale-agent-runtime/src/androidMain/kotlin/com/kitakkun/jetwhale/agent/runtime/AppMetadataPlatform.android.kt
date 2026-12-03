@@ -65,3 +65,5 @@ private fun Drawable.toPngBytesOrNull(): ByteArray? {
         bitmap.recycle()
     }
 }
+
+internal actual val appPlatform: String = "android"

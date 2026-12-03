@@ -69,6 +69,13 @@ internal data class ResolvedAppConfiguration(
 internal expect fun getDeviceId(): String?
 
 /**
+ * The platform the app runs on, reported to the host in the capabilities exchange: `android`, `ios`,
+ * `desktop` (Kotlin/JVM and native desktop targets) or `web` (Kotlin/JS and Wasm), the names app QA
+ * uses for its `platform:` capabilities.
+ */
+internal expect val appPlatform: String
+
+/**
  * Resolves the human-readable application name for the current platform, or null when unavailable.
  */
 internal expect fun resolveDefaultAppName(): String?
