@@ -17,6 +17,8 @@ For a host plugin's own UI, see [QA Agent](/guide/qa-agent) instead.
 | `.jetwhale/app-qa/work/` | Scenarios being written for the change at hand (gitignored) |
 | `.jetwhale/app-qa/runs/<run-id>/` | `run.json`, evidence, `report.md`, the HTML report under `report/`, and the agents' `evaluation.json`, `judgment.json` and `disputes.json` (gitignored) |
 
+The `app-qa-setup` skill writes and retunes these from the project's own files.
+
 Every file carries `$schema`, set to its schema's `$id`. The schemas ship with the skill under
 `plugins/jetwhale/skills/app-qa/schemas/` and are published at their `$id`, so an editor completes
 and checks keys with them.
