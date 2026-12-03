@@ -125,7 +125,11 @@ class ScenarioReader(private val vocabulary: ProjectVocabulary) {
 
     private fun JsonDocumentReader.readSteps(item: JsonObject, at: String, context: StepContext, syntax: StepSyntax): List<ScenarioStep> {
         val multipleActors = (context.actors?.size ?: 0) > 1
-        return arrayAt(item["steps"], pointer(at, "steps"), "'steps'").orEmpty().mapIndexedNotNull { index, step ->
+        val stepElements = arrayAt(item["steps"], pointer(at, "steps"), "'steps'").orEmpty()
+        if ((stepElements.lastOrNull() as? JsonObject)?.containsKey("until") == true) {
+            addError("${pointer(at, "steps")}/${stepElements.lastIndex}/until", "the last step has no next step for its 'until' to wait for, so what it waits for is a check: put it in 'expect'")
+        }
+        return stepElements.mapIndexedNotNull { index, step ->
             val stepAt = "${pointer(at, "steps")}/$index"
             if (multipleActors && (step as? JsonObject)?.containsKey("on") == false) addError(stepAt, "with several actors, every step names the actor it runs on ('on')")
             syntax.readStep(step, stepAt, context)

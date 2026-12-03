@@ -53,7 +53,7 @@ class AppQaRunServiceTest {
 
         val start = assertIs<RunStart.Started>(runService.startRun(request))
         val runRecord = runService.awaitRun(start.runId, waitMillis = 30_000)
-        val keepingOutcome = ScenarioItemKeeper(project).keepItems(start.runDirectory, listOf("orders/status-shows"))
+        val keepingOutcome = ScenarioItemKeeper(project).keepItems(start.runDirectory, listOf("orders/status-shows"), appliesRevisions = false)
 
         assertEquals(listOf(ItemOutcome.Passed), runRecord?.items?.map(ItemRecord::outcome))
         assertEquals(listOf("orders/status-shows"), runRecord?.revision?.changedItems)
@@ -76,6 +76,20 @@ class AppQaRunServiceTest {
 
         assertEquals(RunPhase.Superseded, firstRunRecord?.phase)
         assertEquals(RunPhase.Superseded to true, ScenarioReportWriter.readRunRecord(firstRun.runDirectory).let { it.phase to it.coverage?.checked })
+    }
+
+    @Test
+    fun `a revision tried on some items leaves the run it revises open, in the host and in its run json`() = runBlocking<Unit> {
+        val project = projectWithFailingOrdersScenario()
+        val runService = appQaRunService()
+        val firstRun = assertIs<RunStart.Started>(runService.startRun(ordersRunRequest(project, previousRunDirectory = null)))
+        runService.awaitRun(firstRun.runId, waitMillis = 30_000)
+
+        val partialRevisionRun = assertIs<RunStart.Started>(runService.startRun(ordersRevisionRunRequest(project, firstRun.runDirectory).copy(itemIds = setOf("orders/status-shows"))))
+        runService.awaitRun(partialRevisionRun.runId, waitMillis = 30_000)
+
+        assertEquals(RunPhase.Evaluating, runService.awaitRun(firstRun.runId, waitMillis = 0)?.phase)
+        assertEquals(RunPhase.Evaluating, ScenarioReportWriter.readRunRecord(firstRun.runDirectory).phase)
     }
 
     @Test
@@ -109,8 +123,13 @@ class AppQaRunServiceTest {
 
         assertEquals("passed", summary.getValue("items").jsonArray.single().jsonObject.getValue("outcome").jsonPrimitive.content)
         assertEquals(
-            listOf("orders/status-shows attempt 1 step 0 (app clicks [tag=order-status]; expect app's [tag=order-status] is shown): no visible response; app's UI tree did not change within 100 ms"),
-            summary.getValue("observations").jsonArray.map { it.jsonPrimitive.content },
+            Json.parseToJsonElement(
+                """
+                [{"id": "obs-1", "scenario": "orders", "step": "app clicks [tag=order-status]; expect app's [tag=order-status] is shown",
+                  "observed": "no visible response; app's UI tree did not change within 100 ms", "count": 1, "items": ["orders/status-shows"]}]
+                """.trimIndent(),
+            ),
+            summary.getValue("observations"),
         )
     }
 

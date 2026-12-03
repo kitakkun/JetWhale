@@ -54,7 +54,7 @@ class ScenarioReportWriter {
             readAgentFile<Disputes>(runDirectory, DISPUTES_FILE_NAME),
         )
         val markdownFile = Files.writeString(runDirectory.resolve("report.md"), markdown)
-        val agentFileProblems = AgentFileValidator(record.items.map(ItemRecord::qualifiedId).toSet()).problemsIn(runDirectory)
+        val agentFileProblems = AgentFileValidator(record.items.map(ItemRecord::qualifiedId).toSet(), record.observations().map(RunObservation::id).toSet()).problemsIn(runDirectory)
         return WrittenReport(renderedRecord, markdownFile, htmlFile = null, agentFileProblems = agentFileProblems)
     }
 

@@ -7,14 +7,16 @@ import com.kitakkun.jetwhale.host.appqa.record.RunRecord
 import kotlinx.serialization.Serializable
 
 /**
- * `evaluation.json`, written by the evaluator next to `run.json`: a category for each failure and
- * the evidence it decided from. It never changes an item's verdict.
+ * `evaluation.json`, written by the evaluator next to `run.json`: a category for each failure and for
+ * each observation that is a finding, and the evidence it decided from. It never changes an item's
+ * verdict.
  *
  * Optional fields default to empty because the evaluator leaves out what does not apply.
  */
 @Serializable
 data class Evaluation(
     val items: List<ItemEvaluation> = emptyList(),
+    val observations: List<ObservationEvaluation> = emptyList(),
     val assumptions: List<String> = emptyList(),
 )
 
@@ -32,6 +34,22 @@ data class ItemEvaluation(
     val summary: String = "",
     val basis: List<String> = emptyList(),
     val confidence: String? = null,
+)
+
+/**
+ * The evaluator's reading of one of the run's observations.
+ *
+ * @property id The observation's id, as `getScenarioRun` and the report give it: `obs-1`, `obs-2`, ….
+ * @property category The finding category when the observation is a finding, such as `ux-concern`;
+ *   null when the evaluator found none, which [summary] says why.
+ */
+@Serializable
+data class ObservationEvaluation(
+    val id: String,
+    val category: String? = null,
+    val severity: String? = null,
+    val summary: String = "",
+    val basis: List<String> = emptyList(),
 )
 
 /**

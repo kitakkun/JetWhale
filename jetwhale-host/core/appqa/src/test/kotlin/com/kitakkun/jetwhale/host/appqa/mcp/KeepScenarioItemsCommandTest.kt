@@ -7,6 +7,7 @@ import com.kitakkun.jetwhale.host.appqa.record.ItemOutcome
 import com.kitakkun.jetwhale.host.appqa.record.ItemRecord
 import com.kitakkun.jetwhale.host.appqa.record.RUN_JSON_FILE_NAME
 import com.kitakkun.jetwhale.host.appqa.record.RUN_RECORD_JSON
+import com.kitakkun.jetwhale.host.appqa.record.RevisionRecord
 import com.kitakkun.jetwhale.host.appqa.record.RunPhase
 import com.kitakkun.jetwhale.host.appqa.record.RunRecord
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
@@ -31,9 +32,9 @@ class KeepScenarioItemsCommandTest {
     @Test
     fun `a kept item replaces the one of its id or joins the end of the same-named scenario file, and one that did not pass is refused`() = runBlocking<Unit> {
         writeRun(mapOf("cancel" to ItemOutcome.Passed, "refund" to ItemOutcome.Failed, "track" to ItemOutcome.Passed))
-        Files.writeString(Files.createDirectories(project.scenariosDirectory).resolve("orders.json"), scenarioJson(listOf("cancel" to "An old title", "archive" to "Archive an order")))
+        Files.writeString(Files.createDirectories(project.scenariosDirectory).resolve("orders.json"), scenarioJson(listOf("cancel" to "An old title", "archive" to "Archive an order"), testTagSuffix = ""))
 
-        val response = keepItems(listOf("orders/cancel", "refund", "orders/track"))
+        val response = keepItems(listOf("orders/cancel", "refund", "orders/track"), revisions = null)
 
         assertEquals(listOf("orders/cancel", "orders/track"), response.getValue("kept").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content })
         val refusal = response.getValue("refused").jsonArray.single().jsonObject
@@ -46,7 +47,7 @@ class KeepScenarioItemsCommandTest {
     fun `a scenario file that does not exist yet starts as the run's copy with only the kept items`() = runBlocking<Unit> {
         writeRun(mapOf("cancel" to ItemOutcome.Passed, "refund" to ItemOutcome.Passed, "track" to ItemOutcome.Passed))
 
-        keepItems(listOf("orders/refund"))
+        keepItems(listOf("orders/refund"), revisions = null)
 
         val keptScenario = Json.parseToJsonElement(Files.readString(project.scenariosDirectory.resolve("orders.json"))).jsonObject
         assertEquals("Orders", keptScenario.getValue("title").jsonPrimitive.content)
@@ -57,9 +58,9 @@ class KeepScenarioItemsCommandTest {
     fun `an existing scenario file keeps its own schema reference`() = runBlocking<Unit> {
         writeRun(mapOf("cancel" to ItemOutcome.Passed, "refund" to ItemOutcome.Passed, "track" to ItemOutcome.Passed))
         rewriteWithSchemaReference(runDirectory.resolve("scenarios/orders.json"), SCHEMA_URL)
-        Files.writeString(Files.createDirectories(project.scenariosDirectory).resolve("orders.json"), withSchemaReference(scenarioJson(listOf("cancel" to "An old title")), RELATIVE_SCHEMA_PATH))
+        Files.writeString(Files.createDirectories(project.scenariosDirectory).resolve("orders.json"), withSchemaReference(scenarioJson(listOf("cancel" to "An old title"), testTagSuffix = ""), RELATIVE_SCHEMA_PATH))
 
-        keepItems(listOf("orders/cancel"))
+        keepItems(listOf("orders/cancel"), revisions = null)
 
         assertEquals(JsonPrimitive(RELATIVE_SCHEMA_PATH), Json.parseToJsonElement(Files.readString(project.scenariosDirectory.resolve("orders.json"))).jsonObject["\$schema"])
     }
@@ -69,15 +70,66 @@ class KeepScenarioItemsCommandTest {
         writeRun(mapOf("cancel" to ItemOutcome.Passed, "refund" to ItemOutcome.Passed, "track" to ItemOutcome.Passed))
         rewriteWithSchemaReference(runDirectory.resolve("scenarios/orders.json"), SCHEMA_URL)
         Files.createDirectories(project.scenariosDirectory)
-        Files.writeString(project.scenariosDirectory.resolve("billing.json"), withSchemaReference(scenarioJson(listOf("pay" to "Pay")).replace("\"orders\"", "\"billing\""), RELATIVE_SCHEMA_PATH))
-        Files.writeString(project.scenariosDirectory.resolve("shipping.json"), withSchemaReference(scenarioJson(listOf("ship" to "Ship")).replace("\"orders\"", "\"shipping\""), RELATIVE_SCHEMA_PATH))
-        Files.writeString(project.scenariosDirectory.resolve("returns.json"), scenarioJson(listOf("return" to "Return")).replace("\"orders\"", "\"returns\""))
+        Files.writeString(project.scenariosDirectory.resolve("billing.json"), withSchemaReference(scenarioJson(listOf("pay" to "Pay"), testTagSuffix = "").replace("\"orders\"", "\"billing\""), RELATIVE_SCHEMA_PATH))
+        Files.writeString(project.scenariosDirectory.resolve("shipping.json"), withSchemaReference(scenarioJson(listOf("ship" to "Ship"), testTagSuffix = "").replace("\"orders\"", "\"shipping\""), RELATIVE_SCHEMA_PATH))
+        Files.writeString(project.scenariosDirectory.resolve("returns.json"), scenarioJson(listOf("return" to "Return"), testTagSuffix = "").replace("\"orders\"", "\"returns\""))
 
-        keepItems(listOf("orders/refund"))
+        keepItems(listOf("orders/refund"), revisions = null)
 
         val keptScenario = Json.parseToJsonElement(Files.readString(project.scenariosDirectory.resolve("orders.json"))).jsonObject
         assertEquals("\$schema" to JsonPrimitive(RELATIVE_SCHEMA_PATH), keptScenario.entries.first().toPair())
     }
+
+    @Test
+    fun `with revisions, each revised item of a kept scenario that passed or was skipped is written into it, and a failed one is refused`() = runBlocking<Unit> {
+        writeRevisionRun(mapOf("cancel" to ItemOutcome.Passed, "refund" to ItemOutcome.Skipped, "track" to ItemOutcome.Failed))
+        Files.writeString(Files.createDirectories(project.scenariosDirectory).resolve("orders.json"), scenarioJson(ORDER_ITEM_IDS_AND_TITLES, testTagSuffix = ""))
+
+        val response = keepItems(emptyList(), revisions = true)
+
+        assertEquals(listOf("orders/cancel", "orders/refund"), response.getValue("kept").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content })
+        val refusal = response.getValue("refused").jsonArray.single().jsonObject
+        assertEquals("orders/track", refusal.getValue("id").jsonPrimitive.content)
+        assertContains(refusal.getValue("reason").jsonPrimitive.content, "failed")
+        assertEquals(listOf("cancel-button", "refund-button", "track"), readExpectedTestTagsOfKeptFile())
+    }
+
+    @Test
+    fun `without revisions, a revised item no one names stays as the kept scenario has it`() = runBlocking<Unit> {
+        writeRevisionRun(mapOf("cancel" to ItemOutcome.Passed, "refund" to ItemOutcome.Skipped, "track" to ItemOutcome.Passed))
+        Files.writeString(Files.createDirectories(project.scenariosDirectory).resolve("orders.json"), scenarioJson(ORDER_ITEM_IDS_AND_TITLES, testTagSuffix = ""))
+
+        val response = keepItems(emptyList(), revisions = false)
+
+        assertEquals(0, response.getValue("kept").jsonArray.size)
+        assertEquals(listOf("cancel", "refund", "track"), readExpectedTestTagsOfKeptFile())
+    }
+
+    @Test
+    fun `a revised item that changes more than selectors against the kept scenario is refused`() = runBlocking<Unit> {
+        writeRevisionRun(mapOf("cancel" to ItemOutcome.Passed, "refund" to ItemOutcome.Passed, "track" to ItemOutcome.Passed))
+        Files.writeString(Files.createDirectories(project.scenariosDirectory).resolve("orders.json"), scenarioJson(ORDER_ITEM_IDS_AND_TITLES, testTagSuffix = "").replace("\"source\": [{\"pr\": \"x\"}]", "\"source\": [{\"pr\": \"y\"}]"))
+
+        val response = keepItems(emptyList(), revisions = true)
+
+        assertEquals(listOf("orders/cancel", "orders/refund", "orders/track"), response.getValue("refused").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content })
+        assertContains(response.getValue("refused").jsonArray.first().jsonObject.getValue("reason").jsonPrimitive.content, "cannot change 'source'")
+        assertEquals(listOf("cancel", "refund", "track"), readExpectedTestTagsOfKeptFile())
+    }
+
+    /**
+     * Writes a revision run of the orders scenario, with [outcomes] by item id: its copy expects each
+     * item's node by a new test tag, `<id>-button`, so the revision changed every item.
+     */
+    private fun writeRevisionRun(outcomes: Map<String, ItemOutcome>) {
+        Files.writeString(Files.createDirectories(runDirectory.resolve("scenarios")).resolve("orders.json"), scenarioJson(ORDER_ITEM_IDS_AND_TITLES, testTagSuffix = "-button"))
+        val runRecord = runRecord(outcomes.map { (id, outcome) -> itemRecord(id, outcome) })
+            .copy(revision = RevisionRecord(previousRunDirectory = "run-0", changedItems = outcomes.keys.map { "orders/$it" }))
+        Files.writeString(runDirectory.resolve(RUN_JSON_FILE_NAME), RUN_RECORD_JSON.encodeToString(runRecord))
+    }
+
+    private fun readExpectedTestTagsOfKeptFile(): List<String> = Json.parseToJsonElement(Files.readString(project.scenariosDirectory.resolve("orders.json"))).jsonObject.getValue("items").jsonArray
+        .map { item -> item.jsonObject.getValue("steps").jsonArray.single().jsonObject.getValue("expect").jsonArray.single().jsonObject.getValue("node").jsonObject.getValue("testTag").jsonPrimitive.content }
 
     private fun withSchemaReference(scenarioJson: String, schemaReference: String): String = scenarioJson.replaceFirst("{", "{\"\$schema\": \"$schemaReference\", ")
 
@@ -85,9 +137,10 @@ class KeepScenarioItemsCommandTest {
         Files.writeString(scenarioFile, withSchemaReference(Files.readString(scenarioFile), schemaReference))
     }
 
-    private suspend fun keepItems(itemIds: List<String>): JsonObject {
-        val arguments = JsonObject(mapOf("runDirectory" to JsonPrimitive(runDirectory.toString()), "items" to JsonArray(itemIds.map(::JsonPrimitive))))
-        return Json.parseToJsonElement(KeepScenarioItemsCommand().execute(JetWhaleMcpArguments(arguments))).jsonObject
+    private suspend fun keepItems(itemIds: List<String>, revisions: Boolean?): JsonObject {
+        val arguments = mapOf("runDirectory" to JsonPrimitive(runDirectory.toString()), "items" to JsonArray(itemIds.map(::JsonPrimitive))) +
+            listOfNotNull(revisions?.let { "revisions" to JsonPrimitive(it) })
+        return Json.parseToJsonElement(KeepScenarioItemsCommand().execute(JetWhaleMcpArguments(JsonObject(arguments)))).jsonObject
     }
 
     private fun readItemIdsAndTitlesOfKeptFile(): List<Pair<String, String>> = Json.parseToJsonElement(Files.readString(project.scenariosDirectory.resolve("orders.json"))).jsonObject.getValue("items").jsonArray
@@ -97,14 +150,14 @@ class KeepScenarioItemsCommandTest {
     private fun writeRun(outcomes: Map<String, ItemOutcome>) {
         Files.writeString(
             Files.createDirectories(runDirectory.resolve("scenarios")).resolve("orders.json"),
-            scenarioJson(listOf("cancel" to "Cancel the order", "refund" to "Refund the order", "track" to "Track the order")),
+            scenarioJson(ORDER_ITEM_IDS_AND_TITLES, testTagSuffix = ""),
         )
         Files.writeString(runDirectory.resolve(RUN_JSON_FILE_NAME), RUN_RECORD_JSON.encodeToString(runRecord(outcomes.map { (id, outcome) -> itemRecord(id, outcome) })))
     }
 
-    private fun scenarioJson(itemIdsAndTitles: List<Pair<String, String>>): String {
+    private fun scenarioJson(itemIdsAndTitles: List<Pair<String, String>>, testTagSuffix: String): String {
         val items = itemIdsAndTitles.joinToString { (id, title) ->
-            """{"id": "$id", "title": "$title", "intent": "i", "source": [{"pr": "x"}], "steps": [{"expect": [{"node": {"testTag": "$id"}}]}]}"""
+            """{"id": "$id", "title": "$title", "intent": "i", "source": [{"pr": "x"}], "steps": [{"expect": [{"node": {"testTag": "$id$testTagSuffix"}}]}]}"""
         }
         return """{"formatVersion": 1, "id": "orders", "title": "Orders", "items": [$items]}"""
     }
@@ -152,5 +205,6 @@ class KeepScenarioItemsCommandTest {
     private companion object {
         const val SCHEMA_URL = "https://example.com/schemas/scenario.schema.json"
         const val RELATIVE_SCHEMA_PATH = "../schemas/scenario.schema.json"
+        val ORDER_ITEM_IDS_AND_TITLES = listOf("cancel" to "Cancel the order", "refund" to "Refund the order", "track" to "Track the order")
     }
 }

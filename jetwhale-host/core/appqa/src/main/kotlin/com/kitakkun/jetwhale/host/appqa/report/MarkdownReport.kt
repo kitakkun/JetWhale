@@ -15,11 +15,12 @@ import com.kitakkun.jetwhale.host.appqa.record.StepRecord
 class MarkdownReport(private val labels: Map<String, String>) {
 
     fun render(record: RunRecord, evaluation: Evaluation?, judgment: Judgment?, disputes: Disputes?): String = buildString {
+        val observations = record.observations()
         appendSummary(record)
         appendPreflight(record)
         appendActorRebinds(record)
-        appendFindings(record, evaluation, disputes)
-        appendObservations(record)
+        appendFindings(record, observations, evaluation, disputes)
+        appendObservations(observations, evaluation)
         appendBlocked(record)
         appendSkipped(record)
         appendCoverage(record)
@@ -68,24 +69,32 @@ class MarkdownReport(private val labels: Map<String, String>) {
     }
 
     /**
-     * Failed and flaky items, and every item the evaluator categorized or the supervisor disputed,
-     * whatever its outcome: a stopped item can still be a finding.
+     * Failed and flaky items, every item the evaluator categorized or the supervisor disputed,
+     * whatever its outcome — a stopped item can still be a finding — and every observation the
+     * evaluator categorized, ordered by severity.
      */
-    private fun StringBuilder.appendFindings(record: RunRecord, evaluation: Evaluation?, disputes: Disputes?) {
+    private fun StringBuilder.appendFindings(record: RunRecord, observations: List<RunObservation>, evaluation: Evaluation?, disputes: Disputes?) {
         val evaluations = evaluation?.items.orEmpty().associateBy(ItemEvaluation::id)
         val disputesByItemId = disputes?.items.orEmpty().associateBy(ItemDispute::id)
-        val findings = record.items.filter { it.outcome == ItemOutcome.Failed || it.outcome == ItemOutcome.Flaky || it.qualifiedId in evaluations || it.qualifiedId in disputesByItemId }
+        val observationEvaluations = evaluation?.observations.orEmpty().associateBy(ObservationEvaluation::id)
+        val itemFindings = record.items.filter { it.outcome == ItemOutcome.Failed || it.outcome == ItemOutcome.Flaky || it.qualifiedId in evaluations || it.qualifiedId in disputesByItemId }.map { item ->
+            severityRank(evaluations[item.qualifiedId]?.severity) to buildString { appendFinding(item, evaluations[item.qualifiedId], disputesByItemId[item.qualifiedId]) }
+        }
+        val observationFindings = observations.mapNotNull { observation ->
+            val observationEvaluation = observationEvaluations[observation.id] ?: return@mapNotNull null
+            val category = observationEvaluation.category ?: return@mapNotNull null
+            severityRank(observationEvaluation.severity) to buildString { appendObservationFinding(observation, category, observationEvaluation) }
+        }
+        val findings = itemFindings + observationFindings
         if (findings.isEmpty()) return
         appendLine("### Findings")
         appendLine()
-        findings.sortedBy { severityRank(evaluations[it.qualifiedId]?.severity) }.forEach { item ->
-            appendFinding(item, evaluations[item.qualifiedId], disputesByItemId[item.qualifiedId])
-        }
+        findings.sortedBy { it.first }.forEach { append(it.second) }
         appendLine()
     }
 
     private fun StringBuilder.appendFinding(item: ItemRecord, itemEvaluation: ItemEvaluation?, dispute: ItemDispute?) {
-        val categoryText = itemEvaluation?.category?.let { category -> labels[category]?.takeIf { it != category }?.let { "$category ($it)" } ?: category }
+        val categoryText = itemEvaluation?.category?.let(::labeledCategory)
             ?: if (item.outcome == ItemOutcome.Flaky) "flaky" else "not yet categorized"
         appendLine("- **${escape(item.title)}** `${item.qualifiedId}` ${item.outcome.name.lowercase()} — $categoryText${itemEvaluation?.severity?.let { ", $it" }.orEmpty()}")
         item.hypothesis?.let { appendLine("  - probes: ${escape(it)}") }
@@ -100,20 +109,32 @@ class MarkdownReport(private val labels: Map<String, String>) {
         }
     }
 
-    /** Every step, of an item that passed or not, whose action changed nothing on its actor's UI in time. */
-    private fun StringBuilder.appendObservations(record: RunRecord) {
-        val stepsWithNoVisibleResponse = record.items.flatMap { item ->
-            item.attempts.flatMap { attempt -> attempt.steps.filter { it.noVisibleResponseWithinMillis != null }.map { step -> Triple(item, attempt, step) } }
-        }
-        if (stepsWithNoVisibleResponse.isEmpty()) return
+    private fun StringBuilder.appendObservationFinding(observation: RunObservation, category: String, observationEvaluation: ObservationEvaluation) {
+        appendLine("- **${escape(observation.stepSentence)}** `${observation.id}` observed ${occurrenceText(observation.occurrenceCount)} — ${labeledCategory(category)}${observationEvaluation.severity?.let { ", $it" }.orEmpty()}")
+        appendLine("  - ${observation.observedText}, in ${observation.qualifiedItemIds.joinToString { "`$it`" }}")
+        observationEvaluation.summary.takeIf(String::isNotBlank)?.let { appendLine("  - ${escape(it)}") }
+        observationEvaluation.basis.takeIf(List<String>::isNotEmpty)?.let { appendLine("  - basis: ${it.joinToString(transform = ::escape)}") }
+    }
+
+    /** Every step, of an item that passed or not, whose action changed nothing on its actor's UI in time, with how the evaluator read it. */
+    private fun StringBuilder.appendObservations(observations: List<RunObservation>, evaluation: Evaluation?) {
+        if (observations.isEmpty()) return
+        val observationEvaluations = evaluation?.observations.orEmpty().associateBy(ObservationEvaluation::id)
         appendLine("### Observations")
         appendLine()
-        stepsWithNoVisibleResponse.forEach { (item, attempt, step) ->
-            val attemptText = if (item.attempts.size > 1) "attempt ${attempt.attempt} " else ""
-            appendLine("- `${item.qualifiedId}` ${item.outcome.name.lowercase()}, ${attemptText}step ${step.index} (${escape(step.sentence)}): no visible response; ${step.on}'s UI tree did not change within ${step.noVisibleResponseWithinMillis} ms")
+        observations.forEach { observation ->
+            appendLine("- `${observation.id}` `${observation.scenarioId}` step (${escape(observation.stepSentence)}): ${observation.observedText}; ${occurrenceText(observation.occurrenceCount)}, in ${observation.qualifiedItemIds.joinToString { "`$it`" }}")
+            observationEvaluations[observation.id]?.let { observationEvaluation ->
+                val category = observationEvaluation.category
+                appendLine(if (category != null) "  - evaluated: ${labeledCategory(category)}, under Findings" else "  - evaluated: no finding — ${escape(observationEvaluation.summary)}")
+            }
         }
         appendLine()
     }
+
+    private fun occurrenceText(count: Int): String = if (count == 1) "once" else "$count times"
+
+    private fun labeledCategory(category: String): String = labels[category]?.takeIf { it != category }?.let { "$category ($it)" } ?: category
 
     private fun severityRank(severity: String?): Int = when (severity) {
         "blocker" -> 0

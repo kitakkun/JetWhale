@@ -48,7 +48,9 @@ import kotlin.io.path.isRegularFile
  * @property scenarioPaths Scenario files or directories of them, all inside one project's `.jetwhale/app-qa`.
  * @property itemIds Item ids to run, plain or `scenario/item`; null for all.
  * @property previousRunDirectory The run directory a supervisor's revision follows; the revision is checked
- *   against the scenario that run used, and stands in for the project's scenario of the same id.
+ *   against the scenario that run used, and stands in for the project's scenario of the same id. A run
+ *   of every item closes that run as superseded; one limited by [itemIds] tries the revision and leaves
+ *   it open.
  * @property declaredCapabilities Capabilities the caller adds, such as `platform:desktop` in CI. A
  *   declared platform stands only for actors whose app reports none.
  * @property commandsAllowed Whether the run may execute the config's commands.
@@ -116,7 +118,7 @@ class AppQaRunService(
             }
         }
         runsFlow.update { it + TrackedRun(runId, runDirectory, store.recordFlow) }
-        request.previousRunDirectory?.let(::markRunSuperseded)
+        if (request.itemIds == null) request.previousRunDirectory?.let(::markRunSuperseded)
         pruneOldRuns(project, config)
         return RunStart.Started(runId, runDirectory, store.recordFlow)
     }
@@ -206,8 +208,8 @@ class AppQaRunService(
     }
 
     /**
-     * Closes the run in [runDirectory] as superseded, as the revision run starting now replaces it; a
-     * run this host tracks is closed in its live record too.
+     * Closes the run in [runDirectory] as superseded, as the revision run of every item starting now
+     * replaces it; a run this host tracks is closed in its live record too.
      */
     private fun markRunSuperseded(runDirectory: Path) {
         val store = runsFlow.value.firstOrNull { it.runDirectory == runDirectory.toAbsolutePath().normalize() }?.let { stores[it.runId] }

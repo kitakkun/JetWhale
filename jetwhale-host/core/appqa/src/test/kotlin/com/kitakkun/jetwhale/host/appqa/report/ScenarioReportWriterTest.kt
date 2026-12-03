@@ -1,6 +1,7 @@
 package com.kitakkun.jetwhale.host.appqa.report
 
 import com.kitakkun.jetwhale.host.appqa.AppQaProject
+import com.kitakkun.jetwhale.host.appqa.record.AttemptRecord
 import com.kitakkun.jetwhale.host.appqa.record.EnvironmentSection
 import com.kitakkun.jetwhale.host.appqa.record.FeaturesSection
 import com.kitakkun.jetwhale.host.appqa.record.HunkCoverage
@@ -8,6 +9,8 @@ import com.kitakkun.jetwhale.host.appqa.record.ItemOutcome
 import com.kitakkun.jetwhale.host.appqa.record.ItemRecord
 import com.kitakkun.jetwhale.host.appqa.record.RunPhase
 import com.kitakkun.jetwhale.host.appqa.record.RunRecord
+import com.kitakkun.jetwhale.host.appqa.record.StepOutcome
+import com.kitakkun.jetwhale.host.appqa.record.StepRecord
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
@@ -85,6 +88,50 @@ class ScenarioReportWriterTest {
         )
         assertTrue(Files.isRegularFile(writtenReport.markdownFile))
     }
+
+    @Test
+    fun `evaluation json's observations are checked against the run's observation ids, finding categories and severities`() {
+        val runDirectory = Files.createTempDirectory("jetwhale-report-writer-test")
+        Files.writeString(
+            runDirectory.resolve(EVALUATION_FILE_NAME),
+            """
+            {"observations": [
+              {"id": "obs-1", "category": "ux-concern", "severity": "minor", "summary": "No feedback.", "basis": ["cart.md#add"]},
+              {"id": "obs-1", "summary": "No finding: the next step waits for it.", "basis": ["cart.md#add"]},
+              {"id": "obs-2", "category": "slow", "summary": "s", "basis": ["b"]},
+              {"id": "obs-1", "severity": "major", "summary": "s", "basis": []}
+            ]}
+            """.trimIndent(),
+        )
+        val item = itemRecord(scenarioId = "orders", id = "cancel").copy(attempts = listOf(attemptRecord(stepRecord(noVisibleResponseWithinMillis = 500))))
+
+        val writtenReport = ScenarioReportWriter().write(runDirectory, runRecord(RunPhase.Evaluating).copy(items = listOf(item)), diffText = null, diffBase = null)
+
+        assertEquals(
+            setOf("/observations/2/id", "/observations/2/category", "/observations/3/severity", "/observations/3/basis"),
+            writtenReport.agentFileProblems.map { it.problem.at }.toSet(),
+        )
+    }
+
+    private fun attemptRecord(vararg steps: StepRecord) = AttemptRecord(attempt = 1, startedAtEpochMillis = 0, endedAtEpochMillis = 1, states = emptyList(), steps = steps.toList())
+
+    private fun stepRecord(noVisibleResponseWithinMillis: Long?) = StepRecord(
+        index = 0,
+        on = "app",
+        sentence = "clicks [tag=add]",
+        startedAtEpochMillis = 0,
+        endedAtEpochMillis = 1,
+        outcome = StepOutcome.Passed,
+        failures = emptyList(),
+        stop = null,
+        captured = emptyMap(),
+        operations = emptyList(),
+        evidence = emptyList(),
+        judgedByCoordinates = false,
+        localeSensitive = false,
+        uiSettle = null,
+        noVisibleResponseWithinMillis = noVisibleResponseWithinMillis,
+    )
 
     private fun itemRecord(scenarioId: String, id: String) = ItemRecord(
         scenarioId = scenarioId,

@@ -16,6 +16,7 @@ import com.kitakkun.jetwhale.host.appqa.record.PreflightCheckRecord
 import com.kitakkun.jetwhale.host.appqa.record.RUN_JSON_FILE_NAME
 import com.kitakkun.jetwhale.host.appqa.record.RunRecord
 import com.kitakkun.jetwhale.host.appqa.record.StepRecord
+import com.kitakkun.jetwhale.host.appqa.report.observations
 import com.kitakkun.jetwhale.host.appqa.report.overallVerdict
 import com.kitakkun.jetwhale.host.appqa.run.LoadedScenario
 import com.kitakkun.jetwhale.host.appqa.run.StepResult
@@ -128,7 +129,7 @@ class RunScenarioCommand(
 
     private val paths by stringList("Absolute paths to scenario .json files or directories of them, all in one project; run together as one run.")
     private val items by stringListOrNull("Item ids to run, plain or 'scenario/item'. Runs every item if omitted.")
-    private val revisionOf by stringOrNull("The run directory this is a revision of; the revision is checked first, and that run is then closed as superseded. A revised file outside scenarios/, named as the run's copy it revises, stands in for the project's scenario of the same id.")
+    private val revisionOf by stringOrNull("The run directory this is a revision of; the revision is checked first. A run of every item then closes that run as superseded; one limited with items only tries the revision and leaves that run as it is. A revised file outside scenarios/, named as the run's copy it revises, stands in for the project's scenario of the same id.")
     private val capabilities by stringListOrNull("Capabilities this environment offers beyond the detected ones, e.g. 'platform:android'. A declared platform stands only for actors whose app reports none.")
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): String {
@@ -158,7 +159,7 @@ class GetScenarioRunCommand(private val runService: AppQaRunService) : HostMcpCo
     override val description: String =
         "App QA: where a run stands — phase (superseded once a revision run replaced it), the computed verdict, and each item's outcome with its failures, or why it stopped (with every candidate node when a selector was ambiguous) or was blocked; " +
             "actorRebinds, when an actor's session ended during the run, says whether the actor was bound to a new session before the next item that used it; " +
-            "observations lists every step, in items that passed too, whose action on the app's UI changed nothing in its UI tree within the config's steps.feedbackMillis. " +
+            "observations lists each step, in items that passed too, whose action on the app's UI changed nothing in its UI tree within the config's steps.feedbackMillis, once however often it occurred: {id, scenario, step, observed, count, items}, where count is how many times and items the scenario/item ids it occurred in; evaluation.json's observations refer to it by id. " +
             "waitSeconds holds the call until the run finishes or the time is up. The full record is run.json in the run directory."
 
     private val runId by string("The id jetwhale.runScenario returned.")
@@ -190,11 +191,14 @@ class GetScenarioRunCommand(private val runService: AppQaRunService) : HostMcpCo
         put(
             "observations",
             JsonArray(
-                record.items.flatMap { item ->
-                    item.attempts.flatMap { attempt ->
-                        attempt.steps.mapNotNull { step ->
-                            step.noVisibleResponseWithinMillis?.let { JsonPrimitive("${item.qualifiedId} attempt ${attempt.attempt} step ${step.index} (${step.sentence}): no visible response; ${step.on}'s UI tree did not change within $it ms") }
-                        }
+                record.observations().map { observation ->
+                    buildJsonObject {
+                        put("id", observation.id)
+                        put("scenario", observation.scenarioId)
+                        put("step", observation.stepSentence)
+                        put("observed", observation.observedText)
+                        put("count", observation.occurrenceCount)
+                        put("items", JsonArray(observation.qualifiedItemIds.map(::JsonPrimitive)))
                     }
                 },
             ),
@@ -243,7 +247,8 @@ class RenderScenarioReportCommand(private val runService: AppQaRunService) : Hos
     override val description: String =
         "App QA: finishes a run's report from its run directory — computes diff coverage when a diff is given, folds in evaluation.json, judgment.json and disputes.json when present, writes report.md, and marks a finished run done; a run still going keeps going and gets a progress report. " +
             "Returns {verdict, markdown, errors}. The verdict is computed, never taken from the evaluator or judge. " +
-            "errors lists each problem in those three files — an unknown or missing key, a value outside its list, an item id the run does not have — with its file and a JSON Pointer, for the agent that wrote the file to fix; the report folds in what it could read regardless."
+            "An observation evaluation.json gives a category is a finding too, and stays among the observations. " +
+            "errors lists each problem in those three files — an unknown or missing key, a value outside its list, an item or observation id the run does not have — with its file and a JSON Pointer, for the agent that wrote the file to fix; the report folds in what it could read regardless."
 
     private val runDirectory by string("Absolute path to the run directory.")
     private val diff by stringOrNull("Absolute path to a unified diff (git diff output) of the change under test, for coverage.")
@@ -267,16 +272,19 @@ class KeepScenarioItemsCommand : HostMcpCommand() {
     override val description: String =
         "App QA: keeps items of a run as regression checks in the project's .jetwhale/app-qa/scenarios/. " +
             "Each is copied as the run's copy of its scenario has it into the scenarios/ file of the same name: a missing file is created from that copy with only the kept items and the \$schema the other scenarios/ files use, and in an existing one, whose \$schema stays as it is, the item replaces one of the same id or is added at the end. " +
-            "Only an item that passed is kept; any other is refused with the reason, and the rest are still kept. Returns {kept: [{id, file}], refused: [{id, reason}]}."
+            "Only an item that passed is kept; any other is refused with the reason, and the rest are still kept. " +
+            "With revisions true, every item of a scenarios/ file that the run's revision changed (run.json's revision.changedItems) is written there too, when it passed or was skipped and changes no more than selectors against that file; a failed or stopped one is refused. " +
+            "Returns {kept: [{id, file}], refused: [{id, reason}]}."
 
     private val runDirectory by string("Absolute path to the run directory, under the project's .jetwhale/app-qa/runs.")
-    private val items by stringList("Item ids to keep, as 'scenario/item', or plain when one scenario of the run has that id.")
+    private val items by stringList("Item ids to keep, as 'scenario/item', or plain when one scenario of the run has that id; may be empty when revisions is true.")
+    private val revisions by booleanOrNull("True to also write the run's revisions of items scenarios/ already holds. Defaults to false.")
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): String {
         val runDirectoryPath = Path.of(arguments[runDirectory])
         val appQaProject = AppQaProject.containing(runDirectoryPath) ?: throw JetWhaleMcpArgumentException("no .jetwhale/app-qa directory contains ${arguments[runDirectory]}")
         if (!runDirectoryPath.resolve(RUN_JSON_FILE_NAME).isRegularFile()) throw JetWhaleMcpArgumentException("${arguments[runDirectory]} has no $RUN_JSON_FILE_NAME; give the directory jetwhale.runScenario returned")
-        val outcome = ScenarioItemKeeper(appQaProject).keepItems(runDirectoryPath, arguments[items])
+        val outcome = ScenarioItemKeeper(appQaProject).keepItems(runDirectoryPath, arguments[items], appliesRevisions = arguments[revisions] == true)
         return buildJsonObject {
             put(
                 "kept",

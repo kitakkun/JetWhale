@@ -50,8 +50,8 @@ enum class RunPhase {
     Done,
 
     /**
-     * Closed without a report of its own: a revision run, whose `revision.previousRunDirectory` names
-     * this run, replaced it.
+     * Closed without a report of its own: a revision run of every item, whose
+     * `revision.previousRunDirectory` names this run, replaced it.
      */
     @SerialName("superseded")
     Superseded,

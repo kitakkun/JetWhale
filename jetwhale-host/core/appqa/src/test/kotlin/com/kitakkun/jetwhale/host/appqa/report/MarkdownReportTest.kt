@@ -112,8 +112,30 @@ class MarkdownReportTest {
         val markdown = report.render(runRecord(itemRecord("save", ItemOutcome.Passed, attemptRecord(1, stepWithVisibleResponse, stepWithNoVisibleResponse))), evaluation = null, judgment = null, disputes = null)
 
         val observations = markdown.substringAfter("### Observations").substringBefore("###")
-        assertEquals(listOf("- `s/save` passed, step 1 (clicks [tag=save]): no visible response; app's UI tree did not change within 500 ms"), observations.lines().filter { it.startsWith("- ") })
+        assertEquals(listOf("- `obs-1` `s` step (clicks [tag=save]): no visible response; app's UI tree did not change within 500 ms; once, in `s/save`"), observations.lines().filter { it.startsWith("- ") })
         assertContains(markdown.substringAfter("<summary>Items"), "step 1: passed in 1 ms (no visible response within 500 ms)")
+    }
+
+    @Test
+    fun `an observation the evaluator categorized is a finding by severity and stays among the observations, and one it found no finding in says why`() {
+        val addToCartStep = stepRecord(StepOutcome.Passed, failures = emptyList(), stop = null).copy(sentence = "clicks [tag=add]", noVisibleResponseWithinMillis = 500)
+        val closeDialogStep = addToCartStep.copy(index = 1, sentence = "clicks [tag=close]")
+        val failedItem = itemRecord("total", ItemOutcome.Failed, attemptRecord(1, stepRecord(StepOutcome.Failed, failures = listOf("expected 3"), stop = null)))
+        val evaluation = Evaluation(
+            items = listOf(ItemEvaluation(id = "s/total", category = "bug", severity = "minor", summary = "The total is off.")),
+            observations = listOf(
+                ObservationEvaluation(id = "obs-1", category = "ux-concern", severity = "major", summary = "Add to cart gives no feedback.", basis = listOf("cart.md#add")),
+                ObservationEvaluation(id = "obs-2", summary = "The dialog finding covers it.", basis = listOf("s/dialog")),
+            ),
+        )
+
+        val markdown = report.render(runRecord(failedItem, itemRecord("add", ItemOutcome.Passed, attemptRecord(1, addToCartStep)), itemRecord("again", ItemOutcome.Passed, attemptRecord(1, addToCartStep, closeDialogStep))), evaluation, judgment = null, disputes = null)
+
+        val findings = markdown.substringAfter("### Findings").substringBefore("###").lines().filter { it.startsWith("- ") }
+        assertEquals(listOf("- **clicks [tag=add]** `obs-1` observed 2 times — ux-concern (design), major", "- **total** `s/total` failed — bug, minor"), findings)
+        val observations = markdown.substringAfter("### Observations").substringBefore("###")
+        assertContains(observations, "- `obs-1` `s` step (clicks [tag=add]): no visible response; app's UI tree did not change within 500 ms; 2 times, in `s/add`, `s/again`\n  - evaluated: ux-concern (design), under Findings")
+        assertContains(observations, "  - evaluated: no finding — The dialog finding covers it.")
     }
 
     private fun runRecord(vararg items: ItemRecord) = RunRecord(

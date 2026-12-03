@@ -3,6 +3,7 @@ package com.kitakkun.jetwhale.host.appqa.scenario
 import com.kitakkun.jetwhale.host.appqa.json.DocumentProblem
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -173,6 +174,20 @@ class ScenarioReaderTest {
         assertNull(reading.value)
         assertEquals(listOf("/items/0/steps/0/expect/0"), reading.errors.map(DocumentProblem::at))
         assertEquals(emptyList(), heldReading.errors)
+    }
+
+    @Test
+    fun `an until on an item's last step is refused as a check that belongs in expect, and one on an earlier step is read`() {
+        val itemWithUntilOnLastStep = validItem().replace("\"expect\": [", "\"until\": {\"node\": {\"testTag\": \"status\"}}, \"expect\": [")
+        val itemWithUntilOnEarlierStep = validItem().replace("\"steps\": [", "\"steps\": [{\"do\": {\"node\": {\"testTag\": \"open\"}, \"action\": \"Click\"}, \"until\": {\"node\": {\"testTag\": \"cancel\"}}}, ")
+
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = itemWithUntilOnLastStep)))
+        val earlierStepReading = reader.read(Json.parseToJsonElement(scenarioJson(items = itemWithUntilOnEarlierStep)))
+
+        val error = reading.errors.single()
+        assertEquals("/items/0/steps/0/until", error.at)
+        assertContains(error.message, "put it in 'expect'")
+        assertEquals(emptyList(), earlierStepReading.errors)
     }
 
     private fun scenarioJson(items: String) = """{"formatVersion": 1, "id": "orders", "title": "Orders", "items": [$items]}"""
