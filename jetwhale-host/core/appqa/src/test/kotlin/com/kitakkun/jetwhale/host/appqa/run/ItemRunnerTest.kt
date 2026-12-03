@@ -74,6 +74,13 @@ class ItemRunnerTest {
     }
 
     @Test
+    fun `an item whose app's session ended is not retried as flaky`() = runBlocking<Unit> {
+        val itemRun = runTapThenExpectDone(SessionEndedByTapTarget(connectedAtStart = true))
+
+        assertEquals(listOf(1), itemRun.attempts.map(AttemptRecord::attempt))
+    }
+
+    @Test
     fun `an item that starts after the app's session ended is blocked`() = runBlocking<Unit> {
         val itemRun = runTapThenExpectDone(SessionEndedByTapTarget(connectedAtStart = false))
 

@@ -66,10 +66,31 @@ class ScenarioRevisionCheckTest {
     }
 
     @Test
-    fun `changing an expect is rejected`() {
-        val revised = original.replace("\"testTag\": \"done\"", "\"testTag\": \"anything\"")
+    fun `changing the selector of a node an expect looks at is allowed`() {
+        val originalExpectingText = original.replace("{\"node\": {\"testTag\": \"done\"}}", "{\"node\": {\"testTag\": \"done\"}, \"has\": {\"text\": \"Done\"}, \"hold\": 500}")
+        val revised = originalExpectingText.replace("\"testTag\": \"done\"", "\"testTag\": \"done-label\"")
 
-        val problems = check.problemsOf(Json.parseToJsonElement(original), Json.parseToJsonElement(revised))
+        assertEquals(emptyList(), check.problemsOf(Json.parseToJsonElement(originalExpectingText), Json.parseToJsonElement(revised)))
+    }
+
+    @Test
+    fun `changing what an expect expects of its node, or its kind of condition, is rejected`() {
+        val expectingText = original.replace("{\"node\": {\"testTag\": \"done\"}}", "{\"node\": {\"testTag\": \"done\"}, \"has\": {\"text\": \"Done\"}}")
+        val expectingRequest = original.replace("{\"node\": {\"testTag\": \"done\"}}", "{\"request\": {\"urlContains\": \"/done\"}}")
+
+        for (revised in listOf(expectingText, expectingRequest)) {
+            val problems = check.problemsOf(Json.parseToJsonElement(original), Json.parseToJsonElement(revised))
+
+            assertEquals(listOf("/items/0/steps"), problems.map(DocumentProblem::at), revised)
+        }
+    }
+
+    @Test
+    fun `changing the selector of a node an expect expects absent is rejected`() {
+        val originalExpectingAbsent = original.replace("{\"node\": {\"testTag\": \"done\"}}", "{\"node\": {\"testTag\": \"error\"}, \"absent\": true}")
+        val revised = originalExpectingAbsent.replace("\"testTag\": \"error\"", "\"testTag\": \"no-such-node\"")
+
+        val problems = check.problemsOf(Json.parseToJsonElement(originalExpectingAbsent), Json.parseToJsonElement(revised))
 
         assertEquals(listOf("/items/0/steps"), problems.map(DocumentProblem::at))
     }

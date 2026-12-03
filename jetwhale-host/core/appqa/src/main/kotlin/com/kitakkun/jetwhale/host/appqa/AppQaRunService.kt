@@ -48,7 +48,7 @@ import kotlin.io.path.isRegularFile
  * @property scenarioPaths Scenario files or directories of them, all inside one project's `.jetwhale/app-qa`.
  * @property itemIds Item ids to run, plain or `scenario/item`; null for all.
  * @property previousRunDirectory The run directory a supervisor's revision follows; the revision is checked
- *   against the scenario that run used.
+ *   against the scenario that run used, and stands in for the project's scenario of the same id.
  * @property declaredCapabilities Capabilities the caller adds, such as `platform:desktop` in CI. A
  *   declared platform stands only for actors whose app reports none.
  * @property commandsAllowed Whether the run may execute the config's commands.
@@ -97,7 +97,7 @@ class AppQaRunService(
         }
         val configReading = project.readConfig()
         val config = configReading.config ?: return RunStart.Refused(configReading.problems)
-        val readings = project.readScenarios(request.scenarioPaths, config)
+        val readings = project.readScenarios(request.scenarioPaths, config, request.previousRunDirectory)
         if (readings.problems.isNotEmpty()) return RunStart.Refused(readings.problems)
         val revisionProblems = request.previousRunDirectory?.let { revisionProblemsOf(readings.scenarios, it) }.orEmpty()
         if (revisionProblems.isNotEmpty()) return RunStart.Refused(revisionProblems)
@@ -164,6 +164,7 @@ class AppQaRunService(
         features = FeaturesSection(disabled = config.disabledFeatures + listOfNotNull("project commands: not permitted".takeUnless { request.commandsAllowed }), budgetsHit = emptyList()),
         preflight = emptyList(),
         items = scenarios.flatMap { loaded -> pendingItems(loaded, project, request) },
+        actorRebinds = emptyList(),
         videos = emptyList(),
         hostChanges = emptyList(),
         aborted = null,

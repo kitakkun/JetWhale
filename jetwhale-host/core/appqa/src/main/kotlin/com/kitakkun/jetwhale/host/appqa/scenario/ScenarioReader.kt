@@ -71,7 +71,10 @@ class ScenarioReader(private val vocabulary: ProjectVocabulary) {
             val at = pointer("/actors", name)
             if (!actorNamePattern.matches(name)) addError(at, "an actor name is letters, digits and '_', starting with a letter")
             if (name.startsWith(BUILT_IN_PREFIX)) addError(at, "names starting with '$BUILT_IN_PREFIX' are reserved")
-            objectAt(element, at, "an actor")?.let { name to readActorBinding(it, at) }
+            objectAt(element, at, "an actor")?.let { actor ->
+                if ("launch" in actor) addError(pointer(at, "launch"), "a scenario runs no commands of its own: give the config's actor '$name' the 'launch', and this actor takes it")
+                name to readActorBinding(JsonObject(actor - "launch"), at)
+            }
         }.toMap().ifEmpty { defaultActors }
     }
 

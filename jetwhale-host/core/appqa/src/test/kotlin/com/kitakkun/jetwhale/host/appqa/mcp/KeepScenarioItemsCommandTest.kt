@@ -108,6 +108,7 @@ class KeepScenarioItemsCommandTest {
         features = FeaturesSection(disabled = emptyList(), budgetsHit = emptyList()),
         preflight = emptyList(),
         items = items,
+        actorRebinds = emptyList(),
         videos = emptyList(),
         hostChanges = emptyList(),
         aborted = null,

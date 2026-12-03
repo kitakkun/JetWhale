@@ -1,6 +1,7 @@
 package com.kitakkun.jetwhale.host.appqa.run
 
 import com.kitakkun.jetwhale.host.appqa.config.AppQaConfig
+import com.kitakkun.jetwhale.host.appqa.record.ActorRebindRecord
 import com.kitakkun.jetwhale.host.appqa.record.ItemOutcome
 import com.kitakkun.jetwhale.host.appqa.record.ItemRecord
 import com.kitakkun.jetwhale.host.appqa.record.RunPhase
@@ -31,7 +32,9 @@ class LoadedScenario(
 /**
  * Runs the items of one or more scenarios in order, after a preflight, and keeps the record in
  * [store] current throughout. Nothing here waits for a person: an item either reaches a verdict or
- * is blocked, stopped or skipped with its reason.
+ * is blocked, stopped or skipped with its reason. An item that uses an actor whose session ended,
+ * say because the app crashed in an earlier item, first has [actorRebinder] bind that actor to a new
+ * session, and reaches its start through its `given` states as any item does.
  *
  * @param itemIds Qualified (`scenario/item`) or plain item ids to run; null runs every item.
  */
@@ -40,6 +43,7 @@ class ScenarioRunner(
     private val store: RunRecordStore,
     private val preflight: Preflight,
     private val itemRunner: ItemRunner,
+    private val actorRebinder: ActorRebinder,
     private val runDirectory: Path,
     private val itemIds: Set<String>?,
     private val declaredCapabilities: Set<String>,
@@ -47,6 +51,9 @@ class ScenarioRunner(
     private var abortReason: String? = null
     private var runDeadlineEpochMillis = Long.MAX_VALUE
     private val runBudgetReason = "budget: the run ran past ${config.budgets.runWallMillis / 1000} s"
+
+    /** Why each actor that could not be bound to a new session has none, by `scenario/actor`. */
+    private val rebindFailureByScenarioActor = mutableMapOf<String, String>()
 
     /**
      * Runs [scenarios] and closes the record. A run that is cancelled or fails still undoes what
@@ -59,7 +66,10 @@ class ScenarioRunner(
         runDeadlineEpochMillis = System.currentTimeMillis() + config.budgets.runWallMillis
         try {
             store.update { it.copy(phase = RunPhase.Preflight) }
-            val preflightResult = preflight.runChecks(scenarios)
+            val selectedScenarios = scenarios.map { loaded ->
+                LoadedScenario(loaded.scenario.copy(items = loaded.scenario.items.filter { it.isSelected(loaded.scenario.id) }), loaded.path, loaded.sha256, loaded.itemSha256, loaded.itemJson)
+            }
+            val preflightResult = preflight.runChecks(selectedScenarios, declaredCapabilities)
             store.update { record ->
                 record.copy(
                     phase = RunPhase.Running,
@@ -67,7 +77,7 @@ class ScenarioRunner(
                     environment = record.environment.copy(actors = preflightResult.actorEnvironments),
                 )
             }
-            scenarios.forEach { loaded -> runScenario(loaded.scenario, preflightResult) }
+            selectedScenarios.forEach { loaded -> runScenario(loaded.scenario, preflightResult) }
             completed = true
         } catch (e: CancellationException) {
             cancelled = true
@@ -96,15 +106,16 @@ class ScenarioRunner(
 
     private suspend fun runScenario(scenario: Scenario, preflightResult: PreflightResult) {
         val bindingResult = preflightResult.bindingResults[scenario.id]
-        val actors = (bindingResult as? ActorBindingResult.Bound)?.actors
-        val videoActors = actors?.takeIf { config.features.video }?.targets?.filter { (actor, target) -> actors.bindings[actor]?.deviceSerial != null && target.startVideo() is TargetResult.Done }.orEmpty()
+        var actors = (bindingResult as? ActorBindingResult.Bound)?.actors
+        val videoActors = actors?.takeIf { config.features.video }?.let { bound -> bound.targets.filter { (actor, target) -> bound.bindings[actor]?.deviceSerial != null && target.startVideo() is TargetResult.Done } }.orEmpty()
         val videoStartedAt = System.currentTimeMillis()
         try {
-            scenario.items.filter { it.isSelected(scenario.id) }.forEach { item ->
+            scenario.items.forEach { item ->
                 val blockedReason = blockedReasonOf(scenario.id, item, bindingResult, preflightResult)
+                val boundActors = actors
                 when {
                     blockedReason != null -> finishWithoutRunning(scenario.id, item, ItemOutcome.Blocked, blockedReason, skipReason = null)
-                    actors != null -> runItem(scenario.id, item, actors)
+                    boundActors != null -> actors = runItem(scenario, item, boundActors)
                 }
             }
         } finally {
@@ -130,13 +141,32 @@ class ScenarioRunner(
         else -> preflightResult.blockers.firstOrNull { it.blocks(scenarioId, item) }?.let { "preflight: ${it.checkName}" }
     }
 
-    private suspend fun runItem(scenarioId: String, item: ScenarioItem, actors: BoundActors) {
+    /**
+     * Runs [item] once each actor it uses has a session, binding to a new session an actor whose
+     * session ended. An actor that could not be bound again blocks this and every later item that
+     * uses it, without another try. Returns the actors later items run on.
+     */
+    private suspend fun runItem(scenario: Scenario, item: ScenarioItem, actors: BoundActors): BoundActors {
         item.preconditionIn(actors, declaredCapabilities)?.let { precondition ->
-            return finishWithoutRunning(scenarioId, item, precondition.outcome, precondition.reason, precondition.skipReason)
+            finishWithoutRunning(scenario.id, item, precondition.outcome, precondition.reason, precondition.skipReason)
+            return actors
         }
-        store.updateItem(scenarioId, item.id) { it.copy(outcome = ItemOutcome.Running, platforms = platformsOf(item, actors)) }
+        var itemActors = actors
+        for (actor in item.actorsUsed.sorted()) {
+            if (itemActors.targets[actor]?.isSessionConnected() != false) continue
+            val failure = rebindFailureByScenarioActor["${scenario.id}/$actor"] ?: when (val rebindingResult = bindToNewSessionAndRecord(scenario, item, actor, itemActors)) {
+                is ActorRebindingResult.Rebound -> null.also { itemActors = rebindingResult.actors }
+                is ActorRebindingResult.Failed -> rebindingResult.reason.also { rebindFailureByScenarioActor["${scenario.id}/$actor"] = it }
+            }
+            if (failure != null) {
+                finishWithoutRunning(scenario.id, item, ItemOutcome.Blocked, "session: $actor's session ended; $failure", skipReason = null)
+                return itemActors
+            }
+        }
+        val scenarioId = scenario.id
+        store.updateItem(scenarioId, item.id) { it.copy(outcome = ItemOutcome.Running, platforms = platformsOf(item, itemActors)) }
         val evidenceDirectory = runDirectory.resolve("evidence/$scenarioId/${item.id}")
-        val result = itemRunner.run(item, actors, evidenceDirectory) { attempts -> store.updateItem(scenarioId, item.id) { it.copy(attempts = attempts) } }
+        val result = itemRunner.run(item, itemActors, evidenceDirectory) { attempts -> store.updateItem(scenarioId, item.id) { it.copy(attempts = attempts) } }
         result.guardViolation?.let { abortReason = it }
         store.updateItem(scenarioId, item.id) { record ->
             record.copy(
@@ -148,6 +178,26 @@ class ScenarioRunner(
                 skipNeeds = result.blockedReason.takeIf { result.outcome == ItemOutcome.Skipped },
             )
         }
+        return itemActors
+    }
+
+    /** Binds [actor] to a new session for [item], and records how it went. */
+    private suspend fun bindToNewSessionAndRecord(scenario: Scenario, item: ScenarioItem, actor: String, actors: BoundActors): ActorRebindingResult {
+        val startedAt = System.currentTimeMillis()
+        val rebindingResult = actorRebinder.bindToNewSession(scenario, actor, actors)
+        val rebindRecord = ActorRebindRecord(
+            scenarioId = scenario.id,
+            actor = actor,
+            itemId = item.id,
+            endedSessionId = actors.sessionIds.getValue(actor),
+            sessionId = (rebindingResult as? ActorRebindingResult.Rebound)?.sessionId,
+            launchSummary = rebindingResult.launchSummary,
+            failure = (rebindingResult as? ActorRebindingResult.Failed)?.reason,
+            startedAtEpochMillis = startedAt,
+            endedAtEpochMillis = System.currentTimeMillis(),
+        )
+        store.update { it.copy(actorRebinds = it.actorRebinds + rebindRecord) }
+        return rebindingResult
     }
 
     private fun finishWithoutRunning(scenarioId: String, item: ScenarioItem, outcome: ItemOutcome, reason: String, skipReason: SkipReason?) {

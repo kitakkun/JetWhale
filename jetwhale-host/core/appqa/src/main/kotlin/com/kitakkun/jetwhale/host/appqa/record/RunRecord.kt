@@ -26,6 +26,7 @@ data class RunRecord(
     val features: FeaturesSection,
     val preflight: List<PreflightCheckRecord>,
     val items: List<ItemRecord>,
+    val actorRebinds: List<ActorRebindRecord>,
     val videos: List<VideoRecord>,
     val hostChanges: List<String>,
     val aborted: String?,
@@ -81,6 +82,28 @@ data class PreflightCheckRecord(
     val detail: String,
     val fixAttempted: String?,
     val durationMillis: Long,
+)
+
+/**
+ * An actor bound to a new session during the run, after the session it drove ended.
+ *
+ * @property itemId The item that needed the actor, before which the rebind ran.
+ * @property endedSessionId The session that ended.
+ * @property sessionId The session the actor drives from then on; null when none came.
+ * @property launchSummary What the actor's launch did; null when none ran.
+ * @property failure Why no session came, when [sessionId] is null.
+ */
+@Serializable
+data class ActorRebindRecord(
+    val scenarioId: String,
+    val actor: String,
+    val itemId: String,
+    val endedSessionId: String,
+    val sessionId: String?,
+    val launchSummary: String?,
+    val failure: String?,
+    val startedAtEpochMillis: Long,
+    val endedAtEpochMillis: Long,
 )
 
 @Serializable

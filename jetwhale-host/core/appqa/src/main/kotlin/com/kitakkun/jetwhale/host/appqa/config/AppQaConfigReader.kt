@@ -3,6 +3,7 @@ package com.kitakkun.jetwhale.host.appqa.config
 import com.kitakkun.jetwhale.host.appqa.json.FORMAT_VERSION
 import com.kitakkun.jetwhale.host.appqa.json.JsonDocumentReader
 import com.kitakkun.jetwhale.host.appqa.json.pointer
+import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
 import com.kitakkun.jetwhale.host.appqa.scenario.BUILT_IN_PREFIX
 import com.kitakkun.jetwhale.host.appqa.scenario.DocumentReading
 import com.kitakkun.jetwhale.host.appqa.scenario.ProjectVocabulary
@@ -38,10 +39,10 @@ class AppQaConfigReader {
         val syntax = StepSyntax(this)
         val commandsContext = StepContext(actors = null, defaultActor = RECIPE_ACTOR, namespaces = setOf("env", "accounts"), vocabulary = vocabulary)
         val steps = section(root, "steps", setOf("timeoutMillis", "uiQuietMillis"))
+        val actorObjects = objectAt(root["actors"], "/actors", "'actors'").orEmpty().mapNotNull { (name, element) -> objectAt(element, pointer("/actors", name), "an actor")?.let { name to it } }.toMap()
         return AppQaConfig(
-            actors = objectAt(root["actors"], "/actors", "'actors'").orEmpty().mapNotNull { (name, element) ->
-                objectAt(element, pointer("/actors", name), "an actor")?.let { name to readActorBinding(it, pointer("/actors", name)) }
-            }.toMap(),
+            actors = readActorBindings(actorObjects),
+            launchCommandsByActor = readLaunchCommands(actorObjects, commandsContext, syntax),
             sessionWaitMillis = longAtLeast(section(root, "session", setOf("waitMillis")), "waitMillis", "/session", minimum = 1) ?: DEFAULT_SESSION_WAIT_MILLIS,
             stepTimeoutMillis = long(steps, "timeoutMillis", "/steps") ?: DEFAULT_STEP_TIMEOUT_MILLIS,
             uiQuietMillis = longAtLeast(steps, "uiQuietMillis", "/steps", minimum = 0) ?: DEFAULT_UI_QUIET_MILLIS,
@@ -55,7 +56,6 @@ class AppQaConfigReader {
             }.toMap(),
             preflight = readPreflight(root, syntax, commandsContext),
             setup = readProcesses(root["setup"], "/setup", commandsContext, syntax, allowsBackground = true),
-            launch = readProcesses(root["launch"], "/launch", commandsContext, syntax, allowsBackground = true),
             teardown = readProcesses(root["teardown"], "/teardown", commandsContext, syntax, allowsBackground = false),
             features = readFeatures(root),
             evidence = readEvidenceSettings(root),
@@ -69,6 +69,15 @@ class AppQaConfigReader {
             labels = readLabels(root),
         )
     }
+
+    private fun JsonDocumentReader.readActorBindings(actorObjects: Map<String, JsonObject>): Map<String, ActorBinding> = actorObjects.mapValues { (name, actorObject) ->
+        readActorBinding(JsonObject(actorObject - "launch"), pointer("/actors", name))
+    }
+
+    /** Each actor's `launch`, for the actors that have one. */
+    private fun JsonDocumentReader.readLaunchCommands(actorObjects: Map<String, JsonObject>, context: StepContext, syntax: StepSyntax): Map<String, List<ProcessCommand>> = actorObjects.mapValues { (name, actorObject) ->
+        readProcesses(actorObject["launch"], pointer(pointer("/actors", name), "launch"), context, syntax, allowsBackground = true)
+    }.filterValues { it.isNotEmpty() }
 
     /** The names the config defines, read first so every reference in it can be checked. */
     private fun JsonDocumentReader.readVocabulary(root: JsonObject): ProjectVocabulary = ProjectVocabulary(
@@ -155,12 +164,13 @@ class AppQaConfigReader {
     }
 
     private fun JsonDocumentReader.readBudgets(root: JsonObject): Budgets {
-        val budgets = section(root, "budgets", setOf("itemWallMillis", "runWallMillis"))
+        val budgets = section(root, "budgets", setOf("itemWallMillis", "runWallMillis", "rebindMillis"))
         return Budgets(
             supervisorAttemptsPerItem = intAtLeast(section(root, "supervisor", setOf("enabled", "maxAttemptsPerItem")), "maxAttemptsPerItem", "/supervisor", minimum = 1) ?: DEFAULT_SUPERVISOR_ATTEMPTS,
             maxProbeItems = intAtLeast(section(root, "probes", PROBES_KEYS), "maxItems", "/probes", minimum = 0) ?: DEFAULT_MAX_PROBE_ITEMS,
             itemWallMillis = longAtLeast(budgets, "itemWallMillis", "/budgets", minimum = 1) ?: DEFAULT_ITEM_WALL_MILLIS,
             runWallMillis = longAtLeast(budgets, "runWallMillis", "/budgets", minimum = 1) ?: DEFAULT_RUN_WALL_MILLIS,
+            rebindMillis = longAtLeast(budgets, "rebindMillis", "/budgets", minimum = 1) ?: DEFAULT_REBIND_MILLIS,
         )
     }
 
@@ -287,17 +297,17 @@ class AppQaConfigReader {
         )
     }
 
-    /** @param allowsBackground Whether a process here may be `background`, kept running until teardown. */
+    /** @param allowsBackground Whether a process here may be `background`, kept running until the run or teardown ends it. */
     private fun JsonDocumentReader.readProcesses(element: JsonElement?, at: String, context: StepContext, syntax: StepSyntax, allowsBackground: Boolean): List<ProcessCommand> = arrayAt(element, at, "a list of processes").orEmpty().mapIndexedNotNull { index, entry ->
         objectAt(entry, "$at/$index", "a process")?.let { readProcess(it, "$at/$index", context, syntax, allowsBackground) }
     }
 
-    /** @param allowsBackground Whether the process may be `background`, kept running until teardown. */
+    /** @param allowsBackground Whether the process may be `background`, kept running until the run or teardown ends it. */
     private fun JsonDocumentReader.readProcess(process: JsonObject, at: String, context: StepContext, syntax: StepSyntax, allowsBackground: Boolean): ProcessCommand? {
         checkKeys(process, at, setOf("command", "workingDirectory", "background", "readyLine", "timeoutMillis"))
         if (!allowsBackground) {
             listOf("background", "readyLine").filter { it in process }.forEach { key ->
-                addError(pointer(at, key), "'$key' is for a process kept running, in 'setup' or 'launch'; here a command runs to its end")
+                addError(pointer(at, key), "'$key' is for a process kept running, in 'setup' or an actor's 'launch'; here a command runs to its end")
             }
         }
         val arguments = stringList(process, "command", at)
@@ -333,7 +343,7 @@ private val COVERAGE_KEYS = setOf("enabled", "exclude", "platforms")
 private val PROBES_KEYS = setOf("enabled", "maxItems")
 private val TOP_LEVEL_KEYS = setOf(
     "\$schema", "formatVersion", "actors", "session", "steps", "capabilities", "accounts", "states", "ops", "preflight",
-    "setup", "launch", "teardown", "progress", "video", "supervisor", "evaluator", "judge", "coverage", "flakyRetry",
+    "setup", "teardown", "progress", "video", "supervisor", "evaluator", "judge", "coverage", "flakyRetry",
     "environmentGuard", "unitTestCandidates", "scenarioPromotion", "probes", "evidence", "masking", "budgets", "runs",
     "report", "labels",
 )
@@ -346,6 +356,7 @@ private const val DEFAULT_SUPERVISOR_ATTEMPTS = 3
 private const val DEFAULT_MAX_PROBE_ITEMS = 5
 private const val DEFAULT_ITEM_WALL_MILLIS = 300_000L
 private const val DEFAULT_RUN_WALL_MILLIS = 3_600_000L
+private const val DEFAULT_REBIND_MILLIS = 60_000L
 private const val DEFAULT_RUNS_TO_KEEP = 20
 private val DEFAULT_COVERAGE_EXCLUSIONS = listOf(
     "**/*.md", "docs/**", "**/src/test/**", "**/src/*Test/**", "**/*.gradle.kts", "gradle/**", ".github/**", "**/*.api", ".jetwhale/**",

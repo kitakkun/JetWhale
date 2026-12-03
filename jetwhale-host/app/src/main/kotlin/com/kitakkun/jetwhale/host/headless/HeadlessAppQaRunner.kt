@@ -43,9 +43,10 @@ enum class AppQaExitCode(val code: Int) {
 }
 
 /**
- * `--app-qa-run`: brings the project's environment up with its setup and launch commands, waits for
- * an app to connect, runs the scenarios, writes the reports, tears the environment down, and answers
- * with an exit code by the verdict. What it prints is for a CI log.
+ * `--app-qa-run`: brings the project's environment up with its setup commands, waits for the apps of
+ * actors without a launch to connect, runs the scenarios (whose preflight launches each actor that
+ * has one), writes the reports, tears the environment down, and answers with an exit code by the
+ * verdict. What it prints is for a CI log.
  */
 @Inject
 class HeadlessAppQaRunner(
@@ -60,7 +61,7 @@ class HeadlessAppQaRunner(
         val project = AppQaProject.containing(firstPath) ?: return refuse("no .jetwhale/app-qa directory contains $firstPath")
         scenarioPaths.firstOrNull { AppQaProject.containing(it)?.projectDirectory != project.projectDirectory }?.let { return refuse("$it is not in the same project as $firstPath") }
         val config = project.readConfig().config ?: return refuse("the config has problems; run jetwhale.validateScenario for the list")
-        val scenarioReadings = project.readScenarios(scenarioPaths, config)
+        val scenarioReadings = project.readScenarios(scenarioPaths, config, previousRunDirectory = null)
         if (scenarioReadings.problems.isNotEmpty()) {
             scenarioReadings.problems.forEach { log("${it.file}${it.problem.at}: ${it.problem.message}") }
             return AppQaExitCode.Refused
@@ -73,7 +74,7 @@ class HeadlessAppQaRunner(
             logDirectory = Files.createDirectories(project.runsDirectory.resolve("environment")),
         )
         try {
-            if (commandsAllowed) environment.runCommands(config.setup + config.launch) else log("project commands are not permitted; setup and launch are skipped")
+            if (commandsAllowed) environment.runCommands(config.setup) else log("project commands are not permitted; setup and the actors' launches are skipped")
             awaitActors(scenarioReadings.scenarios, config)
             return runScenarios(scenarioPaths, options, diff, commandsAllowed)
         } finally {
@@ -110,10 +111,14 @@ class HeadlessAppQaRunner(
 
     /**
      * Waits until every actor of every scenario has a session it could bind to, or the config's session
-     * wait is up. Actors are told apart as `scenario/actor`, since actor names are each scenario's own.
+     * wait is up. An actor with a launch is left to the run's preflight, which starts its app. Actors
+     * are told apart as `scenario/actor`, since actor names are each scenario's own.
      */
     private suspend fun awaitActors(scenarios: List<LoadedScenario>, config: AppQaConfig) {
-        val actors = scenarios.flatMap { loaded -> loaded.scenario.actorBindingsOver(config.actors).map { (actor, binding) -> "${loaded.scenario.id}/$actor" to binding } }.toMap()
+        val actors = scenarios.flatMap { loaded ->
+            loaded.scenario.actorBindingsOver(config.actors).filterKeys { it !in config.launchCommandsByActor }.map { (actor, binding) -> "${loaded.scenario.id}/$actor" to binding }
+        }.toMap()
+        if (actors.isEmpty()) return
         val waitMillis = config.sessionWaitMillis
         fun missingIn(sessions: List<DebugSession>): List<String> = actors.filter { (_, binding) -> sessions.filter(DebugSession::isActive).none(binding::matchesSession) }.keys.sorted()
         val connected = withTimeoutOrNull(waitMillis) { debugSessionRepository.debugSessionsFlow.first { missingIn(it).isEmpty() } }
@@ -127,8 +132,8 @@ class HeadlessAppQaRunner(
     }
 
     /**
-     * The processes `setup` and `launch` start, kept until `teardown`. Their logs are masked by
-     * [maskingRules] and by every secret [resolver] resolves.
+     * The processes `setup` starts, kept until `teardown`. Their logs are masked by [maskingRules] and
+     * by every secret [resolver] resolves.
      */
     private class ProjectEnvironment(private val services: ExternalServices, private val resolver: TemplateResolver, maskingRules: MaskingRules, private val logDirectory: Path) {
         private val masker = EvidenceMasker(maskingRules, resolver::resolvedSecrets)

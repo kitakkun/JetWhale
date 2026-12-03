@@ -108,6 +108,7 @@ class ScenarioReportWriterTest {
         features = FeaturesSection(disabled = emptyList(), budgetsHit = emptyList()),
         preflight = emptyList(),
         items = emptyList(),
+        actorRebinds = emptyList(),
         videos = emptyList(),
         hostChanges = emptyList(),
         aborted = null,

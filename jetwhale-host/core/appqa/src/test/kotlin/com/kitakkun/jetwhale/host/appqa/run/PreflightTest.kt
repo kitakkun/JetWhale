@@ -25,6 +25,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -38,7 +39,7 @@ class PreflightTest {
         val loaded = twoActorScenario()
         val preflight = preflightWith(binder = { bindings -> bound(bindings.keys) }, offeredOnlyIn = setOf("session-alice"))
 
-        val result = preflight.runChecks(listOf(loaded))
+        val result = preflight.runChecks(listOf(loaded), declaredCapabilities = emptySet())
 
         val blockedItemIds = loaded.scenario.items.filter { item -> result.blockers.any { it.blocks("chat", item) } }.map(ScenarioItem::id)
         assertEquals(listOf("bob-reads"), blockedItemIds)
@@ -50,7 +51,7 @@ class PreflightTest {
         val loaded = twoActorScenario()
         val preflight = preflightWith(binder = { ActorBindingResult.Ambiguous("two sessions match alice") }, offeredOnlyIn = emptySet())
 
-        val result = preflight.runChecks(listOf(loaded))
+        val result = preflight.runChecks(listOf(loaded), declaredCapabilities = emptySet())
 
         assertEquals(listOf("actors:chat"), result.records.filterNot(PreflightCheckRecord::passed).map(PreflightCheckRecord::name))
         assertEquals(false, result.blockers.any { it.blocks("another-scenario", loaded.scenario.items.first()) })
@@ -63,7 +64,7 @@ class PreflightTest {
         val loaded = deviceScenario()
         val preflight = preflightWith(binder = { bindings -> boundWithDevice(bindings.keys.single(), target) }, fixes = fixes)
 
-        val result = preflight.runChecks(listOf(loaded))
+        val result = preflight.runChecks(listOf(loaded), declaredCapabilities = emptySet())
 
         assertEquals(JsonPrimitive(DEVICE_SERIAL), result.actorEnvironments["phone"]?.get("device"))
     }
@@ -74,7 +75,7 @@ class PreflightTest {
         val loaded = deviceScenario()
         val preflight = preflightWith(binder = { bindings -> boundWithDevice(bindings.keys.single(), UnlistedDeviceTarget()) }, fixes = fixes)
 
-        val result = preflight.runChecks(listOf(loaded))
+        val result = preflight.runChecks(listOf(loaded), declaredCapabilities = emptySet())
 
         assertEquals(listOf("device:$DEVICE_SERIAL@phone"), result.records.filterNot(PreflightCheckRecord::passed).map(PreflightCheckRecord::name))
         val blockedItemIds = loaded.scenario.items.filter { item -> result.blockers.any { it.blocks("tap", item) } }.map(ScenarioItem::id)
@@ -85,16 +86,16 @@ class PreflightTest {
     @Test
     fun `an actor no session matches is waited for only within preflight's budget, and the adb reverse added for it is removed after`() = runTest {
         val budgetConfig = assertNotNull(AppQaConfigReader().read(Json.parseToJsonElement("""{"formatVersion": 1, "preflight": {"timeoutMillis": 2000}}""")).value)
-        val fixes = AdbReverseRecordingPreflightFixes()
+        val fixes = AdbReverseRecordingPreflightFixes(installedAndroidPackages = emptySet())
         val preflight = preflightWith(binder = { bindings -> unbound(bindings.keys) }, fixes = fixes, config = budgetConfig, commandsAllowed = true)
         val startedAt = testScheduler.currentTime
 
-        val result = preflight.runChecks(listOf(deviceScenario()))
+        val result = preflight.runChecks(listOf(deviceScenario()), declaredCapabilities = emptySet())
         val waitedMillis = testScheduler.currentTime - startedAt
         val undone = preflight.undoFixes()
 
         assertTrue(waitedMillis in 1_000..3_000, "waited $waitedMillis ms")
-        assertEquals("no actor bound; no session for phone within preflight's 2 s (their items are skipped)", result.records.single { it.name == "actors:tap" }.detail)
+        assertEquals("no actor bound; no session for phone (their items are skipped)", result.records.single { it.name == "actors:tap" }.detail)
         assertEquals(listOf(AdbReverse(DEVICE_SERIAL, AGENT_PORT)), fixes.removedReverses)
         assertEquals(listOf("adb reverse tcp:$AGENT_PORT on $DEVICE_SERIAL, added by preflight: removed"), undone)
     }
@@ -102,15 +103,56 @@ class PreflightTest {
     @Test
     fun `a scenario whose turn comes after preflight's budget is spent tries no fix`() = runBlocking {
         val budgetConfig = assertNotNull(AppQaConfigReader().read(Json.parseToJsonElement("""{"formatVersion": 1, "preflight": {"timeoutMillis": 1000}}""")).value)
-        val fixes = AdbReverseRecordingPreflightFixes()
+        val fixes = AdbReverseRecordingPreflightFixes(installedAndroidPackages = emptySet())
         val preflight = preflightWith(binder = { bindings -> unbound(bindings.keys) }, fixes = fixes, config = budgetConfig, commandsAllowed = true)
         val firstScenario = deviceScenario()
         val secondScenario = LoadedScenario(firstScenario.scenario.copy(id = "tap-again"), runDirectory.resolve("tap-again.json"), sha256 = "", itemSha256 = emptyMap(), itemJson = firstScenario.itemJson)
 
-        val result = preflight.runChecks(listOf(firstScenario, secondScenario))
+        val result = preflight.runChecks(listOf(firstScenario, secondScenario), declaredCapabilities = emptySet())
 
         assertEquals("nothing, as preflight's 1 s were spent before this scenario's turn", result.records.single { it.name == "actors:tap-again" }.fixAttempted)
         assertEquals(listOf(DEVICE_SERIAL), fixes.addedDeviceSerials)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `an actor whose only fix is an adb reverse waits a short while for its app, not preflight's whole budget`() = runTest {
+        val fixes = AdbReverseRecordingPreflightFixes(installedAndroidPackages = setOf(ANDROID_PACKAGE))
+        val preflight = preflightWith(binder = { bindings -> unbound(bindings.keys) }, fixes = fixes, config = MINUTE_PREFLIGHT_BUDGET_CONFIG, commandsAllowed = true)
+        val startedAt = testScheduler.currentTime
+
+        val result = preflight.runChecks(listOf(deviceScenario(androidPackage = ANDROID_PACKAGE)), declaredCapabilities = emptySet())
+        val waitedMillis = testScheduler.currentTime - startedAt
+
+        assertTrue(waitedMillis in 5_000..15_000, "waited $waitedMillis ms")
+        assertEquals(listOf(DEVICE_SERIAL), fixes.addedDeviceSerials)
+        assertContains(assertNotNull(result.records.single { it.name == "actors:tap" }.fixAttempted), "adb reverse tcp:$AGENT_PORT on $DEVICE_SERIAL")
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `an actor without a launch whose device lacks its app is given up at once, with no adb reverse`() = runTest {
+        val fixes = AdbReverseRecordingPreflightFixes(installedAndroidPackages = emptySet())
+        val preflight = preflightWith(binder = { bindings -> unbound(bindings.keys) }, fixes = fixes, config = MINUTE_PREFLIGHT_BUDGET_CONFIG, commandsAllowed = true)
+        val startedAt = testScheduler.currentTime
+
+        val result = preflight.runChecks(listOf(deviceScenario(androidPackage = ANDROID_PACKAGE)), declaredCapabilities = emptySet())
+
+        assertEquals(0L, testScheduler.currentTime - startedAt)
+        assertEquals(emptyList(), fixes.addedDeviceSerials)
+        assertEquals("phone: nothing, as $DEVICE_SERIAL does not have $ANDROID_PACKAGE installed", result.records.single { it.name == "actors:tap" }.fixAttempted)
+    }
+
+    @Test
+    fun `an actor's launch runs once per run, and only for an actor an item that can run uses`() = runTest {
+        val launcher = RecordingActorLauncher(actorsWithLaunch = setOf("app", "tv", "radio"), launchSucceeds = false)
+        val preflight = preflightWith(binder = { bindings -> unbound(bindings.keys) }, fixes = AdbReverseRecordingPreflightFixes(installedAndroidPackages = emptySet()), config = MINUTE_PREFLIGHT_BUDGET_CONFIG, commandsAllowed = true, launcher = launcher)
+        val livingRoom = livingRoomScenario(id = "living-room")
+        val livingRoomAgain = livingRoomScenario(id = "living-room-again")
+
+        preflight.runChecks(listOf(livingRoom, livingRoomAgain), declaredCapabilities = emptySet())
+
+        assertEquals(listOf("app"), launcher.launchedActors)
     }
 
     @Test
@@ -121,7 +163,7 @@ class PreflightTest {
         val fixes = PluginEnablingPreflightFixes()
         val preflight = preflightWith(binder = { bindings -> bound(bindings.keys) }, fixes = fixes, config = stateConfig, commandsAllowed = false)
 
-        preflight.runChecks(listOf(scenarioReachingHomeState()))
+        preflight.runChecks(listOf(scenarioReachingHomeState()), declaredCapabilities = emptySet())
 
         assertEquals(setOf("com.kitakkun.jetwhale.semantics"), fixes.enabledPluginIds)
     }
@@ -130,7 +172,9 @@ class PreflightTest {
 
     private fun preflightWith(binder: ActorBinder, fixes: PreflightFixes): Preflight = preflightWith(binder, fixes, config, commandsAllowed = false)
 
-    private fun preflightWith(binder: ActorBinder, fixes: PreflightFixes, config: AppQaConfig, commandsAllowed: Boolean): Preflight {
+    private fun preflightWith(binder: ActorBinder, fixes: PreflightFixes, config: AppQaConfig, commandsAllowed: Boolean): Preflight = preflightWith(binder, fixes, config, commandsAllowed, RecordingActorLauncher(actorsWithLaunch = emptySet(), launchSucceeds = true))
+
+    private fun preflightWith(binder: ActorBinder, fixes: PreflightFixes, config: AppQaConfig, commandsAllowed: Boolean, launcher: ActorLauncher): Preflight {
         val resolver = TemplateResolver(environmentVariables = emptyMap(), accounts = emptyMap())
         val services = ExternalServices(runDirectory.toFile())
         return Preflight(
@@ -147,6 +191,7 @@ class PreflightTest {
                 defaultTimeoutMillis = 1_000,
             ),
             fixes = fixes,
+            actorLauncher = launcher,
             services = services,
             masker = EvidenceMasker(config.masking, resolver::resolvedSecrets),
             commandsAllowed = commandsAllowed,
@@ -185,10 +230,13 @@ class PreflightTest {
         ),
     )
 
-    private fun deviceScenario(): LoadedScenario {
+    private fun deviceScenario(): LoadedScenario = deviceScenario(androidPackage = null)
+
+    private fun deviceScenario(androidPackage: String?): LoadedScenario {
+        val androidPackageField = androidPackage?.let { ", \"androidPackage\": \"$it\"" }.orEmpty()
         val document = Json.parseToJsonElement(
             """
-            {"formatVersion": 1, "id": "tap", "title": "Tap", "actors": {"phone": {"sessionName": "phone", "deviceSerial": "$DEVICE_SERIAL"}},
+            {"formatVersion": 1, "id": "tap", "title": "Tap", "actors": {"phone": {"sessionName": "phone", "deviceSerial": "$DEVICE_SERIAL"$androidPackageField}},
              "items": [
                {"id": "tap-reaches-the-app", "title": "t", "intent": "i", "source": [{"pr": "x"}],
                 "steps": [{"do": {"tap": {"x": 10, "y": 10}}, "expect": [{"node": {"testTag": "tapped"}}]}]},
@@ -201,6 +249,27 @@ class PreflightTest {
         val scenario = assertNotNull(reading.value, reading.errors.toString())
         val itemJson = ((document as JsonObject)["items"] as JsonArray).associateBy { ((it as JsonObject)["id"] as JsonPrimitive).content }
         return LoadedScenario(scenario, runDirectory.resolve("tap.json"), sha256 = "", itemSha256 = emptyMap(), itemJson = itemJson)
+    }
+
+    /**
+     * Three actors, each with an item: `app`'s can run, `tv`'s declares a skip, and `radio`'s needs
+     * NFC, which nothing declares.
+     */
+    private fun livingRoomScenario(id: String): LoadedScenario {
+        val document = Json.parseToJsonElement(
+            """
+            {"formatVersion": 1, "id": "$id", "title": "Living room", "actors": {"app": {"sessionName": "app"}, "tv": {"sessionName": "tv"}, "radio": {"sessionName": "radio"}},
+             "items": [
+               {"id": "$id-app-shows-home", "title": "t", "intent": "i", "source": [{"pr": "x"}], "steps": [{"on": "app", "expect": [{"on": "app", "node": {"testTag": "home"}}]}]},
+               {"id": "$id-tv-shows-home", "title": "t", "intent": "i", "source": [{"pr": "x"}], "skip": {"reason": "devices-unavailable", "needs": "a TV"},
+                "steps": [{"on": "tv", "expect": [{"on": "tv", "node": {"testTag": "home"}}]}]},
+               {"id": "$id-radio-reads-a-tag", "title": "t", "intent": "i", "source": [{"pr": "x"}], "requires": ["hardware:nfc"],
+                "steps": [{"on": "radio", "expect": [{"on": "radio", "node": {"testTag": "tag"}}]}]}
+             ]}
+            """.trimIndent(),
+        )
+        val reading = ScenarioReader(ProjectVocabulary(states = emptyMap(), ops = emptyMap(), accounts = emptyMap(), nodeActions = ScenarioReader.APP_NODE_ACTIONS)).read(document)
+        return LoadedScenario(assertNotNull(reading.value, reading.errors.toString()), runDirectory.resolve("$id.json"), sha256 = "", itemSha256 = emptyMap(), itemJson = emptyMap())
     }
 
     /** One item that reaches the state "home" and then checks only a tool's output. */
@@ -247,6 +316,8 @@ class PreflightTest {
         override suspend fun addAdbReverse(deviceSerial: String, services: ExternalServices): AdbReverse? = null
 
         override suspend fun removeAdbReverse(reverse: AdbReverse, services: ExternalServices): Boolean = false
+
+        override suspend fun isAndroidPackageInstalled(deviceSerial: String, androidPackage: String, services: ExternalServices): Boolean? = null
     }
 
     /** Offers a plugin's tools only once a run has turned the plugin on. */
@@ -269,10 +340,15 @@ class PreflightTest {
         override suspend fun addAdbReverse(deviceSerial: String, services: ExternalServices): AdbReverse? = null
 
         override suspend fun removeAdbReverse(reverse: AdbReverse, services: ExternalServices): Boolean = false
+
+        override suspend fun isAndroidPackageInstalled(deviceSerial: String, androidPackage: String, services: ExternalServices): Boolean? = null
     }
 
-    /** Adds an `adb reverse` for every device it is asked to, and records which devices it added one for and which ones it removed. */
-    private class AdbReverseRecordingPreflightFixes : PreflightFixes {
+    /**
+     * Adds an `adb reverse` for every device it is asked to, and records which devices it added one
+     * for and which ones it removed. Every device has [installedAndroidPackages] installed.
+     */
+    private class AdbReverseRecordingPreflightFixes(private val installedAndroidPackages: Set<String>) : PreflightFixes {
         val addedDeviceSerials = mutableListOf<String>()
         val removedReverses = mutableListOf<AdbReverse>()
 
@@ -292,6 +368,8 @@ class PreflightTest {
         }
 
         override suspend fun removeAdbReverse(reverse: AdbReverse, services: ExternalServices): Boolean = removedReverses.add(reverse)
+
+        override suspend fun isAndroidPackageInstalled(deviceSerial: String, androidPackage: String, services: ExternalServices): Boolean = androidPackage in installedAndroidPackages
     }
 
     /** Describes its device only while Mirror is on, as Mirror's device list answers only then. */
@@ -328,4 +406,6 @@ class PreflightTest {
 }
 
 private const val DEVICE_SERIAL = "emulator-5554"
+private const val ANDROID_PACKAGE = "com.example.app"
 private const val AGENT_PORT = 5080
+private val MINUTE_PREFLIGHT_BUDGET_CONFIG = assertNotNull(AppQaConfigReader().read(Json.parseToJsonElement("""{"formatVersion": 1, "preflight": {"timeoutMillis": 60000}}""")).value)

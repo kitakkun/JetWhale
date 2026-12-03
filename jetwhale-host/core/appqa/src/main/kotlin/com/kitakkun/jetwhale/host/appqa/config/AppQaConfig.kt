@@ -13,8 +13,11 @@ import kotlinx.serialization.json.JsonObject
  * config turns it off; [disabledFeatures] lists what it turned off, for the report's header.
  *
  * @property actors Default bindings for actors by name, which a scenario's own bindings extend.
- * @property sessionWaitMillis How long a headless run waits for every actor's app to connect after
- *   its setup and launch.
+ * @property launchCommandsByActor Per actor of [actors], the processes that start its app. A run
+ *   starts them for an actor no session matches, when one of its items is to run, and again when
+ *   the actor's session ends during the run.
+ * @property sessionWaitMillis How long a headless run waits, after its setup, for the app of every
+ *   actor without a launch to connect.
  * @property uiQuietMillis How long an actor's UI tree has to stay unchanged after a step's action
  *   before the step checks anything; 0 checks right after one look.
  * @property capabilities Capabilities this environment declares beyond the ones the runner detects,
@@ -25,6 +28,7 @@ import kotlinx.serialization.json.JsonObject
  */
 data class AppQaConfig(
     val actors: Map<String, ActorBinding>,
+    val launchCommandsByActor: Map<String, List<ProcessCommand>>,
     val sessionWaitMillis: Long,
     val stepTimeoutMillis: Long,
     val uiQuietMillis: Long,
@@ -34,7 +38,6 @@ data class AppQaConfig(
     val ops: Map<String, OpDefinition>,
     val preflight: PreflightSettings,
     val setup: List<ProcessCommand>,
-    val launch: List<ProcessCommand>,
     val teardown: List<ProcessCommand>,
     val features: FeatureSwitches,
     val evidence: EvidenceSettings,
@@ -131,7 +134,8 @@ data class MaskingRules(
 /**
  * @property timeoutMillis How long preflight may spend, across all scenarios, on its fixes for actors
  *   no session matches and on waiting for their apps to connect after them. An actor still unbound
- *   then has its items skipped.
+ *   then has its items skipped. An actor whose only fix is an `adb reverse` waits a short while of
+ *   it, enough for an app already running to reconnect.
  * @property ops Project checks, such as a backend's health, run before any item.
  * @property disabledChecks Preflight checks turned off by name.
  */
@@ -153,12 +157,15 @@ data class PlatformRule(val glob: String, val platforms: Set<String>)
  *   is blocked.
  * @property maxProbeItems How many probe items the writer may add for a change. The writer keeps to it;
  *   the runner runs whatever items it is given.
+ * @property rebindMillis How long the run may take, each time an actor's session ends, to start the
+ *   actor's app again with its launch and wait for the new session.
  */
 data class Budgets(
     val supervisorAttemptsPerItem: Int,
     val maxProbeItems: Int,
     val itemWallMillis: Long,
     val runWallMillis: Long,
+    val rebindMillis: Long,
 )
 
 /**

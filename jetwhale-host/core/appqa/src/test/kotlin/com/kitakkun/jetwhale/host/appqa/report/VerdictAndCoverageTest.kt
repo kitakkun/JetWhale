@@ -135,6 +135,7 @@ class VerdictAndCoverageTest {
         features = FeaturesSection(disabled = emptyList(), budgetsHit = emptyList()),
         preflight = emptyList(),
         items = outcomes.mapIndexed { index, outcome -> itemRecord("item-$index", outcome, platforms = emptyList()) },
+        actorRebinds = emptyList(),
         videos = emptyList(),
         hostChanges = emptyList(),
         aborted = null,

@@ -165,7 +165,7 @@ class ScenarioRunFactoryTest {
     /** Runs a scenario of one item against the one session, whose app reports [appPlatform], and returns that item's record. */
     private suspend fun runOnlyItemOf(scenarioJson: String, appPlatform: String?, declaredCapabilities: Set<String>, toolCaller: PluginToolCaller): ItemRecord {
         val scenarioFile = Files.writeString(Files.createDirectories(project.scenariosDirectory).resolve("scenario.json"), scenarioJson)
-        val loadedScenario = assertNotNull(project.readScenarios(listOf(scenarioFile), config).scenarios.singleOrNull())
+        val loadedScenario = assertNotNull(project.readScenarios(listOf(scenarioFile), config, previousRunDirectory = null).scenarios.singleOrNull())
         val runDirectory = Files.createDirectories(project.runsDirectory.resolve("run-1"))
         val store = RunRecordStore(runDirectory, runRecordOf(loadedScenario.scenario.items.map { pendingItemRecord(loadedScenario.scenario.id, it, plan = emptyList(), itemSha256 = "", sourceFileSha256 = emptyMap()) }))
         val factory = ScenarioRunFactory(SingleDebugSessionRepository(SESSION_ID, appPlatform = appPlatform), toolCaller, EmptyEvidenceCollector, PluginsOnPreflightFixes(), sessionLocks)
@@ -204,6 +204,7 @@ class ScenarioRunFactoryTest {
         features = FeaturesSection(disabled = emptyList(), budgetsHit = emptyList()),
         preflight = emptyList(),
         items = items,
+        actorRebinds = emptyList(),
         videos = emptyList(),
         hostChanges = emptyList(),
         aborted = null,
@@ -304,6 +305,8 @@ class ScenarioRunFactoryTest {
         override suspend fun addAdbReverse(deviceSerial: String, services: ExternalServices): AdbReverse? = null
 
         override suspend fun removeAdbReverse(reverse: AdbReverse, services: ExternalServices): Boolean = false
+
+        override suspend fun isAndroidPackageInstalled(deviceSerial: String, androidPackage: String, services: ExternalServices): Boolean? = null
     }
 
     private class PluginsOffPreflightFixes : PluginsOnPreflightFixes() {

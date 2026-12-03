@@ -1,5 +1,6 @@
 package com.kitakkun.jetwhale.host.appqa.report
 
+import com.kitakkun.jetwhale.host.appqa.record.ActorRebindRecord
 import com.kitakkun.jetwhale.host.appqa.record.AttemptRecord
 import com.kitakkun.jetwhale.host.appqa.record.EnvironmentSection
 import com.kitakkun.jetwhale.host.appqa.record.FeaturesSection
@@ -43,6 +44,18 @@ class MarkdownReportTest {
 
         assertFalse("bug (bug)" in markdown, markdown)
         assertContains(markdown, "ux-concern (design)")
+    }
+
+    @Test
+    fun `each actor bound to a new session after its session ended is listed, with what its launch did, and so is one that was not`() {
+        val successfulRebind = ActorRebindRecord(scenarioId = "s", actor = "app", itemId = "after-crash", endedSessionId = "session-1", sessionId = "session-2", launchSummary = "started sh", failure = null, startedAtEpochMillis = 0, endedAtEpochMillis = 12_000)
+        val failedRebind = successfulRebind.copy(itemId = "later", sessionId = null, launchSummary = null, failure = "no other session matches app")
+
+        val markdown = report.render(runRecord().copy(actorRebinds = listOf(successfulRebind, failedRebind)), evaluation = null, judgment = null, disputes = null)
+
+        val section = markdown.substringAfter("### Sessions that ended").substringBefore("###")
+        assertContains(section, "- 🔄 `app` before `s/after-crash`: session session-1 ended; launch: started sh; bound to session session-2 (12 s)")
+        assertContains(section, "- ❌ `app` before `s/later`: session session-1 ended; not bound again: no other session matches app (12 s)")
     }
 
     @Test
@@ -102,6 +115,7 @@ class MarkdownReportTest {
         features = FeaturesSection(disabled = emptyList(), budgetsHit = emptyList()),
         preflight = emptyList(),
         items = items.toList(),
+        actorRebinds = emptyList(),
         videos = emptyList(),
         hostChanges = emptyList(),
         aborted = null,

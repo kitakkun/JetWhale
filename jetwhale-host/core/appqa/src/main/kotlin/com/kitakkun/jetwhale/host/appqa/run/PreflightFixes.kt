@@ -56,6 +56,9 @@ interface PreflightFixes {
 
     /** Removes a mapping [addAdbReverse] added; returns whether adb removed it. */
     suspend fun removeAdbReverse(reverse: AdbReverse, services: ExternalServices): Boolean
+
+    /** Whether the Android device [deviceSerial] has [androidPackage] installed; null when adb cannot tell. */
+    suspend fun isAndroidPackageInstalled(deviceSerial: String, androidPackage: String, services: ExternalServices): Boolean?
 }
 
 /** An `adb reverse` that maps [port] on the device [deviceSerial] to the same port on the host. */
@@ -136,12 +139,21 @@ class HostPreflightFixes(
 
     override suspend fun removeAdbReverse(reverse: AdbReverse, services: ExternalServices): Boolean = runAdb(services, "-s", reverse.deviceSerial, "reverse", "--remove", "tcp:${reverse.port}").succeeded
 
+    override suspend fun isAndroidPackageInstalled(deviceSerial: String, androidPackage: String, services: ExternalServices): Boolean? {
+        val listing = runAdb(services, "-s", deviceSerial, "shell", "pm", "list", "packages", androidPackage)
+        if (!listing.succeeded) return null
+        val stdout = ((listing.output as? JsonObject)?.get("stdout") as? JsonPrimitive)?.content.orEmpty()
+        // `pm list packages <filter>` prints a "package:<name>" line for every package whose name
+        // contains the filter.
+        return stdout.lines().any { it.trim() == "package:$androidPackage" }
+    }
+
     private suspend fun runAdb(services: ExternalServices, vararg arguments: String): ServiceCallResult {
         val command = listOf("adb") + arguments
-        return services.runCommand(arguments = command, displayArguments = command, workingDirectory = null, timeoutMillis = ADB_REVERSE_TIMEOUT_MILLIS)
+        return services.runCommand(arguments = command, displayArguments = command, workingDirectory = null, timeoutMillis = ADB_TIMEOUT_MILLIS)
     }
 }
 
 private const val PLUGIN_READY_TIMEOUT_MILLIS = 5_000L
 private const val PLUGIN_READY_POLL_MILLIS = 200L
-private const val ADB_REVERSE_TIMEOUT_MILLIS = 5_000L
+private const val ADB_TIMEOUT_MILLIS = 5_000L

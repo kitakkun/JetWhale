@@ -1,5 +1,6 @@
 package com.kitakkun.jetwhale.host.appqa
 
+import com.kitakkun.jetwhale.host.appqa.run.LoadedScenario
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
@@ -21,7 +22,7 @@ class AppQaProjectTest {
 
         assertEquals(emptyList(), copies.problems)
         assertEquals(listOf("orders"), copies.scenarios.map { it.scenario.id })
-        assertTrue(project.readScenarios(listOf(copiesDirectory), config).problems.any { it.problem.message.contains("ids are unique across the project's scenarios") })
+        assertTrue(project.readScenarios(listOf(copiesDirectory), config, previousRunDirectory = null).problems.any { it.problem.message.contains("ids are unique across the project's scenarios") })
     }
 
     @Test
@@ -32,7 +33,7 @@ class AppQaProjectTest {
         Files.writeString(scenariosDirectory.resolve("orders-copy.json"), SCENARIO_JSON.replace("cancel-order", "cancel-order-again"))
         val config = assertNotNull(project.readConfig().config)
 
-        val readings = project.readScenarios(listOf(scenariosDirectory), config)
+        val readings = project.readScenarios(listOf(scenariosDirectory), config, previousRunDirectory = null)
 
         assertTrue(readings.problems.any { it.problem.message.startsWith("scenario id 'orders' is also used in") }, readings.problems.toString())
         assertEquals(emptyList(), readings.scenarios)
@@ -46,7 +47,7 @@ class AppQaProjectTest {
         Files.writeString(Files.createDirectories(project.scenariosDirectory).resolve("orders.json"), SCENARIO_JSON)
         val config = assertNotNull(project.readConfig().config)
 
-        val readings = project.readScenarios(listOf(workDirectory, project.scenariosDirectory), config)
+        val readings = project.readScenarios(listOf(workDirectory, project.scenariosDirectory), config, previousRunDirectory = null)
 
         assertEquals(emptyList(), readings.problems)
         assertEquals(listOf("labels", "orders"), readings.scenarios.map { it.scenario.id })
@@ -59,7 +60,7 @@ class AppQaProjectTest {
         val draftFile = Files.writeString(Files.createDirectories(project.appQaDirectory.resolve("drafts")).resolve("orders.json"), SCENARIO_JSON)
         val config = assertNotNull(project.readConfig().config)
 
-        val readings = project.readScenarios(listOf(workFile, draftFile), config)
+        val readings = project.readScenarios(listOf(workFile, draftFile), config, previousRunDirectory = null)
 
         assertTrue(readings.problems.any { it.problem.message.startsWith("item id 'cancel-order' is also used in") }, readings.problems.toString())
     }
@@ -72,9 +73,26 @@ class AppQaProjectTest {
         Files.writeString(Files.createDirectories(project.scenariosDirectory).resolve("orders.json"), SCENARIO_JSON)
         val config = assertNotNull(project.readConfig().config)
 
-        val readings = project.readScenarios(listOf(workDirectory, project.scenariosDirectory), config)
+        val readings = project.readScenarios(listOf(workDirectory, project.scenariosDirectory), config, previousRunDirectory = null)
 
         assertTrue(readings.problems.any { it.problem.message.startsWith("orders.json is also the name of") }, readings.problems.toString())
+    }
+
+    @Test
+    fun `a revision outside scenarios stands in for the committed scenario it revises, only given the run it follows`() {
+        val project = AppQaProject(Files.createTempDirectory("jetwhale-app-qa-project-test"))
+        Files.writeString(Files.createDirectories(project.scenariosDirectory).resolve("orders.json"), SCENARIO_JSON)
+        val previousRunDirectory = Files.createDirectories(project.runsDirectory.resolve("run-1"))
+        Files.writeString(Files.createDirectories(previousRunDirectory.resolve("scenarios")).resolve("orders.json"), SCENARIO_JSON)
+        val revisionFile = Files.writeString(Files.createDirectories(project.appQaDirectory.resolve("work/revisions")).resolve("orders.json"), SCENARIO_JSON.replace("\"testTag\": \"cancel\"", "\"testTag\": \"cancel-button\""))
+        val config = assertNotNull(project.readConfig().config)
+
+        val readings = project.readScenarios(listOf(revisionFile, project.scenariosDirectory), config, previousRunDirectory)
+        val readingsWithoutPreviousRun = project.readScenarios(listOf(revisionFile, project.scenariosDirectory), config, previousRunDirectory = null)
+
+        assertEquals(emptyList(), readings.problems)
+        assertEquals(listOf(revisionFile.toAbsolutePath().normalize()), readings.scenarios.map(LoadedScenario::path))
+        assertTrue(readingsWithoutPreviousRun.problems.isNotEmpty())
     }
 
     @Test
@@ -84,7 +102,7 @@ class AppQaProjectTest {
         Files.writeString(scenariosDirectory.resolve("orders.json"), SCENARIO_JSON)
         val config = assertNotNull(project.readConfig().config)
 
-        val readings = project.readScenarios(listOf(scenariosDirectory, scenariosDirectory.resolve("../scenarios/orders.json")), config)
+        val readings = project.readScenarios(listOf(scenariosDirectory, scenariosDirectory.resolve("../scenarios/orders.json")), config, previousRunDirectory = null)
 
         assertEquals(emptyList(), readings.problems)
         assertEquals(listOf("orders"), readings.scenarios.map { it.scenario.id })
@@ -119,7 +137,7 @@ class AppQaProjectTest {
         val configReading = project.readConfig()
         val config = assertNotNull(configReading.config, configReading.problems.toString())
 
-        val readings = project.readScenarios(listOf(project.scenariosDirectory), config)
+        val readings = project.readScenarios(listOf(project.scenariosDirectory), config, previousRunDirectory = null)
 
         assertEquals(emptyList(), readings.problems)
         assertTrue(readings.scenarios.isNotEmpty())

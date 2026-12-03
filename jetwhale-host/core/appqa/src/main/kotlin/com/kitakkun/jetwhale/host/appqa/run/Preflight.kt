@@ -5,6 +5,8 @@ import com.kitakkun.jetwhale.host.appqa.config.ProcessCommand
 import com.kitakkun.jetwhale.host.appqa.record.PreflightCheckRecord
 import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
 import com.kitakkun.jetwhale.host.appqa.scenario.BuiltIns
+import com.kitakkun.jetwhale.host.appqa.scenario.PLATFORM_PREFIX
+import com.kitakkun.jetwhale.host.appqa.scenario.Scenario
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioItem
 import com.kitakkun.jetwhale.host.appqa.scenario.TemplatedText
 import com.kitakkun.jetwhale.host.appqa.scenario.actorBindingsOver
@@ -57,7 +59,8 @@ class PreflightResult(
  * only the items that depend on it; the rest run.
  *
  * @param configText The config as written, to find the environment variables it refers to.
- * @param masker Masks the logs of the processes preflight starts as they are written.
+ * @param actorLauncher Starts an actor's app, once per run, for an actor no session matches.
+ * @param masker Masks the logs of the setup processes preflight starts as they are written.
  * @param runId The run this preflight is for, which [PreflightFixes] counts among the active runs.
  */
 class Preflight(
@@ -66,6 +69,7 @@ class Preflight(
     private val binder: ActorBinder,
     private val operationRunner: OperationRunner,
     private val fixes: PreflightFixes,
+    private val actorLauncher: ActorLauncher,
     private val services: ExternalServices,
     private val masker: EvidenceMasker,
     private val commandsAllowed: Boolean,
@@ -76,12 +80,17 @@ class Preflight(
     private val blockers = mutableListOf<PreflightBlocker>()
     private val startedProcesses = mutableListOf<Process>()
     private val addedAdbReverses = mutableListOf<AdbReverse>()
+    private val launchedActors = mutableSetOf<String>()
     private val actorEnvironments = mutableMapOf<String, JsonObject>()
 
-    suspend fun runChecks(scenarios: List<LoadedScenario>): PreflightResult {
+    /**
+     * @param declaredCapabilities What the config and the caller declare the environment offers, which
+     *   tells, before any app is up, which items will be skipped whatever binds.
+     */
+    suspend fun runChecks(scenarios: List<LoadedScenario>, declaredCapabilities: Set<String>): PreflightResult {
         fixes.addActiveRun(runId)
         val fixesDeadlineEpochMillis = System.currentTimeMillis() + config.preflight.timeoutMillis
-        val bindingResults = scenarios.associate { it.scenario.id to checkScenarioActors(it, fixesDeadlineEpochMillis) }
+        val bindingResults = scenarios.associate { it.scenario.id to checkScenarioActors(it, fixesDeadlineEpochMillis, declaredCapabilities) }
         checkProjectOps()
         checkEnvironmentVariables(scenarios)
         checkAllowedHosts()
@@ -96,26 +105,31 @@ class Preflight(
     }
 
     /**
-     * Stops what the fixes started, removes the `adb reverse` mappings they added and turns off the
-     * plugins they turned on, including those of checks a cancellation cut short; says what it undid.
+     * Stops what the fixes and the actors' launches started, removes the `adb reverse` mappings the
+     * fixes added and turns off the plugins they turned on, including those of checks a cancellation
+     * cut short; says what it undid.
      */
     suspend fun undoFixes(): List<String> {
         startedProcesses.forEach(services::stopBackground)
+        val launchStopSummaries = actorLauncher.stopStartedProcesses()
         val adbReverseRemovalSummaries = addedAdbReverses.map { reverse ->
             "adb reverse tcp:${reverse.port} on ${reverse.deviceSerial}, added by preflight: " + if (fixes.removeAdbReverse(reverse, services)) "removed" else "removing it failed"
         }
-        return startedProcesses.map { "a process preflight started (pid ${it.pid()}): stopped" } + adbReverseRemovalSummaries + fixes.restorePlugins(runId)
+        return startedProcesses.map { "a process preflight started (pid ${it.pid()}): stopped" } + launchStopSummaries + adbReverseRemovalSummaries + fixes.restorePlugins(runId)
     }
 
-    private suspend fun checkScenarioActors(loaded: LoadedScenario, fixesDeadlineEpochMillis: Long): ActorBindingResult {
+    private suspend fun checkScenarioActors(loaded: LoadedScenario, fixesDeadlineEpochMillis: Long, declaredCapabilities: Set<String>): ActorBindingResult {
         val scenario = loaded.scenario
         val wanted = scenario.actorBindingsOver(config.actors)
         var bindingResult = withTimeoutOrNull(CHECK_TIMEOUT_MILLIS) { binder.bind(wanted) }
-        val unbound = (bindingResult as? ActorBindingResult.Bound)?.actors?.unboundActors.orEmpty()
-        val fix = if (unbound.isNotEmpty()) fixUnboundActors(unbound, wanted, fixesDeadlineEpochMillis) else null
-        if (fix != null) bindingResult = waitForBinding(wanted, fixesDeadlineEpochMillis) ?: bindingResult
+        val unbound = (bindingResult as? ActorBindingResult.Bound)?.actors?.unboundActors.orEmpty() intersect actorsOfItemsThatCanRun(scenario, wanted, declaredCapabilities)
+        val fixesBudgetSpent = commandsAllowed && unbound.isNotEmpty() && millisUntil(fixesDeadlineEpochMillis) == 0L
+        val actorFixes = if (commandsAllowed && !fixesBudgetSpent) unbound.sorted().mapNotNull { fixUnboundActor(it, wanted.getValue(it), fixesDeadlineEpochMillis) } else emptyList()
+        val sessionWaitDeadlines = actorFixes.mapNotNull { fix -> fix.sessionWaitDeadlineEpochMillis?.let { fix.actor to it } }.toMap()
+        if (sessionWaitDeadlines.isNotEmpty()) bindingResult = awaitActorSessions(wanted, sessionWaitDeadlines) ?: bindingResult
+        val fixSummary = if (fixesBudgetSpent) "nothing, as preflight's ${config.preflight.timeoutMillis / 1000} s were spent before this scenario's turn" else actorFixes.takeIf { it.isNotEmpty() }?.joinToString("; ", transform = ActorFix::summary)
         val name = "actors:${scenario.id}"
-        recordCheck(name = name, problem = bindingProblem(bindingResult), fix = fix, passedDetail = bindingSummary(bindingResult, fixTried = fix != null))
+        recordCheck(name = name, problem = bindingProblem(bindingResult), fix = fixSummary, passedDetail = bindingSummary(bindingResult))
         blockers += PreflightBlocker(name) { scenarioId, _ -> scenarioId == scenario.id }
         (bindingResult as? ActorBindingResult.Bound)?.let { bound ->
             checkPlugins(scenario.id, PluginNeeds(scenario, config.states).byActor(bound.actors), bound.actors)
@@ -128,45 +142,70 @@ class Preflight(
     }
 
     /**
-     * Maps the host's port with `adb reverse` for unbound Android actors, and launches the app, both
-     * only with the "Run project commands" permission; returns what it did. A launch still getting
-     * ready at [fixesDeadlineEpochMillis] is stopped, and nothing is tried once it has passed.
+     * The actors that an item which can run uses: one that declares no skip, and needs nothing that
+     * only a declaration could offer while none does. A plugin, a platform or a device comes from the
+     * session the actor binds to, so it cannot rule an item out before the actor's app is up.
      */
-    private suspend fun fixUnboundActors(unbound: Set<String>, bindings: Map<String, ActorBinding>, fixesDeadlineEpochMillis: Long): String? {
-        if (!commandsAllowed) return null
-        if (millisUntil(fixesDeadlineEpochMillis) == 0L) return "nothing, as preflight's ${config.preflight.timeoutMillis / 1000} s were spent before this scenario's turn"
-        val reversed = unbound.mapNotNull { actor ->
-            val reverse = bindings[actor]?.deviceSerial?.let { fixes.addAdbReverse(it, services) } ?: return@mapNotNull null
-            addedAdbReverses += reverse
-            "adb reverse tcp:${reverse.port} on ${reverse.deviceSerial}"
+    private fun actorsOfItemsThatCanRun(scenario: Scenario, bindings: Map<String, ActorBinding>, declaredCapabilities: Set<String>): Set<String> = scenario.items.filter { item ->
+        val required = item.requires + item.actorsUsed.flatMap { bindings[it]?.requires.orEmpty() }
+        val offersDevice = item.actorsUsed.any { bindings[it]?.deviceSerial != null }
+        item.skip == null && required.all { it in declaredCapabilities || it.startsWith("plugin:") || it.startsWith(PLATFORM_PREFIX) || (it == "device" && offersDevice) }
+    }.flatMap(ScenarioItem::actorsUsed).toSet()
+
+    /**
+     * What preflight did for one actor no session matched.
+     *
+     * @property sessionWaitDeadlineEpochMillis Until when preflight waits for the actor's app to
+     *   connect; null when nothing it did can bring the app.
+     */
+    private class ActorFix(val actor: String, val summary: String, val sessionWaitDeadlineEpochMillis: Long?)
+
+    /**
+     * Tries a fix for an actor no session matches: launches its app, once per run, when the config
+     * gives it a launch, and maps the host's port with `adb reverse` on its Android device. An actor
+     * with no launch whose device lacks its package gets neither, since its app cannot come. A launch
+     * still getting ready at [fixesDeadlineEpochMillis] is stopped. Returns what it did, or null for
+     * nothing.
+     */
+    private suspend fun fixUnboundActor(actor: String, binding: ActorBinding, fixesDeadlineEpochMillis: Long): ActorFix? {
+        val launchesApp = actorLauncher.hasLaunch(actor) && actor !in launchedActors
+        val deviceSerial = binding.deviceSerial
+        val androidPackage = binding.androidPackage
+        val appMissingFromDevice = !launchesApp && deviceSerial != null && androidPackage != null && fixes.isAndroidPackageInstalled(deviceSerial, androidPackage, services) == false
+        if (appMissingFromDevice) {
+            return ActorFix(actor, "$actor: nothing, as $deviceSerial does not have $androidPackage installed", sessionWaitDeadlineEpochMillis = null)
         }
-        val launched = if (config.launch.isNotEmpty()) {
-            withTimeoutOrNull(millisUntil(fixesDeadlineEpochMillis)) { startProcesses("launch", config.launch.map { it to it.arguments.map(TemplatedText::template) }) }
-                ?: "the launch was not ready within preflight's ${config.preflight.timeoutMillis / 1000} s, so it was stopped"
+        val reverse = deviceSerial?.let { fixes.addAdbReverse(it, services) }?.also { addedAdbReverses += it }
+        val launchOutcome = if (launchesApp) {
+            launchedActors += actor
+            withTimeoutOrNull(millisUntil(fixesDeadlineEpochMillis)) { actorLauncher.launch(actor) }
+                ?: ActorLaunchOutcome("its launch was not ready within preflight's ${config.preflight.timeoutMillis / 1000} s, so it was stopped", succeeded = false)
         } else {
             null
         }
-        return (reversed + listOfNotNull(launched)).takeIf { it.isNotEmpty() }?.joinToString("; ")
+        val fixesDone = listOfNotNull(reverse?.let { "adb reverse tcp:${it.port} on ${it.deviceSerial}" }, launchOutcome?.let { "launch: ${it.summary}" })
+        if (fixesDone.isEmpty()) return null
+        val sessionWaitDeadline = when {
+            launchOutcome?.succeeded == true -> fixesDeadlineEpochMillis
+            reverse != null -> minOf(System.currentTimeMillis() + RECONNECT_WAIT_MILLIS, fixesDeadlineEpochMillis)
+            else -> null
+        }
+        val waitText = sessionWaitDeadline?.let { ", then waited up to ${millisUntil(it) / 1000} s for its session" }.orEmpty()
+        return ActorFix(actor, "$actor: ${fixesDone.joinToString("; ")}$waitText", sessionWaitDeadline)
     }
 
-    private suspend fun startProcesses(logFilePrefix: String, commands: List<Pair<ProcessCommand, List<String>>>): String = commands.mapIndexed { index, (command, arguments) ->
-        services.startBackground(command, arguments, runDirectory.resolve("$logFilePrefix-$index.log").toFile(), masker).fold(
-            onSuccess = { process ->
-                startedProcesses += process
-                "started ${arguments.first()}"
-            },
-            onFailure = { "${arguments.first()} failed: ${it.message}" },
-        )
-    }.joinToString("; ")
-
-    /** Binds again until every actor is bound or [deadlineEpochMillis] passes; returns the last binding, or null when none finished. */
-    private suspend fun waitForBinding(bindings: Map<String, ActorBinding>, deadlineEpochMillis: Long): ActorBindingResult? {
+    /**
+     * Binds again until every actor in [sessionWaitDeadlines] is bound or its own deadline has passed;
+     * returns the last binding, or null when none finished.
+     */
+    private suspend fun awaitActorSessions(bindings: Map<String, ActorBinding>, sessionWaitDeadlines: Map<String, Long>): ActorBindingResult? {
         var result: ActorBindingResult? = null
-        withTimeoutOrNull(millisUntil(deadlineEpochMillis)) {
-            result = binder.bind(bindings)
-            while ((result as? ActorBindingResult.Bound)?.actors?.unboundActors?.isNotEmpty() == true) {
-                delay(SESSION_POLL_MILLIS)
+        withTimeoutOrNull(millisUntil(sessionWaitDeadlines.values.max())) {
+            while (true) {
                 result = binder.bind(bindings)
+                val unbound = (result as? ActorBindingResult.Bound)?.actors?.unboundActors ?: break
+                if (unbound.none { millisUntil(sessionWaitDeadlines[it] ?: 0) > 0 }) break
+                delay(SESSION_POLL_MILLIS)
             }
         }
         return result
@@ -225,6 +264,16 @@ class Preflight(
         return (foregroundSummaries + startProcesses("setup", background.map { it to it.arguments.map(TemplatedText::template) })).joinToString("; ", prefix = "reran setup: ")
     }
 
+    private suspend fun startProcesses(logFilePrefix: String, commands: List<Pair<ProcessCommand, List<String>>>): String = commands.mapIndexed { index, (command, arguments) ->
+        services.startBackground(command, arguments, runDirectory.resolve("$logFilePrefix-$index.log").toFile(), masker).fold(
+            onSuccess = { process ->
+                startedProcesses += process
+                "started ${arguments.first()}"
+            },
+            onFailure = { "${arguments.first()} failed: ${it.message}" },
+        )
+    }.joinToString("; ")
+
     private fun checkEnvironmentVariables(scenarios: List<LoadedScenario>) {
         val byItem = scenarios.flatMap { loaded -> loaded.itemJson.map { (id, json) -> "${loaded.scenario.id}/$id" to envReferencesIn(json.toString()) } }.toMap()
         val byConfig = envReferencesIn(configText)
@@ -271,15 +320,10 @@ class Preflight(
         is ActorBindingResult.Bound -> null
     }
 
-    /** @param fixTried Whether preflight tried a fix for the unbound actors and waited for them within its budget. */
-    private fun bindingSummary(bindingResult: ActorBindingResult?, fixTried: Boolean): String {
+    private fun bindingSummary(bindingResult: ActorBindingResult?): String {
         val actors = (bindingResult as? ActorBindingResult.Bound)?.actors ?: return "ok"
         val boundText = if (actors.targets.isEmpty()) "no actor bound" else actors.targets.keys.sorted().joinToString(prefix = "bound: ")
-        val unboundText = when {
-            actors.unboundActors.isEmpty() -> ""
-            fixTried -> "; no session for ${actors.unboundActors.sorted().joinToString()} within preflight's ${config.preflight.timeoutMillis / 1000} s (their items are skipped)"
-            else -> "; no session for ${actors.unboundActors.sorted().joinToString()} (their items are skipped)"
-        }
+        val unboundText = if (actors.unboundActors.isEmpty()) "" else "; no session for ${actors.unboundActors.sorted().joinToString()} (their items are skipped)"
         return boundText + unboundText
     }
 }
@@ -287,6 +331,9 @@ class Preflight(
 private val ENV_REFERENCE = Regex("\\$\\{env\\.([A-Za-z_][A-Za-z0-9_]*)}")
 private const val CHECK_TIMEOUT_MILLIS = 5_000L
 private const val SESSION_POLL_MILLIS = 1_000L
+
+/** An app already running reconnects within its agent's longest backoff, 5 s, once its port is mapped. */
+private const val RECONNECT_WAIT_MILLIS = 10_000L
 private const val MIN_FREE_BYTES = 100L * 1024 * 1024
 
 /** Whether the item acts on [actor]'s device: a gesture or typed text through Mirror, or a built-in state through adb. */

@@ -1,6 +1,7 @@
 package com.kitakkun.jetwhale.host.appqa.config
 
 import com.kitakkun.jetwhale.host.appqa.json.DocumentProblem
+import com.kitakkun.jetwhale.host.appqa.scenario.TemplatedText
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -9,17 +10,33 @@ import kotlin.test.assertTrue
 
 class AppQaConfigReaderTest {
     @Test
-    fun `runs to keep, supervisor attempts and the wall budgets below 1 are refused`() {
+    fun `runs to keep, supervisor attempts and the wall and rebind budgets below 1 are refused`() {
         val configDocument = Json.parseToJsonElement(
             """
             {"formatVersion": 1, "runs": {"keep": 0}, "supervisor": {"maxAttemptsPerItem": 0},
-             "budgets": {"itemWallMillis": 0, "runWallMillis": -1}}
+             "budgets": {"itemWallMillis": 0, "runWallMillis": -1, "rebindMillis": 0}}
             """.trimIndent(),
         )
 
         val errors = AppQaConfigReader().read(configDocument).errors
 
-        assertEquals(setOf("/runs/keep", "/supervisor/maxAttemptsPerItem", "/budgets/itemWallMillis", "/budgets/runWallMillis"), errors.map(DocumentProblem::at).toSet())
+        assertEquals(setOf("/runs/keep", "/supervisor/maxAttemptsPerItem", "/budgets/itemWallMillis", "/budgets/runWallMillis", "/budgets/rebindMillis"), errors.map(DocumentProblem::at).toSet())
+    }
+
+    @Test
+    fun `a launch is read as its actor's, and the config has none of its own`() {
+        val configDocument = Json.parseToJsonElement(
+            """
+            {"formatVersion": 1, "actors": {"app": {"appName": "Demo", "launch": [{"command": ["./gradlew", ":app:run"], "background": true, "readyLine": "connected"}]}, "admin": {"appName": "Admin"}}}
+            """.trimIndent(),
+        )
+        val topLevelLaunchDocument = Json.parseToJsonElement("""{"formatVersion": 1, "launch": [{"command": ["./gradlew", ":app:run"]}]}""")
+
+        val config = assertNotNull(AppQaConfigReader().read(configDocument).value)
+
+        assertEquals(mapOf("app" to listOf(listOf("./gradlew", ":app:run"))), config.launchCommandsByActor.mapValues { (_, commands) -> commands.map { command -> command.arguments.map(TemplatedText::template) } })
+        assertEquals("Demo", config.actors.getValue("app").appName)
+        assertEquals(listOf("/launch"), AppQaConfigReader().read(topLevelLaunchDocument).errors.map(DocumentProblem::at))
     }
 
     @Test

@@ -38,6 +38,15 @@ class BoundActors(
         val declared = if (own.any { it.startsWith(PLATFORM_PREFIX) }) declaredCapabilities.filterNot { it.startsWith(PLATFORM_PREFIX) } else declaredCapabilities
         return own + declared
     }
+
+    /** These actors, with [actor]'s target, session and capabilities taken from [other], where it is bound. */
+    fun withActorTakenFrom(actor: String, other: BoundActors): BoundActors = BoundActors(
+        targets = targets + (actor to other.targets.getValue(actor)),
+        sessionIds = sessionIds + (actor to other.sessionIds.getValue(actor)),
+        bindings = bindings,
+        unboundActors = unboundActors - actor,
+        capabilities = capabilities + (actor to other.capabilities[actor].orEmpty()),
+    )
 }
 
 /**
@@ -49,8 +58,8 @@ class BoundActors(
 data class ItemPrecondition(val outcome: ItemOutcome, val reason: String, val skipReason: SkipReason?)
 
 /**
- * Runs one item: reaches its states, runs its steps, retries a failure once when flaky retry is on,
- * then runs its cleanup. Each change is handed to [onAttemptChanged] as it happens, so a live view
+ * Runs one item: reaches its states, runs its steps, retries a failure once when flaky retry is on
+ * and the app's session is still there, then runs its cleanup. Each change is handed to [onAttemptChanged] as it happens, so a live view
  * fills in while the item runs.
  */
 class ItemRunner(
@@ -68,7 +77,7 @@ class ItemRunner(
         val attempts = mutableListOf<AttemptRecord>()
         var attemptResult = runAttempt(item, actors, evidenceDirectory.resolve("attempt-1"), attemptNumber = 1) { attempts.upsertAttemptAndNotify(it, onAttemptChanged) }
         var outcome = attemptResult.outcome
-        if (outcome == ItemOutcome.Failed && flakyRetry) {
+        if (outcome == ItemOutcome.Failed && flakyRetry && !attemptResult.sessionEnded) {
             attempts.upsertAttemptAndNotify(attemptResult.record, onAttemptChanged)
             attemptResult = runAttempt(item, actors, evidenceDirectory.resolve("attempt-2"), attemptNumber = 2) { attempts.upsertAttemptAndNotify(it, onAttemptChanged) }
             outcome = if (attemptResult.outcome == ItemOutcome.Passed) ItemOutcome.Flaky else ItemOutcome.Failed
@@ -86,7 +95,8 @@ class ItemRunner(
         onAttemptChanged(toList())
     }
 
-    private class AttemptResult(val record: AttemptRecord, val outcome: ItemOutcome, val blockedReason: String?, val skipReason: SkipReason?, val guardViolation: String?)
+    /** @property sessionEnded The attempt failed because an app's session ended during it. */
+    private class AttemptResult(val record: AttemptRecord, val outcome: ItemOutcome, val blockedReason: String?, val skipReason: SkipReason?, val guardViolation: String?, val sessionEnded: Boolean)
 
     /**
      * One attempt's records as they grow, and how it ended.
@@ -110,7 +120,9 @@ class ItemRunner(
             onChanged(snapshot(ended = false))
         }
 
-        fun endedResult(outcome: ItemOutcome, blockedReason: String?, skipReason: SkipReason?, guardViolation: String?) = AttemptResult(snapshot(ended = true), outcome, blockedReason, skipReason, guardViolation)
+        fun endedResult(outcome: ItemOutcome, blockedReason: String?, skipReason: SkipReason?, guardViolation: String?) = AttemptResult(snapshot(ended = true), outcome, blockedReason, skipReason, guardViolation, sessionEnded = false)
+
+        fun sessionEndedResult() = AttemptResult(snapshot(ended = true), ItemOutcome.Failed, blockedReason = null, skipReason = null, guardViolation = null, sessionEnded = true)
 
         private fun snapshot(ended: Boolean) = AttemptRecord(
             attempt = number,
@@ -137,7 +149,7 @@ class ItemRunner(
             val sessionEndedFailure = if (stateOutcome.record.reached) null else sessionEndedFailureOf(attempt, actors)
             if (sessionEndedFailure != null) {
                 attempt.addState(stateOutcome.record.copy(detail = "$sessionEndedFailure; ${stateOutcome.record.detail}"))
-                return attempt.endedResult(ItemOutcome.Failed, blockedReason = null, skipReason = null, guardViolation = null)
+                return attempt.sessionEndedResult()
             }
             attempt.addState(stateOutcome.record)
             stateOutcome.guardViolation?.let { return attempt.endedResult(ItemOutcome.Blocked, blockedReason = "guard: $it", skipReason = null, guardViolation = it) }
@@ -154,7 +166,7 @@ class ItemRunner(
             val sessionEndedFailure = if (result.record.outcome == StepOutcome.Passed) null else sessionEndedFailureOf(attempt, actors)
             if (sessionEndedFailure != null) {
                 attempt.addStep(result.record.copy(outcome = StepOutcome.Failed, failures = result.record.failures + sessionEndedFailure, stop = null))
-                return attempt.endedResult(ItemOutcome.Failed, blockedReason = null, skipReason = null, guardViolation = null)
+                return attempt.sessionEndedResult()
             }
             attempt.addStep(result.record)
             result.guardViolation?.let { return attempt.endedResult(ItemOutcome.Blocked, blockedReason = "guard: $it", skipReason = null, guardViolation = it) }

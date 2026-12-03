@@ -38,6 +38,15 @@ class ScenarioReaderTest {
     }
 
     @Test
+    fun `a scenario's actor cannot have a launch of its own`() {
+        val scenarioWithActorLaunchJson = scenarioJson(items = validItem()).replace("{\"formatVersion\": 1,", "{\"formatVersion\": 1, \"actors\": {\"app\": {\"appName\": \"Demo\", \"launch\": [{\"command\": [\"./run\"]}]}},")
+
+        val errors = reader.read(Json.parseToJsonElement(scenarioWithActorLaunchJson)).errors
+
+        assertEquals(listOf("/actors/app/launch"), errors.map(DocumentProblem::at))
+    }
+
+    @Test
     fun `an op call without 'op' is refused, naming the defined ops`() {
         val item = validItem().replace("\"given\": []", "\"given\": [], \"cleanup\": [{\"args\": {\"orderId\": \"1\"}}]")
 

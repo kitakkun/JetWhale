@@ -58,7 +58,8 @@ class ValidateScenarioCommand : HostMcpCommand() {
     override val description: String =
         "App QA: checks a scenario file (or a directory of them), or a scenario given inline, and the project's .jetwhale/app-qa/config.json without running anything. " +
             "Returns {valid, errors, warnings, plan}: every problem with its file and a JSON Pointer, and the scenario rendered as one sentence per step. " +
-            "Pass revisionOf (a previous run directory) to also check that a revision changes only how items are reached, never their expect, source or given."
+            "Pass revisionOf (a previous run directory) to also check that a revision changes only how items are reached, never what their expect checks, their source or given. " +
+            "With revisionOf, a file outside scenarios/ that the run kept a copy of under the same name is a revision: it stands in for the project's scenario of the same id, whose items it repeats."
 
     private val path by stringOrNull("Absolute path to a scenario .json file, or a directory of them, inside a project's .jetwhale/app-qa. Give this or scenario.")
     private val scenario by jsonObjectOrNull("A scenario as JSON, checked on its own without a file: its ids are not checked against the project's scenarios. Give this with project, or give path.")
@@ -79,8 +80,9 @@ class ValidateScenarioCommand : HostMcpCommand() {
             val plan = reading.value?.let { ScenarioPlanRenderer(includesActorNames = it.actors.size > 1).renderScenario(it) }
             return problemsJson(reading.errors.map { FileProblem(INLINE_SCENARIO_FILE_NAME, it) }, reading.warnings.map { FileProblem(INLINE_SCENARIO_FILE_NAME, it) }, plan)
         }
-        val readings = appQaProject.readScenarios(listOf(Path.of(anchorPath)), config)
-        val revisionProblems = arguments[revisionOf]?.let { previousRunPath -> revisionProblemsOf(readings.scenarios.map(LoadedScenario::path), Path.of(previousRunPath)) }.orEmpty()
+        val previousRunDirectory = arguments[revisionOf]?.let(Path::of)
+        val readings = appQaProject.readScenarios(listOf(Path.of(anchorPath)), config, previousRunDirectory)
+        val revisionProblems = previousRunDirectory?.let { revisionProblemsOf(readings.scenarios.map(LoadedScenario::path), it) }.orEmpty()
         val plan = readings.scenarios.joinToString("\n") { ScenarioPlanRenderer(includesActorNames = it.scenario.actors.size > 1).renderScenario(it.scenario) }
         return problemsJson(readings.problems + revisionProblems, readings.warnings, plan)
     }
@@ -126,7 +128,7 @@ class RunScenarioCommand(
 
     private val paths by stringList("Absolute paths to scenario .json files or directories of them, all in one project; run together as one run.")
     private val items by stringListOrNull("Item ids to run, plain or 'scenario/item'. Runs every item if omitted.")
-    private val revisionOf by stringOrNull("The run directory this is a revision of; the revision is checked first.")
+    private val revisionOf by stringOrNull("The run directory this is a revision of; the revision is checked first. A revised file outside scenarios/, named as the run's copy it revises, stands in for the project's scenario of the same id.")
     private val capabilities by stringListOrNull("Capabilities this environment offers beyond the detected ones, e.g. 'platform:android'. A declared platform stands only for actors whose app reports none.")
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): String {
@@ -154,7 +156,8 @@ class GetScenarioRunCommand(private val runService: AppQaRunService) : HostMcpCo
     override val name: String = "jetwhale.getScenarioRun"
     override val group: McpHostToolGroup = McpHostToolGroup.APP_QA
     override val description: String =
-        "App QA: where a run stands — phase, the computed verdict, and each item's outcome with its failures, or why it stopped (with every candidate node when a selector was ambiguous) or was blocked. " +
+        "App QA: where a run stands — phase, the computed verdict, and each item's outcome with its failures, or why it stopped (with every candidate node when a selector was ambiguous) or was blocked; " +
+            "actorRebinds, when an actor's session ended during the run, says whether the actor was bound to a new session before the next item that used it. " +
             "waitSeconds holds the call until the run finishes or the time is up. The full record is run.json in the run directory."
 
     private val runId by string("The id jetwhale.runScenario returned.")
@@ -173,6 +176,16 @@ class GetScenarioRunCommand(private val runService: AppQaRunService) : HostMcpCo
         put("verdict", record.overallVerdict().label)
         record.aborted?.let { put("aborted", it) }
         put("preflightFailures", JsonArray(record.preflight.filterNot(PreflightCheckRecord::passed).map { JsonPrimitive("${it.name}: ${it.detail}") }))
+        if (record.actorRebinds.isNotEmpty()) {
+            put(
+                "actorRebinds",
+                JsonArray(
+                    record.actorRebinds.map { rebind ->
+                        JsonPrimitive("${rebind.actor} before ${rebind.scenarioId}/${rebind.itemId}: " + (rebind.sessionId?.let { "bound to session $it" } ?: "not bound again: ${rebind.failure}"))
+                    },
+                ),
+            )
+        }
         put("items", JsonArray(record.items.map { it.toSummaryJson() }))
     }
 

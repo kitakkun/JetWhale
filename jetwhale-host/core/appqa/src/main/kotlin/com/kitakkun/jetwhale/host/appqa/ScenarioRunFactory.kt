@@ -4,7 +4,9 @@ import com.kitakkun.jetwhale.host.appqa.config.AppQaConfig
 import com.kitakkun.jetwhale.host.appqa.record.RunRecordStore
 import com.kitakkun.jetwhale.host.appqa.run.ActorBinder
 import com.kitakkun.jetwhale.host.appqa.run.ActorBindingResult
+import com.kitakkun.jetwhale.host.appqa.run.ActorRebinder
 import com.kitakkun.jetwhale.host.appqa.run.BoundActors
+import com.kitakkun.jetwhale.host.appqa.run.CommandActorLauncher
 import com.kitakkun.jetwhale.host.appqa.run.EnvironmentGuard
 import com.kitakkun.jetwhale.host.appqa.run.EvidenceMasker
 import com.kitakkun.jetwhale.host.appqa.run.ExternalServices
@@ -50,6 +52,14 @@ class ScenarioRunFactory(
 ) {
     fun create(config: AppQaConfig, project: AppQaProject, store: RunRecordStore, runDirectory: Path, request: RunRequest): ScenarioRunner {
         val parts = RunParts(config, project, request.commandsAllowed)
+        val actorLauncher = CommandActorLauncher(
+            launchCommandsByActor = config.launchCommandsByActor,
+            commandsAllowed = request.commandsAllowed,
+            services = parts.services,
+            resolver = parts.resolver,
+            masker = parts.masker,
+            runDirectory = runDirectory,
+        )
         return ScenarioRunner(
             config = config,
             store = store,
@@ -59,6 +69,7 @@ class ScenarioRunFactory(
                 binder = SessionActorBinder(runId = runDirectory.fileName.toString()),
                 operationRunner = parts.operations,
                 fixes = preflightFixes,
+                actorLauncher = actorLauncher,
                 services = parts.services,
                 masker = parts.masker,
                 commandsAllowed = request.commandsAllowed,
@@ -66,6 +77,13 @@ class ScenarioRunFactory(
                 runId = runDirectory.fileName.toString(),
             ),
             itemRunner = itemRunnerFor(config, parts, runDirectory),
+            actorRebinder = ActorRebinder(
+                binder = SessionActorBinder(runId = runDirectory.fileName.toString()),
+                actorLauncher = actorLauncher,
+                preflightFixes = preflightFixes,
+                states = config.states,
+                rebindMillis = config.budgets.rebindMillis,
+            ),
             runDirectory = runDirectory,
             itemIds = request.itemIds,
             declaredCapabilities = (config.capabilities + request.declaredCapabilities).toSet(),

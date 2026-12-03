@@ -10,9 +10,11 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * Checks that a supervisor's revision of a scenario changes only how an item is reached: its
  * selectors, timeouts and inserted navigation steps. What it does (each `do`), what it waits for
- * (each `until`) and what it checks (`expect`) stay as written and in the order they run; so do
- * where that came from (`source`), where it starts (`given`), whether it runs at all (`requires`,
- * `skip`) and the items themselves.
+ * (each `until`) and what it checks (each `expect`: its kind of condition and every value it expects)
+ * stay as written and in the order they run; only the node an `expect` looks at may be selected
+ * differently, except for one that expects the node `absent`, whose selector is what it expects gone.
+ * So do where that came from (`source`), where it starts (`given`), whether it runs at all
+ * (`requires`, `skip`) and the items themselves.
  */
 class ScenarioRevisionCheck {
     fun problemsOf(original: JsonElement, revised: JsonElement): List<DocumentProblem> {
@@ -33,7 +35,7 @@ class ScenarioRevisionCheck {
     private fun stepProblems(id: String, original: IndexedItem, revised: IndexedItem): List<DocumentProblem> {
         val at = "/items/${revised.index}/steps"
         val changeProblems = listOfNotNull(
-            DocumentProblem(at, "a revision cannot change, add or remove an 'expect' of item '$id'; report a wrong expectation as disputed instead")
+            DocumentProblem(at, "a revision cannot change, add or remove an 'expect' of item '$id', only the selector of a node it expects shown; report a wrong expectation as disputed instead")
                 .takeIf { expectationsOf(original) != expectationsOf(revised) },
             DocumentProblem(at, "a revision cannot change what an 'until' of item '$id' waits for, only its selector; an inserted step without 'expect' may wait for something new")
                 .takeUnless { keepsOriginalPartsInOrder(original, revised, IndexedItem::waitedForBy) },
@@ -103,11 +105,22 @@ class ScenarioRevisionCheck {
         /** What [step]'s `until` waits for, with its node selector left out; null when it has none. */
         fun waitedForBy(step: JsonObject): JsonElement? = step["until"]?.let { conditionWithActorOf(step, it) }?.let { until -> if (until is JsonObject) JsonObject(until - "node") else until }
 
+        /**
+         * What [expectation] of [step] checks and on which actor: its kind of condition and what it
+         * expects, with the selector of the node it looks at left out unless it expects that node
+         * absent.
+         */
+        fun checkedBy(step: JsonObject, expectation: JsonElement): JsonElement {
+            val condition = conditionWithActorOf(step, expectation)
+            val expectsNodeAbsent = condition is JsonObject && condition["absent"] == JsonPrimitive(true)
+            return if (condition is JsonObject && "node" in condition && !expectsNodeAbsent) JsonObject(condition + ("node" to JsonObject(emptyMap()))) else condition
+        }
+
         /** [step]'s action, wait and expectations in the order they run, each keyed by its kind. */
         fun orderedPartsOf(step: JsonObject): List<JsonElement> = listOfNotNull(
             actionOf(step)?.let { JsonObject(mapOf("do" to it)) },
             waitedForBy(step)?.let { JsonObject(mapOf("until" to it)) },
-        ) + (step["expect"] as? JsonArray).orEmpty().map { JsonObject(mapOf("expect" to conditionWithActorOf(step, it))) }
+        ) + (step["expect"] as? JsonArray).orEmpty().map { JsonObject(mapOf("expect" to checkedBy(step, it))) }
     }
 
     private fun itemsById(document: JsonElement): Map<String, IndexedItem> {
@@ -119,11 +132,11 @@ class ScenarioRevisionCheck {
     }
 
     /**
-     * Each expectation with the actor it checks spelled out, since one that names none checks its step's
-     * actor; so does an op, when it calls a tool.
+     * What each expectation checks, with the actor it checks spelled out, since one that names none
+     * checks its step's actor; so does an op, when it calls a tool.
      */
     private fun expectationsOf(indexedItem: IndexedItem): List<JsonElement> = indexedItem.steps.flatMap { step ->
-        (step["expect"] as? JsonArray).orEmpty().map { indexedItem.conditionWithActorOf(step, it) }
+        (step["expect"] as? JsonArray).orEmpty().map { indexedItem.checkedBy(step, it) }
     }
 }
 

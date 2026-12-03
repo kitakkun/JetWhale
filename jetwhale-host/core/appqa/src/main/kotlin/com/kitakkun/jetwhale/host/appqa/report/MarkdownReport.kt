@@ -17,6 +17,7 @@ class MarkdownReport(private val labels: Map<String, String>) {
     fun render(record: RunRecord, evaluation: Evaluation?, judgment: Judgment?, disputes: Disputes?): String = buildString {
         appendSummary(record)
         appendPreflight(record)
+        appendActorRebinds(record)
         appendFindings(record, evaluation, disputes)
         appendBlocked(record)
         appendSkipped(record)
@@ -48,6 +49,19 @@ class MarkdownReport(private val labels: Map<String, String>) {
         appendLine()
         record.preflight.forEach { check ->
             appendLine("- ${if (check.passed) "✅" else "❌"} `${check.name}` (${check.durationMillis} ms): ${escape(check.detail)}" + (check.fixAttempted?.let { "; tried: $it" }.orEmpty()))
+        }
+        appendLine()
+    }
+
+    private fun StringBuilder.appendActorRebinds(record: RunRecord) {
+        if (record.actorRebinds.isEmpty()) return
+        appendLine("### Sessions that ended")
+        appendLine()
+        record.actorRebinds.forEach { rebind ->
+            val outcomeText = rebind.sessionId?.let { "bound to session $it" } ?: "not bound again: ${rebind.failure.orEmpty()}"
+            val launchText = rebind.launchSummary?.let { "launch: $it; " }.orEmpty()
+            val seconds = (rebind.endedAtEpochMillis - rebind.startedAtEpochMillis) / 1000
+            appendLine("- ${if (rebind.sessionId != null) "🔄" else "❌"} `${rebind.actor}` before `${rebind.scenarioId}/${rebind.itemId}`: session ${rebind.endedSessionId} ended; ${escape(launchText + outcomeText)} ($seconds s)")
         }
         appendLine()
     }

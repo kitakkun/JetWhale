@@ -92,11 +92,24 @@ class AppQaProject(val projectDirectory: Path) {
     /**
      * Reads the scenarios at [paths], each a file or a directory of `.json` files, checking each and the
      * uniqueness of scenario and item ids across them and the project's committed scenarios.
+     *
+     * @param previousRunDirectory The run a revision follows, or null. A file of [paths] outside
+     *   `scenarios/` that this run kept a copy of under the same name is a revision of that copy: it
+     *   stands in for every other file, committed or given, that holds a scenario of its id, so those
+     *   neither run nor count toward the uniqueness of ids.
      */
-    fun readScenarios(paths: List<Path>, config: AppQaConfig): ScenarioReadings {
+    fun readScenarios(paths: List<Path>, config: AppQaConfig, previousRunDirectory: Path?): ScenarioReadings {
         val readings = readScenarioFiles(paths, config)
-        val problems = readings.problems + duplicateFileNameProblems(readings.scenarios) + duplicateScenarioIdProblems(readings.scenarios) + duplicateItemIdProblems(readings.scenarios)
-        return ScenarioReadings(readings.scenarios.takeIf { problems.isEmpty() }.orEmpty(), problems, readings.warnings)
+        val revisions = previousRunDirectory?.let { runDirectory ->
+            readings.scenarios.filter { !it.path.startsWith(scenariosDirectory) && runDirectory.resolve("scenarios").resolve(it.path.fileName).isRegularFile() }
+        }.orEmpty()
+        val revisedScenarioIds = revisions.map { it.scenario.id }.toSet()
+        val revisionFiles = revisions.map(LoadedScenario::path).toSet()
+        val replacedFiles = (committedScenarioFiles() + readings.scenarios.map(LoadedScenario::path)).distinct()
+            .filter { file -> file !in revisionFiles && scenarioIdOf(file, readings.scenarios) in revisedScenarioIds }.toSet()
+        val scenarios = readings.scenarios.filterNot { it.path in replacedFiles }
+        val problems = readings.problems + duplicateFileNameProblems(scenarios) + duplicateScenarioIdProblems(scenarios, replacedFiles) + duplicateItemIdProblems(scenarios, replacedFiles)
+        return ScenarioReadings(scenarios.takeIf { problems.isEmpty() }.orEmpty(), problems, readings.warnings)
     }
 
     /**
@@ -134,17 +147,17 @@ class AppQaProject(val projectDirectory: Path) {
         FileProblem(sameNamedScenarios.first().path.toString(), DocumentProblem("", "$fileName is also the name of ${sameNamedScenarios.drop(1).joinToString { it.path.toString() }}; a run keeps its scenarios by file name, so rename one"))
     }
 
-    private fun duplicateScenarioIdProblems(loadedScenarios: List<LoadedScenario>): List<FileProblem> {
-        val scenarioIdByFile = (committedScenarioFiles() + loadedScenarios.map(LoadedScenario::path)).distinct().associateWith { file ->
-            loadedScenarios.firstOrNull { it.path == file }?.scenario?.id ?: ((parse(file, mutableListOf()) as? JsonObject)?.get("id") as? JsonPrimitive)?.content
-        }
+    /** @param replacedFiles Files a revision stands in for, which take no part. */
+    private fun duplicateScenarioIdProblems(loadedScenarios: List<LoadedScenario>, replacedFiles: Set<Path>): List<FileProblem> {
+        val scenarioIdByFile = ((committedScenarioFiles() + loadedScenarios.map(LoadedScenario::path)).distinct() - replacedFiles).associateWith { file -> scenarioIdOf(file, loadedScenarios) }
         return scenarioIdByFile.entries.mapNotNull { (file, id) -> id?.let { it to file } }.groupBy({ it.first }, { it.second }).filterValues { it.size > 1 }.map { (id, files) ->
             FileProblem(files.first().toString(), DocumentProblem("/id", "scenario id '$id' is also used in ${files.drop(1).joinToString()}; scenario ids are unique across the project's scenarios"))
         }
     }
 
-    private fun duplicateItemIdProblems(loadedScenarios: List<LoadedScenario>): List<FileProblem> {
-        val idsByFile = (committedScenarioFiles() + loadedScenarios.map(LoadedScenario::path)).distinct().associateWith { file ->
+    /** @param replacedFiles Files a revision stands in for, which take no part. */
+    private fun duplicateItemIdProblems(loadedScenarios: List<LoadedScenario>, replacedFiles: Set<Path>): List<FileProblem> {
+        val idsByFile = ((committedScenarioFiles() + loadedScenarios.map(LoadedScenario::path)).distinct() - replacedFiles).associateWith { file ->
             loadedScenarios.firstOrNull { it.path == file }?.scenario?.items?.map(ScenarioItem::id)
                 ?: parse(file, mutableListOf())?.let { ((it as? JsonObject)?.get("items") as? JsonArray).orEmpty().mapNotNull { item -> ((item as? JsonObject)?.get("id") as? JsonPrimitive)?.content } }.orEmpty()
         }
@@ -152,6 +165,9 @@ class AppQaProject(val projectDirectory: Path) {
             FileProblem(files.first().toString(), DocumentProblem("/items", "item id '$id' is also used in ${files.drop(1).joinToString()}; ids are unique across the project's scenarios"))
         }
     }
+
+    private fun scenarioIdOf(file: Path, loadedScenarios: List<LoadedScenario>): String? = loadedScenarios.firstOrNull { it.path == file }?.scenario?.id
+        ?: ((parse(file, mutableListOf()) as? JsonObject)?.get("id") as? JsonPrimitive)?.content
 
     private fun committedScenarioFiles(): List<Path> = if (scenariosDirectory.isDirectory()) Files.list(scenariosDirectory).use { stream -> stream.filter { it.extension == "json" }.toList() } else emptyList()
 

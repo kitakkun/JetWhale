@@ -42,8 +42,8 @@ enum class ItemOutcome {
  * @property hypothesis What the item probes: set for an item written to try to break the change.
  * @property plan The item rendered as sentences, one per step.
  * @property skipReason The fixed reason when [outcome] is skipped, and [skipNeeds] what it would take.
- * @property blockedReason Why the item was blocked, prefixed `preflight:`, `state:`, `guard:` or
- *   `budget:`.
+ * @property blockedReason Why the item was blocked, prefixed `preflight:`, `state:`, `guard:`,
+ *   `budget:` or `session:`.
  */
 @Serializable
 data class ItemRecord(
