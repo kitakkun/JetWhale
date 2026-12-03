@@ -9,14 +9,18 @@ import io.ktor.server.websocket.sendSerialized
 import io.ktor.util.logging.Logger
 
 @Inject
-class CapabilitiesNegotiationStrategy : NegotiationStrategy<JetWhaleHostNegotiationResponse.CapabilitiesResponse> {
+class CapabilitiesNegotiationStrategy : NegotiationStrategy<CapabilitiesNegotiationResult> {
     context(logger: Logger)
-    override suspend fun DefaultWebSocketServerSession.negotiate(): JetWhaleHostNegotiationResponse.CapabilitiesResponse {
-        receiveDeserialized<JetWhaleAgentNegotiationRequest.Capabilities>()
-        val response = JetWhaleHostNegotiationResponse.CapabilitiesResponse(
-            capabilities = mapOf(), // Nothing is negotiated yet, but agents send this request and wait for the response before plugin negotiation; the round trip is kept for future capabilities.
+    override suspend fun DefaultWebSocketServerSession.negotiate(): CapabilitiesNegotiationResult {
+        val request = receiveDeserialized<JetWhaleAgentNegotiationRequest.Capabilities>()
+        sendSerialized(
+            JetWhaleHostNegotiationResponse.CapabilitiesResponse(
+                capabilities = mapOf(), // The host offers nothing yet, but agents wait for this response before plugin negotiation.
+            ),
         )
-        sendSerialized(response)
-        return response
+        return CapabilitiesNegotiationResult(appPlatform = request.capabilities[PLATFORM_CAPABILITY])
     }
 }
+
+/** The capability an agent names its app's platform in; any other capability is ignored. */
+private const val PLATFORM_CAPABILITY = "platform"
