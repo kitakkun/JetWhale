@@ -37,13 +37,13 @@ data class ItemKeepingOutcome(val keptFiles: Map<String, Path>, val refusals: Ma
 class ScenarioItemKeeper(private val project: AppQaProject) {
     /**
      * @param itemIds `scenario/item` ids, or plain item ids that one item of the run has.
-     * @param appliesRevisions Whether to also write each item of `scenarios/` that the run's revision
+     * @param writesRevisions Whether to also write each item of `scenarios/` that the run's revision
      *   changed, as its `revision.changedItems` lists them.
      */
-    fun keepItems(runDirectory: Path, itemIds: List<String>, appliesRevisions: Boolean): ItemKeepingOutcome {
+    fun keepItems(runDirectory: Path, itemIds: List<String>, writesRevisions: Boolean): ItemKeepingOutcome {
         val runRecord = ScenarioReportWriter.readRunRecord(runDirectory)
         val refusals = linkedMapOf<String, String>()
-        val revisedQualifiedItemIds = if (appliesRevisions) runRecord.revision?.changedItems.orEmpty().filter { isItemHeldInScenariosDirectory(runDirectory, it) } else emptyList()
+        val revisedQualifiedItemIds = if (writesRevisions) runRecord.revision?.changedItems.orEmpty().filter { isItemHeldInScenariosDirectory(runDirectory, it) } else emptyList()
         val revisedItems = revisedQualifiedItemIds.mapNotNull { revisedId ->
             val item = runRecord.items.firstOrNull { it.qualifiedId == revisedId }
             when {

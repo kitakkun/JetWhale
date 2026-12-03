@@ -53,7 +53,7 @@ class AppQaRunServiceTest {
 
         val start = assertIs<RunStart.Started>(runService.startRun(request))
         val runRecord = runService.awaitRun(start.runId, waitMillis = 30_000)
-        val keepingOutcome = ScenarioItemKeeper(project).keepItems(start.runDirectory, listOf("orders/status-shows"), appliesRevisions = false)
+        val keepingOutcome = ScenarioItemKeeper(project).keepItems(start.runDirectory, listOf("orders/status-shows"), writesRevisions = false)
 
         assertEquals(listOf(ItemOutcome.Passed), runRecord?.items?.map(ItemRecord::outcome))
         assertEquals(listOf("orders/status-shows"), runRecord?.revision?.changedItems)

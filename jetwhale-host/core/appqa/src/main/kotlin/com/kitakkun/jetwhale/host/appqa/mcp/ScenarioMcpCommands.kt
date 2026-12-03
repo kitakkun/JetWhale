@@ -273,18 +273,18 @@ class KeepScenarioItemsCommand : HostMcpCommand() {
         "App QA: keeps items of a run as regression checks in the project's .jetwhale/app-qa/scenarios/. " +
             "Each is copied as the run's copy of its scenario has it into the scenarios/ file of the same name: a missing file is created from that copy with only the kept items and the \$schema the other scenarios/ files use, and in an existing one, whose \$schema stays as it is, the item replaces one of the same id or is added at the end. " +
             "Only an item that passed is kept; any other is refused with the reason, and the rest are still kept. " +
-            "With revisions true, every item of a scenarios/ file that the run's revision changed (run.json's revision.changedItems) is written there too, when it passed or was skipped and changes no more than selectors against that file; a failed or stopped one is refused. " +
+            "With writeRevisions true, every item of a scenarios/ file that the run's revision changed (run.json's revision.changedItems) is written there too, when it passed or was skipped and changes no more than selectors against that file; a failed or stopped one is refused. " +
             "Returns {kept: [{id, file}], refused: [{id, reason}]}."
 
     private val runDirectory by string("Absolute path to the run directory, under the project's .jetwhale/app-qa/runs.")
-    private val items by stringList("Item ids to keep, as 'scenario/item', or plain when one scenario of the run has that id; may be empty when revisions is true.")
-    private val revisions by booleanOrNull("True to also write the run's revisions of items scenarios/ already holds. Defaults to false.")
+    private val items by stringList("Item ids to keep, as 'scenario/item', or plain when one scenario of the run has that id; may be empty when writeRevisions is true.")
+    private val writeRevisions by booleanOrNull("True to also write the run's revisions of items scenarios/ already holds. Defaults to false.")
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): String {
         val runDirectoryPath = Path.of(arguments[runDirectory])
         val appQaProject = AppQaProject.containing(runDirectoryPath) ?: throw JetWhaleMcpArgumentException("no .jetwhale/app-qa directory contains ${arguments[runDirectory]}")
         if (!runDirectoryPath.resolve(RUN_JSON_FILE_NAME).isRegularFile()) throw JetWhaleMcpArgumentException("${arguments[runDirectory]} has no $RUN_JSON_FILE_NAME; give the directory jetwhale.runScenario returned")
-        val outcome = ScenarioItemKeeper(appQaProject).keepItems(runDirectoryPath, arguments[items], appliesRevisions = arguments[revisions] == true)
+        val outcome = ScenarioItemKeeper(appQaProject).keepItems(runDirectoryPath, arguments[items], writesRevisions = arguments[writeRevisions] == true)
         return buildJsonObject {
             put(
                 "kept",
