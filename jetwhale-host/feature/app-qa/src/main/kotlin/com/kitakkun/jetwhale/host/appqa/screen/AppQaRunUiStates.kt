@@ -72,6 +72,7 @@ private fun AppQaRunSnapshot.toEndSectionsUiState(evaluations: Map<String, ItemE
                 hypothesis = item.hypothesis,
             )
         }.toImmutableList(),
+        actorRebinds = record.actorRebinds.map { AppQaActorRebindUiState(actor = it.actor, itemId = "${it.scenarioId}/${it.itemId}", rebound = it.sessionId != null, failure = it.failure) }.toImmutableList(),
         coverageChecked = coverage?.checked == true,
         uncoveredHunks = coverage?.uncovered.orEmpty().map { "${it.hunk} — ${it.note}" }.toImmutableList(),
         skippedItems = record.items.filter { it.outcome == ItemOutcome.Skipped }.map { "${it.qualifiedId} (${it.skipReason}): ${it.skipNeeds.orEmpty()}" }.toImmutableList(),

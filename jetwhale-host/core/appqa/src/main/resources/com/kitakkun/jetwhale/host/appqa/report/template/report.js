@@ -205,6 +205,21 @@
     })));
   }
 
+  function renderActorRebinds() {
+    var rebinds = record.actorRebinds || [];
+    if (!rebinds.length) return;
+    var container = section("Sessions that ended", "sessions-ended");
+    container.appendChild(el("ul", { className: "plain" }, rebinds.map(function (rebind) {
+      var rebound = rebind.sessionId !== null && rebind.sessionId !== undefined;
+      return el("li", {},
+        chip(rebound ? "rebound" : "not rebound", rebound ? "passed" : "blocked"), " ",
+        el("code", {}, rebind.actor), " before ", el("a", { href: "#" + itemAnchor({ scenarioId: rebind.scenarioId, id: rebind.itemId }) }, rebind.scenarioId + "/" + rebind.itemId),
+        ": session " + rebind.endedSessionId + " ended; " + (rebind.launchSummary ? "launch: " + rebind.launchSummary + "; " : "") +
+          (rebound ? "bound to session " + rebind.sessionId : "not bound again: " + (rebind.failure || "")),
+        el("span", { className: "muted small" }, " · " + Math.round((rebind.endedAtEpochMillis - rebind.startedAtEpochMillis) / 1000) + " s"));
+    })));
+  }
+
   function lastAttempt(item) { return item.attempts.length ? item.attempts[item.attempts.length - 1] : null; }
 
   function keyStep(item) {
@@ -418,6 +433,7 @@
   root.textContent = "";
   renderSummary();
   renderPreflight();
+  renderActorRebinds();
   renderFindings();
   renderBlocked();
   renderItems();

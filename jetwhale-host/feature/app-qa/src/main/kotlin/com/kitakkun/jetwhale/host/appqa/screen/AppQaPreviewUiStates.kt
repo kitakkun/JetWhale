@@ -68,6 +68,7 @@ internal object AppQaPreviewUiStates {
                 hypothesis = null,
             ),
         ),
+        actorRebinds = persistentListOf(AppQaActorRebindUiState(actor = "app", itemId = "orders/order-total", rebound = true, failure = null)),
         coverageChecked = true,
         uncoveredHunks = persistentListOf("app/src/main/kotlin/OrderRepository.kt:12-30 — no item checks it on android"),
         skippedItems = persistentListOf("orders/pay-by-card (external-dependency): a payment sandbox"),

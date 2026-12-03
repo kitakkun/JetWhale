@@ -58,6 +58,9 @@
     <string name="app_qa_screenshots">スクリーンショット</string>
     <string name="app_qa_open_file">開く</string>
     <string name="app_qa_findings">検出事項</string>
+    <string name="app_qa_sessions_ended">終了したセッション</string>
+    <string name="app_qa_actor_rebound">%1$s: セッションが終了し、%2$s の前に新しいセッションへ再バインドしました</string>
+    <string name="app_qa_actor_not_rebound">%1$s: セッションが終了し、%2$s の前に再バインドできませんでした: %3$s</string>
     <string name="app_qa_not_categorized">未分類</string>
     <string name="app_qa_disputed">disputed</string>
     <string name="app_qa_probe">probe</string>

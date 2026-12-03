@@ -58,6 +58,9 @@
     <string name="app_qa_screenshots">Screenshots</string>
     <string name="app_qa_open_file">Open</string>
     <string name="app_qa_findings">Findings</string>
+    <string name="app_qa_sessions_ended">Sessions that ended</string>
+    <string name="app_qa_actor_rebound">%1$s: its session ended, and it was bound to a new one before %2$s</string>
+    <string name="app_qa_actor_not_rebound">%1$s: its session ended, and it could not be bound again before %2$s: %3$s</string>
     <string name="app_qa_not_categorized">not yet categorized</string>
     <string name="app_qa_disputed">disputed</string>
     <string name="app_qa_probe">probe</string>

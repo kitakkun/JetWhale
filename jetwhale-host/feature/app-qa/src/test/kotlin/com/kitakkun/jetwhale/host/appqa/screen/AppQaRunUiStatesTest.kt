@@ -1,5 +1,6 @@
 package com.kitakkun.jetwhale.host.appqa.screen
 
+import com.kitakkun.jetwhale.host.appqa.record.ActorRebindRecord
 import com.kitakkun.jetwhale.host.appqa.record.ItemOutcome
 import com.kitakkun.jetwhale.host.appqa.record.RunPhase
 import com.kitakkun.jetwhale.host.appqa.record.StopReason
@@ -41,6 +42,26 @@ class AppQaRunUiStatesTest {
         assertEquals(listOf(false, true), run.items.map(AppQaItemRowUiState::isProbe))
         assertEquals("a second tap cancels the order again", run.selectedItem?.hypothesis)
         assertEquals("a second tap cancels the order again", run.endSections.findings.single().hypothesis)
+    }
+
+    @Test
+    fun `an actor whose session ended is listed with whether it was bound again`() {
+        val record = runRecord(RunPhase.Done, listOf(itemRecord("cancel", ItemOutcome.Passed, steps = emptyList(), hypothesis = null))).copy(
+            actorRebinds = listOf(
+                ActorRebindRecord(scenarioId = "orders", actor = "app", itemId = "cancel", endedSessionId = "s1", sessionId = "s2", launchSummary = null, failure = null, startedAtEpochMillis = 0L, endedAtEpochMillis = 1_000L),
+                ActorRebindRecord(scenarioId = "orders", actor = "phone", itemId = "pay", endedSessionId = "s3", sessionId = null, launchSummary = null, failure = "no session within 60 s", startedAtEpochMillis = 0L, endedAtEpochMillis = 60_000L),
+            ),
+        )
+
+        val rebinds = runSnapshot(record, evaluation = null, disputes = null).toUiState(selectedItemId = null, nowEpochMillis = 0L).endSections.actorRebinds
+
+        assertEquals(
+            listOf(
+                AppQaActorRebindUiState(actor = "app", itemId = "orders/cancel", rebound = true, failure = null),
+                AppQaActorRebindUiState(actor = "phone", itemId = "orders/pay", rebound = false, failure = "no session within 60 s"),
+            ),
+            rebinds,
+        )
     }
 
     @Test

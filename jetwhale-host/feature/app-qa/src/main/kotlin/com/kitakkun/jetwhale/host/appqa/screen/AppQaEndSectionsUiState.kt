@@ -9,10 +9,12 @@ import kotlinx.collections.immutable.ImmutableList
  * judge fill. While [evaluating], they are still to come.
  *
  * @property findings Worst first, as the Markdown report lists them.
+ * @property actorRebinds The actors whose session ended during the run, in the order it happened.
  */
 data class AppQaEndSectionsUiState(
     val evaluating: Boolean,
     val findings: ImmutableList<AppQaFindingUiState>,
+    val actorRebinds: ImmutableList<AppQaActorRebindUiState>,
     val coverageChecked: Boolean,
     val uncoveredHunks: ImmutableList<String>,
     val skippedItems: ImmutableList<String>,
@@ -38,4 +40,17 @@ data class AppQaFindingUiState(
     val severity: String?,
     val disputeReason: String?,
     val hypothesis: String?,
+)
+
+/**
+ * An actor whose session ended during the run, and whether the run bound it to a new session.
+ *
+ * @property itemId The item, as `scenario/item`, that needed the actor next.
+ * @property failure Why no new session came, when [rebound] is false.
+ */
+data class AppQaActorRebindUiState(
+    val actor: String,
+    val itemId: String,
+    val rebound: Boolean,
+    val failure: String?,
 )

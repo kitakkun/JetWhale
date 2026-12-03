@@ -46,6 +46,18 @@ internal fun AppQaEndSections(sections: AppQaEndSectionsUiState, onSelectItem: (
                 sections.findings.forEach { finding -> AppQaFinding(finding = finding, onClick = { onSelectItem(finding.itemId) }) }
             }
         }
+        if (sections.actorRebinds.isNotEmpty()) {
+            EndSection(title = stringResource(Res.string.app_qa_sessions_ended)) {
+                sections.actorRebinds.forEach { rebind ->
+                    val text = if (rebind.rebound) {
+                        stringResource(Res.string.app_qa_actor_rebound, rebind.actor, rebind.itemId)
+                    } else {
+                        stringResource(Res.string.app_qa_actor_not_rebound, rebind.actor, rebind.itemId, rebind.failure.orEmpty())
+                    }
+                    JwText(text = text, style = JwTheme.textStyles.bodySmall, color = if (rebind.rebound) JwTheme.colors.textSecondary else JwTone.Warning.color)
+                }
+            }
+        }
         sections.summary?.let { summary ->
             EndSection(title = stringResource(Res.string.app_qa_summary)) { JwText(text = summary, style = JwTheme.textStyles.body) }
         }
