@@ -111,7 +111,8 @@
       "properties": {
         "diff": { "$ref": "#/$defs/diffHunk" },
         "spec": { "type": "string", "description": "file#section" },
-        "pr": { "type": "string", "description": "Words from the PR or a linked issue." }
+        "pr": { "type": "string", "description": "Words from the PR or a linked issue." },
+        "code": { "type": "string", "pattern": "^[^:\\s][^:]*(:[1-9][0-9]*(-[1-9][0-9]*)?)?$", "description": "Code the item exercises: path, path:line or path:first-last, lines as the change leaves the file. Counts toward coverage of the hunks it overlaps." }
       }
     },
     "stateRef": {
@@ -148,7 +149,7 @@
       "properties": {
         "on": { "$ref": "#/$defs/actorReference" },
         "do": { "$ref": "#/$defs/action" },
-        "until": { "$ref": "#/$defs/condition", "properties": { "hold": false }, "description": "Waits for what the next step needs; refused on an item's last step, whose check belongs in expect." },
+        "until": { "$ref": "#/$defs/condition", "properties": { "hold": false }, "description": "Waits for what the next step needs; refused on an item's last step, whose check belongs in expect. In a probe it draws a warning: there, wait only for the UI's own work." },
         "expect": { "type": "array", "items": { "$ref": "#/$defs/condition" } },
         "capture": { "type": "array", "items": { "$ref": "#/$defs/capture" } },
         "timeoutMillis": { "type": "integer", "minimum": 1, "maximum": 600000 },

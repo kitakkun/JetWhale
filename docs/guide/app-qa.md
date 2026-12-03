@@ -58,7 +58,7 @@ time runs out; `until` only waits for what the next step needs.
 |---|---|
 | `do` | `node` + `action` (a Semantics node action), `tap`, `swipe`, `typeText`, `pressButton` (Mirror), `tool` (any plugin MCP tool), `op`, `http`; `repeat` runs it 2–20 times back to back |
 | `until`, `expect` | `node` (with `has` or `absent`), `request`, `op`, `tool` or `evidence` with a JSON Pointer `path` and `equals`, `contains` or `exists`; in `expect`, `hold` keeps it holding that many ms |
-| `source` | `diff` (`path:first-last` on the new side, or the old side for a file the change deletes), `spec` (`file#section`), `pr` (words from the PR or an issue) |
+| `source` | `diff` (`path:first-last` on the new side, or the old side for a file the change deletes), `code` (`path`, `path:line` or `path:first-last`), `spec` (`file#section`), `pr` (words from the PR or an issue) |
 | References | `${env.NAME}`, `${vars.name}` (from `capture`), `${args.name}` (inside states and ops), `${accounts.name.field}` |
 | Built-ins | states `jetwhale.launchApp`, `jetwhale.clearAppData` (Android, through adb) |
 
@@ -86,7 +86,8 @@ failure is shown to the user. An app whose session ends during an item fails it 
 
 The run is `failed` if any item failed. Otherwise it is `incomplete` if anything was blocked or
 stopped, or a diff hunk is left uncovered. Otherwise it is `verified`. A hunk counts as covered only
-by an item that ran on a platform its source set builds for. Hunks under the config's `coverage.exclude`
+by an item, new or kept, that cites it with a `diff` or overlapping `code` source and ran on a
+platform its source set builds for. Hunks under the config's `coverage.exclude`
 paths are listed apart, each with the rule that excluded it.
 
 The report's findings are every failed or flaky item, and every item the evaluator categorized or

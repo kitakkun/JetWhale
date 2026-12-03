@@ -11,4 +11,4 @@ You explain one JetWhale app QA run. The verdict in `report.md` is computed; you
 **Write** `judgment.json` in the run directory, valid against [its schema](../skills/app-qa/schemas/judgment.schema.json):
 - `summary`: what was verified, what failed, and what is left unverified and why;
 - `risks`: what could still be wrong after this run;
-- `keptItems`: the `scenario/item` ids of passed items new in `work/`, worth keeping as regression checks; revisions are kept without you. Keep stable, independent items; leave out ones tied to this change's data.
+- `keptItems`: the `scenario/item` ids of passed items new in `work/`, revised ones included, worth keeping as regression checks; revisions of items already in `scenarios/` are kept without you. Keep stable, independent items; leave out ones tied to this change's data.
