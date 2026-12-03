@@ -118,7 +118,7 @@ class ScenarioReader(private val vocabulary: ProjectVocabulary) {
     private fun JsonDocumentReader.readSources(item: JsonObject, at: String): List<ScenarioSource> {
         val sourceArray = arrayAt(item["source"], pointer(at, "source"), "'source'")
         if (sourceArray.isNullOrEmpty()) {
-            addError(pointer(at, "source"), "an item names where its expectation came from: one or more of {\"diff\": \"path:12-20\"}, {\"spec\": \"file#section\"}, {\"pr\": \"quote\"}")
+            addError(pointer(at, "source"), "an item names where its expectation came from: one or more of {\"diff\": \"path:12-20\"}, {\"code\": \"path:12-20\"}, {\"spec\": \"file#section\"}, {\"pr\": \"quote\"}")
         }
         return sourceArray.orEmpty().mapIndexedNotNull { index, source -> readSource(source, "${pointer(at, "source")}/$index") }
     }
@@ -126,8 +126,18 @@ class ScenarioReader(private val vocabulary: ProjectVocabulary) {
     private fun JsonDocumentReader.readSteps(item: JsonObject, at: String, context: StepContext, syntax: StepSyntax): List<ScenarioStep> {
         val multipleActors = (context.actors?.size ?: 0) > 1
         val stepElements = arrayAt(item["steps"], pointer(at, "steps"), "'steps'").orEmpty()
-        if ((stepElements.lastOrNull() as? JsonObject)?.containsKey("until") == true) {
+        val stepIndicesWithUntil = stepElements.indices.filter { (stepElements[it] as? JsonObject)?.containsKey("until") == true }
+        if (stepElements.lastIndex in stepIndicesWithUntil) {
             addError("${pointer(at, "steps")}/${stepElements.lastIndex}/until", "the last step has no next step for its 'until' to wait for, so what it waits for is a check: put it in 'expect'")
+        }
+        if ("hypothesis" in item) {
+            (stepIndicesWithUntil - stepElements.lastIndex).forEach { index ->
+                addWarning(
+                    "${pointer(at, "steps")}/$index/until",
+                    "a probe rarely needs an 'until': each step already waits for the UI to settle after its action, and 'expect' waits for what it checks; " +
+                        "an 'until' that never holds stops the item instead of failing it, so wait only for what the next step needs, never for the value the hypothesis is about",
+                )
+            }
         }
         return stepElements.mapIndexedNotNull { index, step ->
             val stepAt = "${pointer(at, "steps")}/$index"
@@ -165,12 +175,13 @@ class ScenarioReader(private val vocabulary: ProjectVocabulary) {
 
     private fun JsonDocumentReader.readSource(element: JsonElement, at: String): ScenarioSource? {
         val source = objectAt(element, at, "a source") ?: return null
-        checkKeys(source, at, setOf("diff", "spec", "pr"))
+        checkKeys(source, at, setOf("diff", "code", "spec", "pr"))
         if (source.size != 1) {
-            addError(at, "a source has exactly one of 'diff', 'spec' or 'pr'")
+            addError(at, "a source has exactly one of 'diff', 'code', 'spec' or 'pr'")
             return null
         }
         string(source, "diff", at)?.let { return readDiffHunk(it, pointer(at, "diff")) }
+        string(source, "code", at)?.let { return readCodeLocation(it, pointer(at, "code")) }
         string(source, "spec", at)?.let { return ScenarioSource.SpecSection(it) }
         return string(source, "pr", at)?.let(ScenarioSource::PullRequestText)
     }
@@ -185,6 +196,18 @@ class ScenarioReader(private val vocabulary: ProjectVocabulary) {
         val last = match.groupValues[3].takeIf(String::isNotEmpty)?.toInt() ?: first
         if (last < first) addError(at, "the range ends before it starts")
         return ScenarioSource.DiffHunk(path = match.groupValues[1], lines = first..last)
+    }
+
+    private fun JsonDocumentReader.readCodeLocation(text: String, at: String): ScenarioSource.CodeLocation? {
+        val match = CODE_LOCATION_PATTERN.matchEntire(text)
+        if (match == null || match.groupValues[1].isBlank()) {
+            addError(at, "a code source is 'path', 'path:line' or 'path:first-last', with lines counted from 1 in the file as the change leaves it, e.g. 'app/src/Order.kt:40-58'")
+            return null
+        }
+        val first = match.groupValues[2].takeIf(String::isNotEmpty)?.toInt()
+        val lines = first?.let { it..(match.groupValues[3].takeIf(String::isNotEmpty)?.toInt() ?: it) }
+        if (lines?.isEmpty() == true) addError(at, "the range ends before it starts")
+        return ScenarioSource.CodeLocation(path = match.groupValues[1], lines = lines)
     }
 
     private fun JsonDocumentReader.readTestCitation(element: JsonElement, at: String): TestCitation? {
@@ -234,3 +257,4 @@ fun JsonDocumentReader.readActorBinding(actor: JsonObject, at: String): ActorBin
 val SCENARIO_NAMESPACES = setOf("env", "vars", "accounts")
 private val ID_PATTERN = Regex("[a-z0-9][a-z0-9._-]*")
 private val DIFF_HUNK_PATTERN = Regex("(.+):(\\d+)(?:-(\\d+))?")
+private val CODE_LOCATION_PATTERN = Regex("([^:]+)(?::([1-9]\\d*)(?:-([1-9]\\d*))?)?")

@@ -159,7 +159,7 @@ class GetScenarioRunCommand(private val runService: AppQaRunService) : HostMcpCo
     override val description: String =
         "App QA: where a run stands — phase (superseded once a revision run replaced it), the computed verdict, and each item's outcome with its failures, or why it stopped (with every candidate node when a selector was ambiguous) or was blocked; " +
             "actorRebinds, when an actor's session ended during the run, says whether the actor was bound to a new session before the next item that used it; " +
-            "observations lists each step, in items that passed too, whose action on the app's UI changed nothing in its UI tree within the config's steps.feedbackMillis, once however often it occurred: {id, scenario, step, observed, count, items}, where count is how many times and items the scenario/item ids it occurred in; evaluation.json's observations refer to it by id. " +
+            "observations lists each action on the app's UI, in items that passed too, that changed nothing in its UI tree within the config's steps.feedbackMillis, once per scenario however often it occurred and whatever its steps waited for or checked: {id, scenario, action, observed, count, items}, where count is how many times and items the scenario/item ids it occurred in; evaluation.json's observations refer to it by id. " +
             "waitSeconds holds the call until the run finishes or the time is up. The full record is run.json in the run directory."
 
     private val runId by string("The id jetwhale.runScenario returned.")
@@ -195,7 +195,7 @@ class GetScenarioRunCommand(private val runService: AppQaRunService) : HostMcpCo
                     buildJsonObject {
                         put("id", observation.id)
                         put("scenario", observation.scenarioId)
-                        put("step", observation.stepSentence)
+                        put("action", observation.actionSentence)
                         put("observed", observation.observedText)
                         put("count", observation.occurrenceCount)
                         put("items", JsonArray(observation.qualifiedItemIds.map(::JsonPrimitive)))

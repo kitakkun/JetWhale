@@ -70,6 +70,19 @@ class VerdictAndCoverageTest {
     }
 
     @Test
+    fun `a code source covers the hunks of its file that its lines overlap, or all of them when it gives no lines`() {
+        val diffCoverage = DiffCoverage(exclusions = emptyList(), platformRules = PLATFORM_RULES)
+        val hunks = parseUnifiedDiff("--- a/app/Cart.kt\n+++ b/app/Cart.kt\n@@ -1 +1 @@\n-a\n+b\n@@ -40 +40 @@\n-c\n+d\n--- a/app/Dialog.kt\n+++ b/app/Dialog.kt\n@@ -5 +5 @@\n-e\n+f\n@@ -60 +60 @@\n-g\n+h")
+        val scenario = scenarioWithSources("place-order" to ScenarioSource.CodeLocation("app/Cart.kt", 38..42), "close-dialog" to ScenarioSource.CodeLocation("app/Dialog.kt", null))
+        val items = listOf(itemRecord("place-order", ItemOutcome.Passed, platforms = listOf("desktop")), itemRecord("close-dialog", ItemOutcome.Failed, platforms = listOf("desktop")))
+
+        val section = diffCoverage.coverageOf(hunks, items, listOf(scenario), diffBase = null)
+
+        assertEquals(listOf("app/Cart.kt:40-40", "app/Dialog.kt:5-5", "app/Dialog.kt:60-60"), section.covered.map(HunkCoverage::hunk))
+        assertEquals(listOf("app/Cart.kt:1-1"), section.uncovered.map(HunkCoverage::hunk))
+    }
+
+    @Test
     fun `an excluded hunk is listed with the rule that excluded it`() {
         val diffCoverage = DiffCoverage(exclusions = listOf("docs/**"), platformRules = PLATFORM_RULES)
 
@@ -113,12 +126,14 @@ class VerdictAndCoverageTest {
 
     private fun diffOf(vararg paths: String) = paths.joinToString("\n") { path -> "--- a/$path\n+++ b/$path\n@@ -0,0 +1,3 @@\n+a\n+b\n+c" }
 
-    private fun scenario(vararg itemSourcePaths: Pair<String, String>) = Scenario(
+    private fun scenario(vararg itemSourcePaths: Pair<String, String>) = scenarioWithSources(*itemSourcePaths.map { (id, path) -> id to ScenarioSource.DiffHunk(path, 1..3) }.toTypedArray())
+
+    private fun scenarioWithSources(vararg itemSources: Pair<String, ScenarioSource>) = Scenario(
         id = "s",
         title = "s",
         actors = emptyMap(),
-        items = itemSourcePaths.map { (id, path) ->
-            ScenarioItem(id = id, title = id, intent = id, hypothesis = null, sources = listOf(ScenarioSource.DiffHunk(path, 1..3)), given = emptyList(), requires = emptyList(), skip = null, steps = emptyList(), cleanup = emptyList())
+        items = itemSources.map { (id, source) ->
+            ScenarioItem(id = id, title = id, intent = id, hypothesis = null, sources = listOf(source), given = emptyList(), requires = emptyList(), skip = null, steps = emptyList(), cleanup = emptyList())
         },
         coveredByTests = emptyList(),
         unitTestCandidates = emptyList(),

@@ -110,20 +110,20 @@ class MarkdownReport(private val labels: Map<String, String>) {
     }
 
     private fun StringBuilder.appendObservationFinding(observation: RunObservation, category: String, observationEvaluation: ObservationEvaluation) {
-        appendLine("- **${escape(observation.stepSentence)}** `${observation.id}` observed ${occurrenceText(observation.occurrenceCount)} — ${labeledCategory(category)}${observationEvaluation.severity?.let { ", $it" }.orEmpty()}")
+        appendLine("- **${escape(observation.actionSentence)}** `${observation.id}` observed ${occurrenceText(observation.occurrenceCount)} — ${labeledCategory(category)}${observationEvaluation.severity?.let { ", $it" }.orEmpty()}")
         appendLine("  - ${observation.observedText}, in ${observation.qualifiedItemIds.joinToString { "`$it`" }}")
         observationEvaluation.summary.takeIf(String::isNotBlank)?.let { appendLine("  - ${escape(it)}") }
         observationEvaluation.basis.takeIf(List<String>::isNotEmpty)?.let { appendLine("  - basis: ${it.joinToString(transform = ::escape)}") }
     }
 
-    /** Every step, of an item that passed or not, whose action changed nothing on its actor's UI in time, with how the evaluator read it. */
+    /** Every action, in an item that passed or not, that changed nothing on its actor's UI in time, with how the evaluator read it. */
     private fun StringBuilder.appendObservations(observations: List<RunObservation>, evaluation: Evaluation?) {
         if (observations.isEmpty()) return
         val observationEvaluations = evaluation?.observations.orEmpty().associateBy(ObservationEvaluation::id)
         appendLine("### Observations")
         appendLine()
         observations.forEach { observation ->
-            appendLine("- `${observation.id}` `${observation.scenarioId}` step (${escape(observation.stepSentence)}): ${observation.observedText}; ${occurrenceText(observation.occurrenceCount)}, in ${observation.qualifiedItemIds.joinToString { "`$it`" }}")
+            appendLine("- `${observation.id}` `${observation.scenarioId}` action (${escape(observation.actionSentence)}): ${observation.observedText}; ${occurrenceText(observation.occurrenceCount)}, in ${observation.qualifiedItemIds.joinToString { "`$it`" }}")
             observationEvaluations[observation.id]?.let { observationEvaluation ->
                 val category = observationEvaluation.category
                 appendLine(if (category != null) "  - evaluated: ${labeledCategory(category)}, under Findings" else "  - evaluated: no finding — ${escape(observationEvaluation.summary)}")

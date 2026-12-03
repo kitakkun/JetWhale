@@ -162,6 +162,7 @@ class ScenarioReaderTest {
 
         assertEquals(2 to 1_000L, step.actionRunCount to step.expectations.single().holdMillis)
         assertEquals(listOf("clicks [tag=cancel] 2 times", "expect [tag=status] shows \"Cancelled\", held for 1 s"), ScenarioPlanRenderer(includesActorNames = false).renderStep(step))
+        assertEquals("clicks [tag=cancel] 2 times", ScenarioPlanRenderer(includesActorNames = false).actionSentence(step))
     }
 
     @Test
@@ -188,6 +189,58 @@ class ScenarioReaderTest {
         assertEquals("/items/0/steps/0/until", error.at)
         assertContains(error.message, "put it in 'expect'")
         assertEquals(emptyList(), earlierStepReading.errors)
+    }
+
+    @Test
+    fun `an until in a probe is a warning, not an error, and an item that confirms the change gets none`() {
+        val itemWithUntil = validItem().replace("\"has\": {\"text\": \"Cancelled\"}", "\"has\": {\"text\": \"Cancelled\"}, \"hold\": 1000")
+            .replace("\"steps\": [", "\"steps\": [{\"do\": {\"node\": {\"testTag\": \"open\"}, \"action\": \"Click\"}, \"until\": {\"node\": {\"testTag\": \"cancel\"}}}, ")
+        val probeWithUntil = itemWithUntil.replace("\"intent\": \"Cancelling shows Cancelled.\",", "\"intent\": \"Cancelling shows Cancelled.\", \"hypothesis\": \"A second cancel tap charges a fee.\",")
+
+        val probeReading = reader.read(Json.parseToJsonElement(scenarioJson(items = probeWithUntil)))
+        val confirmingReading = reader.read(Json.parseToJsonElement(scenarioJson(items = itemWithUntil)))
+
+        assertNotNull(probeReading.value)
+        val warning = probeReading.warnings.single()
+        assertEquals("/items/0/steps/0/until", warning.at)
+        assertContains(warning.message, "stops the item instead of failing it")
+        assertEquals(emptyList(), confirmingReading.warnings)
+    }
+
+    @Test
+    fun `an until on a probe's last step is only the error that puts it in expect`() {
+        val probeWithUntilOnLastStep = validItem().replace("\"intent\": \"Cancelling shows Cancelled.\",", "\"intent\": \"Cancelling shows Cancelled.\", \"hypothesis\": \"A second cancel tap charges a fee.\",")
+            .replace("\"expect\": [", "\"until\": {\"node\": {\"testTag\": \"status\"}}, \"expect\": [")
+            .replace("\"has\": {\"text\": \"Cancelled\"}", "\"has\": {\"text\": \"Cancelled\"}, \"hold\": 1000")
+
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = probeWithUntilOnLastStep)))
+
+        assertEquals(listOf("/items/0/steps/0/until"), reading.errors.map(DocumentProblem::at))
+        assertEquals(emptyList(), reading.warnings)
+    }
+
+    @Test
+    fun `a code source reads as a whole file or lines of it`() {
+        val item = validItem().replace("[{\"diff\": \"app/src/Order.kt:10-20\"}]", "[{\"code\": \"app/src/Order.kt\"}, {\"code\": \"app/src/Order.kt:12-20\"}, {\"code\": \"app/src/Order.kt:7\"}]")
+
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = item)))
+
+        assertEquals(
+            listOf(ScenarioSource.CodeLocation("app/src/Order.kt", null), ScenarioSource.CodeLocation("app/src/Order.kt", 12..20), ScenarioSource.CodeLocation("app/src/Order.kt", 7..7)),
+            assertNotNull(reading.value).items.single().sources,
+        )
+    }
+
+    @Test
+    fun `a code source without a path, with a line 0, a dangling colon or a range that ends before it starts is refused`() {
+        val item = validItem().replace(
+            "[{\"diff\": \"app/src/Order.kt:10-20\"}]",
+            "[{\"code\": \"\"}, {\"code\": \" \"}, {\"code\": \":12\"}, {\"code\": \"app/src/Order.kt:0\"}, {\"code\": \"app/src/Order.kt:\"}, {\"code\": \"app/src/Order.kt:20-12\"}]",
+        )
+
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = item)))
+
+        assertEquals((0..5).map { "/items/0/source/$it/code" }, reading.errors.map(DocumentProblem::at))
     }
 
     private fun scenarioJson(items: String) = """{"formatVersion": 1, "id": "orders", "title": "Orders", "items": [$items]}"""

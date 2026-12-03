@@ -104,6 +104,12 @@ sealed interface ScenarioSource {
     /** Lines of a file on the new side of the diff; for a file the change deletes, on the old side. */
     data class DiffHunk(val path: String, val lines: IntRange) : ScenarioSource
 
+    /**
+     * Code the item exercises: lines of a file as the change leaves it, or the whole file when [lines]
+     * is null.
+     */
+    data class CodeLocation(val path: String, val lines: IntRange?) : ScenarioSource
+
     /** A spec section, as `file#section`. */
     data class SpecSection(val ref: String) : ScenarioSource
 

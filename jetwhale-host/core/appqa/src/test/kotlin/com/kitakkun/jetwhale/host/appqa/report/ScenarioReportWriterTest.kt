@@ -119,6 +119,7 @@ class ScenarioReportWriterTest {
         index = 0,
         on = "app",
         sentence = "clicks [tag=add]",
+        actionSentence = "clicks [tag=add]",
         startedAtEpochMillis = 0,
         endedAtEpochMillis = 1,
         outcome = StepOutcome.Passed,

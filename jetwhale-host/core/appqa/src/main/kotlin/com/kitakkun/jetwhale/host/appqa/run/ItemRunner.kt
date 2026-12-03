@@ -238,6 +238,7 @@ fun pendingItemRecord(scenarioId: String, item: ScenarioItem, plan: List<String>
 
 fun sourceLabel(source: ScenarioSource): String = when (source) {
     is ScenarioSource.DiffHunk -> "diff ${source.path}:${source.lines.first}-${source.lines.last}"
+    is ScenarioSource.CodeLocation -> "code ${source.path}" + source.lines?.let { ":${it.first}-${it.last}" }.orEmpty()
     is ScenarioSource.SpecSection -> "spec ${source.ref}"
     is ScenarioSource.PullRequestText -> "pr \"${source.quote}\""
 }

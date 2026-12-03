@@ -107,9 +107,10 @@ private val C_ESCAPED_CHARS = mapOf('a' to '\u0007', 'b' to '\b', 'f' to '\u000c
 
 /**
  * Decides, hunk by hunk, whether the run verified the change: a hunk is covered when an item that
- * cites it reached a verdict on a platform the hunk's code runs on. Hunks the config's path rules
- * exclude, and those an existing unit test covers, are listed apart with the rule or the test. A
- * deleted file's hunks count like any other: removing code changes behavior too.
+ * cites it reached a verdict on a platform the hunk's code runs on. An item cites a hunk with a `diff`
+ * source on lines of it, or with a `code` source on its file that gives no lines or lines of it. Hunks
+ * the config's path rules exclude, and those an existing unit test covers, are listed apart with the
+ * rule or the test. A deleted file's hunks count like any other: removing code changes behavior too.
  */
 class DiffCoverage(
     private val exclusions: List<String>,
@@ -137,7 +138,15 @@ class DiffCoverage(
     private fun classify(hunk: DiffHunk, items: List<ItemRecord>, sourcesByItem: Map<String, List<ScenarioSource>>, citations: List<TestCitation>): HunkVerdict {
         exclusions.firstOrNull { globMatches(it, hunk.path) }?.let { return HunkVerdict(HunkKind.Excluded, "excluded by '$it'") }
         citations.firstOrNull { it.source.path == hunk.path && it.source.lines.overlaps(hunk.lines) }?.let { return HunkVerdict(HunkKind.CoveredByTest, it.test) }
-        val citing = items.filter { item -> sourcesByItem[item.qualifiedId].orEmpty().any { it is ScenarioSource.DiffHunk && it.path == hunk.path && it.lines.overlaps(hunk.lines) } }
+        val citing = items.filter { item ->
+            sourcesByItem[item.qualifiedId].orEmpty().any { source ->
+                when (source) {
+                    is ScenarioSource.DiffHunk -> source.path == hunk.path && source.lines.overlaps(hunk.lines)
+                    is ScenarioSource.CodeLocation -> source.path == hunk.path && source.lines?.overlaps(hunk.lines) != false
+                    is ScenarioSource.SpecSection, is ScenarioSource.PullRequestText -> false
+                }
+            }
+        }
         val platforms = platformRules.first { globMatches(it.glob, hunk.path) }.platforms
         val verifying = citing.filter { it.outcome in VERDICT_OUTCOMES && ("*" in platforms || it.platforms.any(platforms::contains)) }
         return when {

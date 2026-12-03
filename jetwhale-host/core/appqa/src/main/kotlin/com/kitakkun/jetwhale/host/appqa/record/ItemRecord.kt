@@ -106,6 +106,7 @@ enum class StepOutcome {
 
 /**
  * @property sentence The step as the plan renders it.
+ * @property actionSentence The step's action alone, as [sentence] begins; null when the step takes none.
  * @property failures For a failed step, each expectation that did not hold: what it wanted and what
  *   it saw.
  * @property stop For a stopped step, why the runner could not go on.
@@ -122,6 +123,7 @@ data class StepRecord(
     val index: Int,
     val on: String,
     val sentence: String,
+    val actionSentence: String?,
     val startedAtEpochMillis: Long,
     val endedAtEpochMillis: Long?,
     val outcome: StepOutcome,

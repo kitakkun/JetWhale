@@ -85,6 +85,7 @@ class StepExecutor(
                 index = index,
                 on = binding.actorOf(step.on),
                 sentence = plan.stepSentence(step),
+                actionSentence = plan.actionSentence(step),
                 startedAtEpochMillis = timeWindow.startedAtEpochMillis,
                 endedAtEpochMillis = System.currentTimeMillis(),
                 outcome = progress.outcome,

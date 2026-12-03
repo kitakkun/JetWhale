@@ -1,6 +1,7 @@
 package com.kitakkun.jetwhale.host.appqa
 
 import com.kitakkun.jetwhale.host.appqa.mcp.GetScenarioRunCommand
+import com.kitakkun.jetwhale.host.appqa.record.HunkCoverage
 import com.kitakkun.jetwhale.host.appqa.record.ItemOutcome
 import com.kitakkun.jetwhale.host.appqa.record.ItemRecord
 import com.kitakkun.jetwhale.host.appqa.record.RunPhase
@@ -125,12 +126,29 @@ class AppQaRunServiceTest {
         assertEquals(
             Json.parseToJsonElement(
                 """
-                [{"id": "obs-1", "scenario": "orders", "step": "app clicks [tag=order-status]; expect app's [tag=order-status] is shown",
+                [{"id": "obs-1", "scenario": "orders", "action": "app clicks [tag=order-status]",
                   "observed": "no visible response; app's UI tree did not change within 100 ms", "count": 1, "items": ["orders/status-shows"]}]
                 """.trimIndent(),
             ),
             summary.getValue("observations"),
         )
+    }
+
+    @Test
+    fun `a committed item that cites code covers the hunks of the change its lines overlap, in the report of a run it ran in`() = runBlocking<Unit> {
+        val project = AppQaProject(Files.createTempDirectory("jetwhale-app-qa-run-service-test"))
+        Files.createDirectories(project.appQaDirectory)
+        Files.writeString(project.configFile, """{"formatVersion": 1, "steps": {"uiQuietMillis": 0}}""")
+        Files.writeString(Files.createDirectories(project.scenariosDirectory).resolve("orders.json"), scenarioJson(statusTestTag = "order-status").replace("{\"pr\": \"x\"}", "{\"code\": \"app/OrderScreen.kt:10-20\"}"))
+        val runService = appQaRunService()
+        val start = assertIs<RunStart.Started>(runService.startRun(ordersRunRequest(project, previousRunDirectory = null)))
+        runService.awaitRun(start.runId, waitMillis = 30_000)
+        val diffFile = Files.writeString(project.projectDirectory.resolve("change.diff"), "--- a/app/OrderScreen.kt\n+++ b/app/OrderScreen.kt\n@@ -15 +15 @@\n-a\n+b\n@@ -40 +40 @@\n-c\n+d\n")
+
+        val coverage = runService.renderReport(start.runDirectory, diffFile, diffBase = "main").record.coverage
+
+        assertEquals(listOf("app/OrderScreen.kt:15-15"), coverage?.covered?.map(HunkCoverage::hunk))
+        assertEquals(listOf("app/OrderScreen.kt:40-40"), coverage?.uncovered?.map(HunkCoverage::hunk))
     }
 
     /** A project whose committed orders scenario expects a tag the app does not show, so a run of it waits for evaluation. */

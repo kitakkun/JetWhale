@@ -14,9 +14,9 @@ import kotlin.test.assertEquals
 
 class RunObservationTest {
     @Test
-    fun `a step that drew an observation in several items and attempts is one observation, counted, with each item once`() {
-        val addToCartStep = stepRecord(index = 0, sentence = "clicks [tag=add]", noVisibleResponseWithinMillis = 500)
-        val placeOrderStep = stepRecord(index = 1, sentence = "clicks [tag=place-order]", noVisibleResponseWithinMillis = 500)
+    fun `an action that drew an observation in several items and attempts is one observation, counted, with each item once`() {
+        val addToCartStep = stepRecord(index = 0, actionSentence = "clicks [tag=add]", noVisibleResponseWithinMillis = 500)
+        val placeOrderStep = stepRecord(index = 1, actionSentence = "clicks [tag=place-order]", noVisibleResponseWithinMillis = 500)
         val runRecord = runRecord(
             itemRecord("total", ItemOutcome.Failed, attemptRecord(1, addToCartStep), attemptRecord(2, addToCartStep)),
             itemRecord("order", ItemOutcome.Passed, attemptRecord(1, addToCartStep, placeOrderStep)),
@@ -27,16 +27,28 @@ class RunObservationTest {
 
         assertEquals(
             listOf(
-                RunObservation(id = "obs-1", scenarioId = "cart", actor = "app", stepSentence = "clicks [tag=add]", noVisibleResponseWithinMillis = 500, occurrenceCount = 3, qualifiedItemIds = listOf("cart/total", "cart/order")),
-                RunObservation(id = "obs-2", scenarioId = "cart", actor = "app", stepSentence = "clicks [tag=place-order]", noVisibleResponseWithinMillis = 500, occurrenceCount = 1, qualifiedItemIds = listOf("cart/order")),
+                RunObservation(id = "obs-1", scenarioId = "cart", actor = "app", actionSentence = "clicks [tag=add]", noVisibleResponseWithinMillis = 500, occurrenceCount = 3, qualifiedItemIds = listOf("cart/total", "cart/order")),
+                RunObservation(id = "obs-2", scenarioId = "cart", actor = "app", actionSentence = "clicks [tag=place-order]", noVisibleResponseWithinMillis = 500, occurrenceCount = 1, qualifiedItemIds = listOf("cart/order")),
             ),
             observations,
         )
     }
 
     @Test
-    fun `the same step in another scenario is another observation`() {
-        val addToCartStep = stepRecord(index = 0, sentence = "clicks [tag=add]", noVisibleResponseWithinMillis = 500)
+    fun `one action followed by different waits and checks is one observation, named by the action alone`() {
+        val addToCartWaitingForLine = stepRecord(index = 0, actionSentence = "clicks [tag=add]", noVisibleResponseWithinMillis = 500).copy(sentence = "clicks [tag=add]; wait until [tag=cart-line] is shown")
+        val addToCartExpectingTotal = addToCartWaitingForLine.copy(sentence = "clicks [tag=add]; expect [tag=total] is shown")
+        val runRecord = runRecord(
+            itemRecord("line", ItemOutcome.Passed, attemptRecord(1, addToCartWaitingForLine)),
+            itemRecord("total", ItemOutcome.Passed, attemptRecord(1, addToCartExpectingTotal)),
+        )
+
+        assertEquals(listOf(Triple("obs-1", "clicks [tag=add]", listOf("cart/line", "cart/total"))), runRecord.observations().map { Triple(it.id, it.actionSentence, it.qualifiedItemIds) })
+    }
+
+    @Test
+    fun `the same action in another scenario is another observation`() {
+        val addToCartStep = stepRecord(index = 0, actionSentence = "clicks [tag=add]", noVisibleResponseWithinMillis = 500)
         val runRecord = runRecord(
             itemRecord("total", ItemOutcome.Passed, attemptRecord(1, addToCartStep)),
             itemRecord("total", ItemOutcome.Passed, attemptRecord(1, addToCartStep)).copy(scenarioId = "wishlist"),
@@ -87,10 +99,11 @@ class RunObservationTest {
 
     private fun attemptRecord(number: Int, vararg steps: StepRecord) = AttemptRecord(attempt = number, startedAtEpochMillis = 0, endedAtEpochMillis = 1, states = emptyList(), steps = steps.toList())
 
-    private fun stepRecord(index: Int, sentence: String, noVisibleResponseWithinMillis: Long?) = StepRecord(
+    private fun stepRecord(index: Int, actionSentence: String, noVisibleResponseWithinMillis: Long?) = StepRecord(
         index = index,
         on = "app",
-        sentence = sentence,
+        sentence = actionSentence,
+        actionSentence = actionSentence,
         startedAtEpochMillis = 0,
         endedAtEpochMillis = 1,
         outcome = StepOutcome.Passed,
