@@ -90,8 +90,9 @@ by an item that ran on a platform its source set builds for. Hunks under the con
 paths are listed apart, each with the rule that excluded it.
 
 The report's findings are every failed or flaky item, and every item the evaluator categorized or
-the supervisor disputed, whatever its outcome. Its observations list the steps whose action left the
-app's UI unchanged for `steps.feedbackMillis` (500 ms by default), in passed items too.
+the supervisor disputed, whatever its outcome, and every observation the evaluator categorized. Its
+observations list, once each with how often it happened, the steps whose action left the app's UI
+unchanged for `steps.feedbackMillis` (500 ms by default), in passed items too.
 
 ## In the host
 
@@ -113,7 +114,7 @@ From an agent, through the host's MCP server:
 | `jetwhale.runScenario` | Runs scenario files or directories (`paths`) as one run |
 | `jetwhale.getScenarioRun`, `jetwhale.cancelScenarioRun` | Follows or stops a run |
 | `jetwhale.renderScenarioReport` | Writes `report.md`, and the HTML report when the config's `report.outputs` include `html` or `zip`; returns the problems in the agents' files |
-| `jetwhale.keepScenarioItems` | Keeps passed items of a run in `scenarios/` as regression checks |
+| `jetwhale.keepScenarioItems` | Keeps passed items of a run in `scenarios/` as regression checks, and with `writeRevisions` writes revisions of kept items there |
 
 These tools are in the **App QA** permission group, on by default. A config's commands run only
 with **Run project commands**, which is off by default.

@@ -17,7 +17,7 @@ You categorize the findings of one JetWhale app QA run. Verdicts stay as the run
 - `unspecified-behavior`;
 - `ux-concern`: works as specified, but badly.
 
-A probe (an item with a `hypothesis`) that crashed the app, lost or duplicated data, or left the UI stuck is a `bug` even where no spec speaks. An observation of no visible response may be a `ux-concern`, even in an item that passed.
+A probe (an item with a `hypothesis`) that crashed the app, lost or duplicated data, or left the UI stuck is a `bug` even where no spec speaks. Weigh each observation too, by its id, under `observations`: a category when it is a finding, often `ux-concern`, even in an item that passed; otherwise none, with a summary of why not.
 
 A disputed item takes a category by the same rules; the supervisor's reason is a lead, not evidence of intent. Describe only steps the item's records show, cite as `basis` only what the run's records or the repository show, and give a `confidence`. What you cannot settle goes in `assumptions`.
 

@@ -31,7 +31,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["diff", "test"],
-        "properties": { "diff": { "$ref": "#/$defs/diffHunk" }, "test": { "type": "string", "description": "path#testName" } }
+        "properties": { "diff": { "$ref": "#/$defs/diffHunk" }, "test": { "$ref": "#/$defs/text", "description": "path#testName" } }
       }
     },
     "unitTestCandidates": {
@@ -148,7 +148,7 @@
       "properties": {
         "on": { "$ref": "#/$defs/actorReference" },
         "do": { "$ref": "#/$defs/action" },
-        "until": { "$ref": "#/$defs/condition", "properties": { "hold": false } },
+        "until": { "$ref": "#/$defs/condition", "properties": { "hold": false }, "description": "Waits for what the next step needs; refused on an item's last step, whose check belongs in expect." },
         "expect": { "type": "array", "items": { "$ref": "#/$defs/condition" } },
         "capture": { "type": "array", "items": { "$ref": "#/$defs/capture" } },
         "timeoutMillis": { "type": "integer", "minimum": 1, "maximum": 600000 },
@@ -234,7 +234,7 @@
       "required": ["url"],
       "properties": {
         "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"], "description": "Default GET." },
-        "url": { "$ref": "#/$defs/template" },
+        "url": { "$ref": "#/$defs/template", "pattern": "\\S" },
         "headers": { "type": "object", "additionalProperties": { "$ref": "#/$defs/template" } },
         "body": {},
         "timeoutMillis": { "type": "integer", "minimum": 1, "description": "Default 30000 in a step; in an op, the op's timeoutMillis, else 6 × the config's steps.timeoutMillis." }
