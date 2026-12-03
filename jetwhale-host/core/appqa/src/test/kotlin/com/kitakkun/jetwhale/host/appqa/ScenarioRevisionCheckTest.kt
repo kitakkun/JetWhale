@@ -32,6 +32,18 @@ class ScenarioRevisionCheckTest {
     }
 
     @Test
+    fun `removing an action, or changing what it does, is rejected`() {
+        val withoutTheClick = original.replace("{\"do\": {\"node\": {\"text\": \"Go\"}, \"action\": \"Click\"}, \"expect\"", "{\"expect\"")
+        val longClickInstead = original.replace("\"action\": \"Click\"", "\"action\": \"LongClick\"")
+
+        for (revised in listOf(withoutTheClick, longClickInstead)) {
+            val problems = check.problemsOf(Json.parseToJsonElement(original), Json.parseToJsonElement(revised))
+
+            assertTrue(problems.any { "an action ('do')" in it.message }, "$revised: $problems")
+        }
+    }
+
+    @Test
     fun `changing an expect is rejected`() {
         val revised = original.replace("\"testTag\": \"done\"", "\"testTag\": \"anything\"")
 
@@ -47,7 +59,7 @@ class ScenarioRevisionCheckTest {
 
         val problems = check.problemsOf(Json.parseToJsonElement(originalWithTwoActors), Json.parseToJsonElement(revised))
 
-        assertEquals(listOf("/items/0/steps"), problems.map(DocumentProblem::at))
+        assertTrue(problems.any { "an 'expect'" in it.message }, problems.toString())
     }
 
     @Test
@@ -59,7 +71,7 @@ class ScenarioRevisionCheckTest {
 
         val problems = check.problemsOf(Json.parseToJsonElement(originalWithOp), Json.parseToJsonElement(revised))
 
-        assertEquals(listOf("/items/0/steps"), problems.map(DocumentProblem::at))
+        assertTrue(problems.any { "an 'expect'" in it.message }, problems.toString())
     }
 
     @Test
@@ -81,7 +93,7 @@ class ScenarioRevisionCheckTest {
         val revisedRenamingTheActor = originalWithOneActor.replace("\"alice\"", "\"bob\"")
 
         assertEquals(emptyList(), check.problemsOf(Json.parseToJsonElement(originalWithOneActor), Json.parseToJsonElement(revisedNamingTheActor)))
-        assertEquals(listOf("/items/0/steps"), check.problemsOf(Json.parseToJsonElement(originalWithOneActor), Json.parseToJsonElement(revisedRenamingTheActor)).map(DocumentProblem::at))
+        assertTrue(check.problemsOf(Json.parseToJsonElement(originalWithOneActor), Json.parseToJsonElement(revisedRenamingTheActor)).any { "an 'expect'" in it.message })
     }
 
     @Test

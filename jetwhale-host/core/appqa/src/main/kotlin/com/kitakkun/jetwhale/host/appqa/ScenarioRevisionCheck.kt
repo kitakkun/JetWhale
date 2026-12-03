@@ -9,9 +9,10 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Checks that a supervisor's revision of a scenario changes only how an item is reached: its
- * selectors, waits, timeouts and inserted navigation steps. What it checks (`expect`), where that
- * came from (`source`), where it starts (`given`) and whether it runs at all (`requires`, `skip`)
- * stay as written, as do the items themselves.
+ * selectors, timeouts and inserted navigation steps. What it does (each `do`), what it waits for
+ * (each `until`), what it checks (`expect`), where that came from (`source`), where it starts
+ * (`given`) and whether it runs at all (`requires`, `skip`) stay as written, as do the items
+ * themselves.
  */
 class ScenarioRevisionCheck {
     fun problemsOf(original: JsonElement, revised: JsonElement): List<DocumentProblem> {
@@ -31,26 +32,30 @@ class ScenarioRevisionCheck {
         if (expectationsOf(original) != expectationsOf(revised)) {
             add(DocumentProblem("/items/${revised.index}/steps", "a revision cannot change, add or remove an 'expect' of item '$id'; report a wrong expectation as disputed instead"))
         }
-        if (!keepsWhatUntilsWaitFor(original, revised)) {
+        if (!keepsOriginalPartsInOrder(original, revised, IndexedItem::waitedForBy)) {
             add(DocumentProblem("/items/${revised.index}/steps", "a revision cannot change what an 'until' of item '$id' waits for, only its selector; an inserted step without 'expect' may wait for something new"))
+        }
+        if (!keepsOriginalPartsInOrder(original, revised, IndexedItem::actionOf)) {
+            add(DocumentProblem("/items/${revised.index}/steps", "a revision cannot remove or change an action ('do') of item '$id', only its selector; an inserted step without 'expect' may act"))
         }
     }
 
     /**
-     * Each original `until`, without its selector, has to appear in the revision in the same order.
-     * Any other `until` in the revision must belong to an inserted step with no `expect`.
+     * Each part [partOf] takes from an original step, such as what its `until` waits for, has to
+     * appear in the revision in the same order. Any other such part in the revision must belong to an
+     * inserted step with no `expect`.
      */
-    private fun keepsWhatUntilsWaitFor(original: IndexedItem, revised: IndexedItem): Boolean {
-        val originalWaits = original.steps.mapNotNull(original::waitedForBy)
-        var matchedWaitCount = 0
+    private fun keepsOriginalPartsInOrder(original: IndexedItem, revised: IndexedItem, partOf: IndexedItem.(JsonObject) -> JsonElement?): Boolean {
+        val originalParts = original.steps.mapNotNull { original.partOf(it) }
+        var matchedPartCount = 0
         for (step in revised.steps) {
-            val waitedFor = revised.waitedForBy(step) ?: continue
+            val part = revised.partOf(step) ?: continue
             when {
-                matchedWaitCount < originalWaits.size && waitedFor == originalWaits[matchedWaitCount] -> matchedWaitCount++
+                matchedPartCount < originalParts.size && part == originalParts[matchedPartCount] -> matchedPartCount++
                 step["expect"] != null -> return false
             }
         }
-        return matchedWaitCount == originalWaits.size
+        return matchedPartCount == originalParts.size
     }
 
     /** @property defaultActor The actor a step that names none runs on: the scenario's only actor, else [DEFAULT_ACTOR]. */
@@ -59,6 +64,9 @@ class ScenarioRevisionCheck {
 
         /** [condition] with the actor it is checked on spelled out: when it names none, [step]'s actor. */
         fun conditionWithActorOf(step: JsonObject, condition: JsonElement): JsonElement = if (condition is JsonObject && "on" !in condition) JsonObject(condition + ("on" to (step["on"] ?: defaultActor))) else condition
+
+        /** What [step]'s action does and on which actor, with its node selector left out; null when it has none. */
+        fun actionOf(step: JsonObject): JsonElement? = step["do"]?.let { action -> if (action is JsonObject) JsonObject(action - "node" + ("on" to (step["on"] ?: defaultActor))) else action }
 
         /** What [step]'s `until` waits for, with its node selector left out; null when it has none. */
         fun waitedForBy(step: JsonObject): JsonElement? = step["until"]?.let { conditionWithActorOf(step, it) }?.let { until -> if (until is JsonObject) JsonObject(until - "node") else until }
