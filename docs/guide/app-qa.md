@@ -50,14 +50,14 @@ else it is the value of a reference field: `on`, `state`, `op`.
 }
 ```
 
-`loggedIn` and `alice` are examples of a project's own vocabulary, not built-ins. A step's `expect`
-is polled until it holds or the step's time runs out; `until` only waits for what the next step
-needs.
+`loggedIn` and `alice` are examples of a project's own vocabulary, not built-ins. After an action
+the runner waits for the UI to settle, then polls a step's `expect` until it holds or the step's
+time runs out; `until` only waits for what the next step needs.
 
 | Part | Choices |
 |---|---|
-| `do` | `node` + `action` (a Semantics node action), `tap`, `swipe`, `typeText`, `pressButton` (Mirror), `tool` (any plugin MCP tool), `op`, `http` |
-| `until`, `expect` | `node` (with `has` or `absent`), `request`, `op`, `tool` or `evidence` with a JSON Pointer `path` and `equals`, `contains` or `exists` |
+| `do` | `node` + `action` (a Semantics node action), `tap`, `swipe`, `typeText`, `pressButton` (Mirror), `tool` (any plugin MCP tool), `op`, `http`; `repeat` runs it 2–20 times back to back |
+| `until`, `expect` | `node` (with `has` or `absent`), `request`, `op`, `tool` or `evidence` with a JSON Pointer `path` and `equals`, `contains` or `exists`; in `expect`, `hold` keeps it holding that many ms |
 | `source` | `diff` (`path:first-last` on the new side, or the old side for a file the change deletes), `spec` (`file#section`), `pr` (words from the PR or an issue) |
 | References | `${env.NAME}`, `${vars.name}` (from `capture`), `${args.name}` (inside states and ops), `${accounts.name.field}` |
 | Built-ins | states `jetwhale.launchApp`, `jetwhale.clearAppData` (Android, through adb) |
@@ -110,7 +110,8 @@ From an agent, through the host's MCP server:
 | `jetwhale.validateScenario` | Checks a scenario file or directory (`path`), or one given inline (`scenario` with `project`) |
 | `jetwhale.runScenario` | Runs scenario files or directories (`paths`) as one run |
 | `jetwhale.getScenarioRun`, `jetwhale.cancelScenarioRun` | Follows or stops a run |
-| `jetwhale.renderScenarioReport` | Writes `report.md`, and the HTML report when the config's `report.outputs` include `html` or `zip` |
+| `jetwhale.renderScenarioReport` | Writes `report.md`, and the HTML report when the config's `report.outputs` include `html` or `zip`; returns the problems in the agents' files |
+| `jetwhale.keepScenarioItems` | Keeps passed items of a run in `scenarios/` as regression checks |
 
 These tools are in the **App QA** permission group, on by default. A config's commands run only
 with **Run project commands**, which is off by default.

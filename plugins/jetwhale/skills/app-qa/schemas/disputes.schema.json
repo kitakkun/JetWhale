@@ -16,7 +16,7 @@
         "required": ["id", "reason"],
         "properties": {
           "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$", "description": "scenario/item" },
-          "reason": { "type": "string", "description": "The supervisor's reply after 'disputed:'." },
+          "reason": { "type": "string", "pattern": "\\S", "description": "The supervisor's reply after 'disputed:'." },
           "attempt": { "type": "integer", "minimum": 1 }
         }
       }

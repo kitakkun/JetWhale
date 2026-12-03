@@ -18,8 +18,9 @@
         "unevaluatedProperties": false
       }
     },
-    "session": { "type": "object", "additionalProperties": false, "properties": { "waitMillis": { "type": "integer", "minimum": 1, "description": "How long --app-qa-run waits for every actor's session, and preflight for a session after launching the app or an adb reverse. Default 120000." } } },
-    "steps": { "type": "object", "additionalProperties": false, "properties": { "timeoutMillis": { "type": "integer", "minimum": 1, "description": "A step's timeout unless it sets its own, given to each of its action, wait and expectations. Default 5000; 6 × it is an HTTP op's default." } } },
+    "session": { "type": "object", "additionalProperties": false, "properties": { "waitMillis": { "type": "integer", "minimum": 1, "description": "How long --app-qa-run waits for every actor's session. Default 120000." } } },
+    "steps": { "type": "object", "additionalProperties": false, "properties": { "timeoutMillis": { "type": "integer", "minimum": 1, "description": "A step's timeout unless it sets its own, given to each of its action, wait and expectations. Default 5000; 6 × it is an HTTP op's default." },
+        "uiQuietMillis": { "type": "integer", "minimum": 0, "description": "After an action, how long the node tree has to stay unchanged before the next selector or check, within the step's timeout. 0 settles after one look. Default 300." } } },
     "capabilities": { "type": "array", "items": { "type": "string" }, "description": "Capabilities this environment declares, such as platform:android. A declared platform stands only for actors whose app reports none." },
     "accounts": {
       "description": "Test accounts by name; values may reference ${env.NAME}. Read as ${accounts.name.field}.",
@@ -50,7 +51,7 @@
               ]
             }
           },
-          "check": { "$ref": "scenario.schema.json#/$defs/condition", "properties": { "on": false }, "description": "Holds once the state is reached, on the actor reaching it." }
+          "check": { "$ref": "scenario.schema.json#/$defs/condition", "properties": { "on": false, "hold": false }, "description": "Holds once the state is reached, on the actor reaching it." }
         }
       }
     },
@@ -78,7 +79,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "timeoutMillis": { "type": "integer", "minimum": 1, "description": "Bounds the actor checks. Default 60000." },
+        "timeoutMillis": { "type": "integer", "minimum": 1, "description": "The budget, across scenarios, for preflight's fixes for actors without a session (adb reverse, launching the app) and the waits for their apps after them. Default 60000." },
         "ops": { "type": "array", "items": { "$ref": "scenario.schema.json#/$defs/opCall" }, "description": "Project health checks, such as a backend's; each gets 5 s." },
         "checks": { "$ref": "#/$defs/switches", "description": "By check name or prefix: actors:<scenarioId>, plugin:<pluginId>@<actor>, op:<name>, env, host:<name>, runDirectory." }
       }

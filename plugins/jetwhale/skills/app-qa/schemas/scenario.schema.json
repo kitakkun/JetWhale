@@ -145,7 +145,7 @@
       "properties": {
         "on": { "$ref": "#/$defs/actorReference" },
         "do": { "$ref": "#/$defs/action" },
-        "until": { "$ref": "#/$defs/condition" },
+        "until": { "$ref": "#/$defs/condition", "properties": { "hold": false } },
         "expect": { "type": "array", "items": { "$ref": "#/$defs/condition" } },
         "capture": { "type": "array", "items": { "$ref": "#/$defs/capture" } },
         "timeoutMillis": { "type": "integer", "minimum": 1, "maximum": 600000 },
@@ -182,7 +182,8 @@
             "text": { "$ref": "#/$defs/template" },
             "index": { "type": "integer" },
             "scrollX": { "type": "integer" },
-            "scrollY": { "type": "integer" }
+            "scrollY": { "type": "integer" },
+            "repeat": { "$ref": "#/$defs/repeat" }
           },
           "allOf": [
             { "if": { "properties": { "action": { "enum": ["SetText", "InsertText"] } } }, "then": { "required": ["text"] } },
@@ -194,6 +195,7 @@
           "additionalProperties": false,
           "required": ["tap"],
           "properties": {
+            "repeat": { "$ref": "#/$defs/repeat" },
             "tap": {
               "oneOf": [
                 { "type": "object", "additionalProperties": false, "required": ["node"], "properties": { "node": { "$ref": "#/$defs/selector" } } },
@@ -207,6 +209,7 @@
           "additionalProperties": false,
           "required": ["swipe"],
           "properties": {
+            "repeat": { "$ref": "#/$defs/repeat" },
             "swipe": {
               "type": "object",
               "additionalProperties": false,
@@ -215,11 +218,11 @@
             }
           }
         },
-        { "type": "object", "additionalProperties": false, "required": ["typeText"], "properties": { "typeText": { "$ref": "#/$defs/template" } } },
-        { "type": "object", "additionalProperties": false, "required": ["pressButton"], "properties": { "pressButton": { "type": "string", "description": "Home, Back, Recents, Power, VolumeUp or VolumeDown, through Mirror." } } },
-        { "type": "object", "additionalProperties": false, "required": ["tool"], "properties": { "tool": { "type": "string" }, "arguments": { "type": "object" } } },
-        { "$ref": "#/$defs/opCall" },
-        { "type": "object", "additionalProperties": false, "required": ["http"], "properties": { "http": { "$ref": "#/$defs/http" } } }
+        { "type": "object", "additionalProperties": false, "required": ["typeText"], "properties": { "repeat": { "$ref": "#/$defs/repeat" }, "typeText": { "$ref": "#/$defs/template" } } },
+        { "type": "object", "additionalProperties": false, "required": ["pressButton"], "properties": { "repeat": { "$ref": "#/$defs/repeat" }, "pressButton": { "type": "string", "description": "Home, Back, Recents, Power, VolumeUp or VolumeDown, through Mirror." } } },
+        { "type": "object", "additionalProperties": false, "required": ["tool"], "properties": { "repeat": { "$ref": "#/$defs/repeat" }, "tool": { "type": "string" }, "arguments": { "type": "object" } } },
+        { "type": "object", "additionalProperties": false, "required": ["op"], "properties": { "repeat": { "$ref": "#/$defs/repeat" }, "op": { "type": "string" }, "args": { "$ref": "#/$defs/opArgs" } } },
+        { "type": "object", "additionalProperties": false, "required": ["http"], "properties": { "repeat": { "$ref": "#/$defs/repeat" }, "http": { "$ref": "#/$defs/http" } } }
       ]
     },
     "http": {
@@ -267,7 +270,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["node"],
-          "properties": { "on": { "$ref": "#/$defs/checkedActor" }, "node": { "$ref": "#/$defs/selector" }, "absent": { "type": "boolean" }, "has": { "$ref": "#/$defs/nodeState" } },
+          "properties": { "hold": { "$ref": "#/$defs/hold" }, "on": { "$ref": "#/$defs/checkedActor" }, "node": { "$ref": "#/$defs/selector" }, "absent": { "type": "boolean" }, "has": { "$ref": "#/$defs/nodeState" } },
           "if": { "required": ["absent"], "properties": { "absent": { "const": true } } },
           "then": { "not": { "required": ["has"] } }
         },
@@ -276,6 +279,7 @@
           "additionalProperties": false,
           "required": ["request"],
           "properties": {
+            "hold": { "$ref": "#/$defs/hold" },
             "on": { "$ref": "#/$defs/checkedActor" },
             "request": { "type": "object", "additionalProperties": false, "minProperties": 1, "properties": { "method": { "type": "string", "description": "Compared ignoring case." }, "urlContains": { "type": "string" } } },
             "status": { "type": "integer", "description": "A matching request answered with this status." },
@@ -285,9 +289,9 @@
           "if": { "required": ["absent"], "properties": { "absent": { "const": true } } },
           "then": { "not": { "anyOf": [{ "required": ["status"] }, { "required": ["count"] }] } }
         },
-        { "allOf": [{ "$ref": "#/$defs/check" }], "required": ["op"], "properties": { "op": { "type": "string" }, "args": { "$ref": "#/$defs/opArgs" }, "path": {}, "equals": {}, "contains": {}, "exists": {} }, "unevaluatedProperties": false },
-        { "allOf": [{ "$ref": "#/$defs/check" }], "required": ["tool"], "properties": { "on": { "$ref": "#/$defs/checkedActor" }, "tool": { "type": "string" }, "arguments": { "type": "object" }, "path": {}, "equals": {}, "contains": {}, "exists": {} }, "unevaluatedProperties": false },
-        { "allOf": [{ "$ref": "#/$defs/check" }], "required": ["evidence"], "properties": { "on": { "$ref": "#/$defs/checkedActor" }, "evidence": { "type": "string", "description": "The providing plugin's id." }, "kind": { "type": "string" }, "path": {}, "equals": {}, "contains": {}, "exists": {} }, "unevaluatedProperties": false }
+        { "allOf": [{ "$ref": "#/$defs/check" }], "required": ["op"], "properties": { "hold": { "$ref": "#/$defs/hold" }, "op": { "type": "string" }, "args": { "$ref": "#/$defs/opArgs" }, "path": {}, "equals": {}, "contains": {}, "exists": {} }, "unevaluatedProperties": false },
+        { "allOf": [{ "$ref": "#/$defs/check" }], "required": ["tool"], "properties": { "hold": { "$ref": "#/$defs/hold" }, "on": { "$ref": "#/$defs/checkedActor" }, "tool": { "type": "string" }, "arguments": { "type": "object" }, "path": {}, "equals": {}, "contains": {}, "exists": {} }, "unevaluatedProperties": false },
+        { "allOf": [{ "$ref": "#/$defs/check" }], "required": ["evidence"], "properties": { "hold": { "$ref": "#/$defs/hold" }, "on": { "$ref": "#/$defs/checkedActor" }, "evidence": { "type": "string", "description": "The providing plugin's id." }, "kind": { "type": "string" }, "path": {}, "equals": {}, "contains": {}, "exists": {} }, "unevaluatedProperties": false }
       ]
     },
     "capture": {
@@ -297,6 +301,8 @@
         { "type": "object", "additionalProperties": false, "required": ["as", "path"], "properties": { "as": { "$ref": "#/$defs/variableName" }, "path": { "type": "string", "pattern": "^/" } } }
       ]
     },
+    "repeat": { "type": "integer", "minimum": 2, "maximum": 20, "description": "Runs the action that many times back to back, on the node found once." },
+    "hold": { "type": "integer", "minimum": 1, "maximum": 600000, "description": "In expect: once the step's expectations hold, this one has to keep holding this many ms, or the item fails." },
     "variableName": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$" }
   }
 }

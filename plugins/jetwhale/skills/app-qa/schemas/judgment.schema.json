@@ -8,8 +8,8 @@
   "required": ["summary"],
   "properties": {
     "$schema": { "type": "string" },
-    "summary": { "type": "string", "description": "A few sentences: what was verified, what failed, what is left unverified and why." },
+    "summary": { "type": "string", "pattern": "\\S", "description": "A few sentences: what was verified, what failed, what is left unverified and why." },
     "risks": { "type": "array", "items": { "type": "string" } },
-    "keptItems": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$" }, "description": "scenario/item ids from work/ that the orchestrator moves into .jetwhale/app-qa/scenarios/ as regression checks." }
+    "keptItems": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$" }, "description": "scenario/item ids of passed items from work/ that the orchestrator keeps in .jetwhale/app-qa/scenarios/ with jetwhale.keepScenarioItems, as regression checks." }
   }
 }
