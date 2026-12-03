@@ -83,7 +83,11 @@ class StepSyntax(private val reader: JsonDocumentReader) {
 
     fun readOpCall(call: JsonObject, at: String, context: StepContext, extraKeys: Set<String>): OpCall? = with(reader) {
         checkKeys(call, at, setOf("op", "args") + extraKeys)
-        val op = string(call, "op", at) ?: return null
+        val op = string(call, "op", at)
+        if (op == null) {
+            if ("op" !in call) addError(pointer(at, "op"), "an op call names its op in 'op'; defined ops: ${context.vocabulary.ops.keys.sorted().joinToString().ifEmpty { "none" }}")
+            return null
+        }
         val declaredParamNames = context.vocabulary.ops[op]
         if (declaredParamNames == null) {
             addError(pointer(at, "op"), undefinedNameMessage(kind = "op", name = op, definedNames = context.vocabulary.ops.keys, section = "ops"))
@@ -236,7 +240,8 @@ class StepSyntax(private val reader: JsonDocumentReader) {
         }.toMap()
     }
 
-    private fun checkReferencesIn(element: JsonElement, at: String, context: StepContext) {
+    /** Checks every `${namespace.name}` in the strings inside [element], as [checkReferences] does. */
+    fun checkReferencesIn(element: JsonElement, at: String, context: StepContext) {
         when (element) {
             is JsonObject -> element.forEach { (key, value) -> checkReferencesIn(value, pointer(at, key), context) }
             is JsonArray -> element.forEachIndexed { index, value -> checkReferencesIn(value, "$at/$index", context) }

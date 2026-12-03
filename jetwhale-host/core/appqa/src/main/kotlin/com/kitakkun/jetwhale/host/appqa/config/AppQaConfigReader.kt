@@ -44,7 +44,7 @@ class AppQaConfigReader {
             sessionWaitMillis = long(section(root, "session", setOf("waitMillis")), "waitMillis", "/session") ?: DEFAULT_SESSION_WAIT_MILLIS,
             stepTimeoutMillis = long(section(root, "steps", setOf("timeoutMillis")), "timeoutMillis", "/steps") ?: DEFAULT_STEP_TIMEOUT_MILLIS,
             capabilities = stringList(root, "capabilities", "").orEmpty(),
-            accounts = readAccounts(root),
+            accounts = readAccounts(root, syntax, commandsContext),
             states = objectAt(root["states"], "/states", "'states'").orEmpty().mapNotNull { (name, element) ->
                 readState(element, pointer("/states", name), syntax, vocabulary)?.let { name to it }
             }.toMap(),
@@ -52,9 +52,9 @@ class AppQaConfigReader {
                 readOp(element, pointer("/ops", name), syntax, vocabulary)?.let { name to it }
             }.toMap(),
             preflight = readPreflight(root, syntax, commandsContext),
-            setup = readProcesses(root["setup"], "/setup", commandsContext, syntax),
-            launch = readProcesses(root["launch"], "/launch", commandsContext, syntax),
-            teardown = readProcesses(root["teardown"], "/teardown", commandsContext, syntax),
+            setup = readProcesses(root["setup"], "/setup", commandsContext, syntax, allowsBackground = true),
+            launch = readProcesses(root["launch"], "/launch", commandsContext, syntax, allowsBackground = true),
+            teardown = readProcesses(root["teardown"], "/teardown", commandsContext, syntax, allowsBackground = false),
             features = readFeatures(root),
             evidence = readEvidenceSettings(root),
             masking = readMasking(root),
@@ -62,7 +62,7 @@ class AppQaConfigReader {
             platformRules = readPlatformRules(section(root, "coverage", COVERAGE_KEYS)),
             allowedHosts = stringList(section(root, "environmentGuard", setOf("enabled", "allowedHosts")), "allowedHosts", "/environmentGuard"),
             budgets = readBudgets(root),
-            runsToKeep = int(section(root, "runs", setOf("keep")), "keep", "/runs") ?: DEFAULT_RUNS_TO_KEEP,
+            runsToKeep = intAtLeast(section(root, "runs", setOf("keep")), "keep", "/runs", minimum = 1) ?: DEFAULT_RUNS_TO_KEEP,
             report = readReport(root),
             labels = readLabels(root),
         )
@@ -81,12 +81,12 @@ class AppQaConfigReader {
         readParams(element, pointer("/$section", name)).keys
     }
 
-    private fun JsonDocumentReader.readAccounts(root: JsonObject): Map<String, Map<String, TemplatedText>> = objectAt(root["accounts"], "/accounts", "'accounts'").orEmpty().mapNotNull { (name, element) ->
+    private fun JsonDocumentReader.readAccounts(root: JsonObject, syntax: StepSyntax, context: StepContext): Map<String, Map<String, TemplatedText>> = objectAt(root["accounts"], "/accounts", "'accounts'").orEmpty().mapNotNull { (name, element) ->
         val at = pointer("/accounts", name)
         checkProjectName(name, at)
         objectAt(element, at, "an account")?.let { fields ->
             name to fields.mapNotNull { (field, value) ->
-                if (value is JsonPrimitive && value.isString) field to TemplatedText(value.content) else null.also { addError(pointer(at, field), "an account field is a string") }
+                if (value is JsonPrimitive && value.isString) field to syntax.readTemplatedText(value.content, pointer(at, field), context) else null.also { addError(pointer(at, field), "an account field is a string") }
             }.toMap()
         }
     }.toMap()
@@ -100,7 +100,6 @@ class AppQaConfigReader {
         coverage = isEnabled(root, "coverage", COVERAGE_KEYS),
         flakyRetry = isEnabled(root, "flakyRetry", setOf("enabled")),
         environmentGuard = isEnabled(root, "environmentGuard", setOf("enabled", "allowedHosts")),
-        pullRequestComment = isEnabled(root, "prComment", setOf("enabled", "evidence")),
         unitTestCandidates = isEnabled(root, "unitTestCandidates", setOf("enabled")),
         scenarioPromotion = isEnabled(root, "scenarioPromotion", setOf("enabled")),
         probes = isEnabled(root, "probes", PROBES_KEYS),
@@ -156,27 +155,28 @@ class AppQaConfigReader {
     private fun JsonDocumentReader.readBudgets(root: JsonObject): Budgets {
         val budgets = section(root, "budgets", setOf("itemWallMillis", "runWallMillis"))
         return Budgets(
-            supervisorAttemptsPerItem = int(section(root, "supervisor", setOf("enabled", "maxAttemptsPerItem")), "maxAttemptsPerItem", "/supervisor") ?: DEFAULT_SUPERVISOR_ATTEMPTS,
-            maxProbeItems = int(section(root, "probes", PROBES_KEYS), "maxItems", "/probes")
-                ?.also { if (it < 0) addError("/probes/maxItems", "'maxItems' is 0 or more") }
-                ?: DEFAULT_MAX_PROBE_ITEMS,
-            itemWallMillis = long(budgets, "itemWallMillis", "/budgets") ?: DEFAULT_ITEM_WALL_MILLIS,
-            runWallMillis = long(budgets, "runWallMillis", "/budgets") ?: DEFAULT_RUN_WALL_MILLIS,
+            supervisorAttemptsPerItem = intAtLeast(section(root, "supervisor", setOf("enabled", "maxAttemptsPerItem")), "maxAttemptsPerItem", "/supervisor", minimum = 1) ?: DEFAULT_SUPERVISOR_ATTEMPTS,
+            maxProbeItems = intAtLeast(section(root, "probes", PROBES_KEYS), "maxItems", "/probes", minimum = 0) ?: DEFAULT_MAX_PROBE_ITEMS,
+            itemWallMillis = longAtLeast(budgets, "itemWallMillis", "/budgets", minimum = 1) ?: DEFAULT_ITEM_WALL_MILLIS,
+            runWallMillis = longAtLeast(budgets, "runWallMillis", "/budgets", minimum = 1) ?: DEFAULT_RUN_WALL_MILLIS,
         )
+    }
+
+    private fun JsonDocumentReader.intAtLeast(parent: JsonObject, key: String, at: String, minimum: Int): Int? = int(parent, key, at)?.also {
+        if (it < minimum) addError(pointer(at, key), "'$key' is at least $minimum")
+    }
+
+    private fun JsonDocumentReader.longAtLeast(parent: JsonObject, key: String, at: String, minimum: Long): Long? = long(parent, key, at)?.also {
+        if (it < minimum) addError(pointer(at, key), "'$key' is at least $minimum")
     }
 
     private fun JsonDocumentReader.readReport(root: JsonObject): ReportSettings {
         val knownReportOutputs = listOf("html", "markdown", "zip", "artifact")
         val report = section(root, "report", setOf("outputs"))
-        val comment = section(root, "prComment", setOf("enabled", "evidence"))
-        val commentEvidence = string(comment, "evidence", "/prComment")?.let { name ->
-            CommentEvidence.entries.firstOrNull { it.wireName == name }
-                ?: null.also { addError("/prComment/evidence", "one of ${CommentEvidence.entries.joinToString(transform = CommentEvidence::wireName)}") }
-        }
         val outputs = stringList(report, "outputs", "/report")?.onEachIndexed { index, output ->
             if (output !in knownReportOutputs) addError("/report/outputs/$index", "one of ${knownReportOutputs.joinToString()}")
         }
-        return ReportSettings(outputs = outputs ?: listOf("html", "markdown"), pullRequestCommentEvidence = commentEvidence ?: CommentEvidence.Auto)
+        return ReportSettings(outputs = outputs ?: listOf("html", "markdown"))
     }
 
     private fun JsonDocumentReader.readLabels(root: JsonObject): Map<String, String> = objectAt(root["labels"], "/labels", "'labels'").orEmpty().mapNotNull { (category, label) ->
@@ -235,7 +235,7 @@ class AppQaConfigReader {
     private fun JsonDocumentReader.readRecipeStep(element: JsonElement, at: String, context: StepContext, syntax: StepSyntax): RecipeStep? {
         val step = objectAt(element, at, "a recipe step") ?: return null
         return when {
-            "command" in step -> readProcess(step, at, context, syntax)?.let(RecipeStep::Command)
+            "command" in step -> readProcess(step, at, context, syntax, allowsBackground = false)?.let(RecipeStep::Command)
 
             "op" in step -> syntax.readOpCall(step, at, context, extraKeys = emptySet())?.let(RecipeStep::RunOp)
 
@@ -249,7 +249,9 @@ class AppQaConfigReader {
 
             "tool" in step -> {
                 checkKeys(step, at, setOf("tool", "arguments"))
-                RecipeStep.CallTool(tool = requiredString(step, "tool", at, what = "the tool's name"), arguments = objectAt(step["arguments"], pointer(at, "arguments"), "'arguments'") ?: JsonObject(emptyMap()))
+                val arguments = objectAt(step["arguments"], pointer(at, "arguments"), "'arguments'") ?: JsonObject(emptyMap())
+                syntax.checkReferencesIn(arguments, pointer(at, "arguments"), context)
+                RecipeStep.CallTool(tool = requiredString(step, "tool", at, what = "the tool's name"), arguments = arguments)
             }
 
             else -> null.also { addError(at, "a recipe step is a 'command', an 'op', 'steps' or a 'tool'") }
@@ -264,8 +266,15 @@ class AppQaConfigReader {
         if (kinds.size != 1) addError(at, "an op is exactly one of 'http', 'command' or 'tool'")
         val implementation = when (kinds.singleOrNull()) {
             "http" -> objectAt(definition["http"], pointer(at, "http"), "'http'")?.let { syntax.readHttpRequest(it, pointer(at, "http"), context) }?.let(OpImplementation::Http)
-            "command" -> readProcess(JsonObject(definition.filterKeys { it in setOf("command", "workingDirectory", "timeoutMillis") }), at, context, syntax)?.let(OpImplementation::Command)
-            "tool" -> OpImplementation.Tool(requiredString(definition, "tool", at, what = "the tool's name"), objectAt(definition["arguments"], pointer(at, "arguments"), "'arguments'") ?: JsonObject(emptyMap()))
+
+            "command" -> readProcess(JsonObject(definition.filterKeys { it in setOf("command", "workingDirectory", "timeoutMillis") }), at, context, syntax, allowsBackground = false)?.let(OpImplementation::Command)
+
+            "tool" -> {
+                val arguments = objectAt(definition["arguments"], pointer(at, "arguments"), "'arguments'") ?: JsonObject(emptyMap())
+                syntax.checkReferencesIn(arguments, pointer(at, "arguments"), context)
+                OpImplementation.Tool(requiredString(definition, "tool", at, what = "the tool's name"), arguments)
+            }
+
             else -> null
         } ?: return null
         return OpDefinition(
@@ -276,16 +285,19 @@ class AppQaConfigReader {
         )
     }
 
-    private fun JsonDocumentReader.positiveTimeoutMillis(parent: JsonObject, at: String): Long? = long(parent, "timeoutMillis", at)?.also {
-        if (it < 1) addError(pointer(at, "timeoutMillis"), "a timeout is at least 1 ms")
+    /** @param allowsBackground Whether a process here may be `background`, kept running until teardown. */
+    private fun JsonDocumentReader.readProcesses(element: JsonElement?, at: String, context: StepContext, syntax: StepSyntax, allowsBackground: Boolean): List<ProcessCommand> = arrayAt(element, at, "a list of processes").orEmpty().mapIndexedNotNull { index, entry ->
+        objectAt(entry, "$at/$index", "a process")?.let { readProcess(it, "$at/$index", context, syntax, allowsBackground) }
     }
 
-    private fun JsonDocumentReader.readProcesses(element: JsonElement?, at: String, context: StepContext, syntax: StepSyntax): List<ProcessCommand> = arrayAt(element, at, "a list of processes").orEmpty().mapIndexedNotNull { index, entry ->
-        objectAt(entry, "$at/$index", "a process")?.let { readProcess(it, "$at/$index", context, syntax) }
-    }
-
-    private fun JsonDocumentReader.readProcess(process: JsonObject, at: String, context: StepContext, syntax: StepSyntax): ProcessCommand? {
+    /** @param allowsBackground Whether the process may be `background`, kept running until teardown. */
+    private fun JsonDocumentReader.readProcess(process: JsonObject, at: String, context: StepContext, syntax: StepSyntax, allowsBackground: Boolean): ProcessCommand? {
         checkKeys(process, at, setOf("command", "workingDirectory", "background", "readyLine", "timeoutMillis"))
+        if (!allowsBackground) {
+            listOf("background", "readyLine").filter { it in process }.forEach { key ->
+                addError(pointer(at, key), "'$key' is for a process kept running, in 'setup' or 'launch'; here a command runs to its end")
+            }
+        }
         val arguments = stringList(process, "command", at)
         if (arguments.isNullOrEmpty()) {
             addError(pointer(at, "command"), "a command is a non-empty list of arguments, e.g. [\"./gradlew\", \":server:run\"]; for a shell, [\"sh\", \"-c\", \"…\"]")
@@ -299,6 +311,8 @@ class AppQaConfigReader {
             timeoutMillis = positiveTimeoutMillis(process, at) ?: DEFAULT_PROCESS_TIMEOUT_MILLIS,
         )
     }
+
+    private fun JsonDocumentReader.positiveTimeoutMillis(parent: JsonObject, at: String): Long? = longAtLeast(parent, "timeoutMillis", at, minimum = 1)
 
     private fun JsonDocumentReader.checkProjectName(name: String, at: String) {
         if (name.startsWith(BUILT_IN_PREFIX)) addError(at, "names starting with '$BUILT_IN_PREFIX' are reserved for built-ins")
@@ -318,7 +332,7 @@ private val PROBES_KEYS = setOf("enabled", "maxItems")
 private val TOP_LEVEL_KEYS = setOf(
     "\$schema", "formatVersion", "actors", "session", "steps", "capabilities", "accounts", "states", "ops", "preflight",
     "setup", "launch", "teardown", "progress", "video", "supervisor", "evaluator", "judge", "coverage", "flakyRetry",
-    "environmentGuard", "prComment", "unitTestCandidates", "scenarioPromotion", "probes", "evidence", "masking", "budgets", "runs",
+    "environmentGuard", "unitTestCandidates", "scenarioPromotion", "probes", "evidence", "masking", "budgets", "runs",
     "report", "labels",
 )
 private const val DEFAULT_SESSION_WAIT_MILLIS = 120_000L

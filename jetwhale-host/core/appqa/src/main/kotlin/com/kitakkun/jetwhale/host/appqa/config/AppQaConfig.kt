@@ -63,7 +63,6 @@ data class FeatureSwitches(
     val coverage: Boolean,
     val flakyRetry: Boolean,
     val environmentGuard: Boolean,
-    val pullRequestComment: Boolean,
     val unitTestCandidates: Boolean,
     val scenarioPromotion: Boolean,
     val probes: Boolean,
@@ -77,7 +76,6 @@ data class FeatureSwitches(
         "diff coverage" to coverage,
         "flaky retry" to flakyRetry,
         "environment guard" to environmentGuard,
-        "PR comment" to pullRequestComment,
         "unit-test candidates" to unitTestCandidates,
         "scenario promotion" to scenarioPromotion,
         "probes" to probes,
@@ -93,7 +91,6 @@ data class FeatureSwitches(
             coverage = true,
             flakyRetry = true,
             environmentGuard = true,
-            pullRequestComment = true,
             unitTestCandidates = true,
             scenarioPromotion = true,
             probes = true,
@@ -137,10 +134,8 @@ data class PreflightSettings(
 )
 
 /** @property outputs Which reports a run writes: `html`, `markdown`, `zip`, `artifact`. */
-data class ReportSettings(
-    val outputs: List<String>,
-    val pullRequestCommentEvidence: CommentEvidence,
-)
+@JvmInline
+value class ReportSettings(val outputs: List<String>)
 
 /** Which platforms a hunk in files matching [glob] runs on; the first matching rule wins. */
 data class PlatformRule(val glob: String, val platforms: Set<String>)
@@ -157,13 +152,6 @@ data class Budgets(
     val itemWallMillis: Long,
     val runWallMillis: Long,
 )
-
-enum class CommentEvidence(val wireName: String) {
-    /** Thumbnails in a private repository, text and a link in a public one. */
-    Auto("auto"),
-    Text("text"),
-    Thumbnails("thumbnails"),
-}
 
 /**
  * A named state the runner reaches before an item, on one actor.

@@ -9,6 +9,58 @@ import kotlin.test.assertTrue
 
 class AppQaConfigReaderTest {
     @Test
+    fun `runs to keep, supervisor attempts and the wall budgets below 1 are refused`() {
+        val configDocument = Json.parseToJsonElement(
+            """
+            {"formatVersion": 1, "runs": {"keep": 0}, "supervisor": {"maxAttemptsPerItem": 0},
+             "budgets": {"itemWallMillis": 0, "runWallMillis": -1}}
+            """.trimIndent(),
+        )
+
+        val errors = AppQaConfigReader().read(configDocument).errors
+
+        assertEquals(setOf("/runs/keep", "/supervisor/maxAttemptsPerItem", "/budgets/itemWallMillis", "/budgets/runWallMillis"), errors.map(DocumentProblem::at).toSet())
+    }
+
+    @Test
+    fun `references in account fields and in tool arguments are checked when the config is read`() {
+        val configDocument = Json.parseToJsonElement(
+            """
+            {"formatVersion": 1, "accounts": {"alice": {"email": "a@example.com", "password": "${'$'}{vars.password}"}},
+             "states": {"home": {"recipe": [{"tool": "com.example.app.reset", "arguments": {"user": "${'$'}{accounts.bob.email}"}}]}},
+             "ops": {"seed": {"tool": "com.example.app.seed", "arguments": {"pin": "${'$'}{accounts.alice.pin}"}}}}
+            """.trimIndent(),
+        )
+
+        val errors = AppQaConfigReader().read(configDocument).errors
+
+        assertEquals(setOf("/accounts/alice/password", "/states/home/recipe/0/arguments/user", "/ops/seed/arguments/pin"), errors.map(DocumentProblem::at).toSet())
+        assertTrue(errors.single { it.at == "/states/home/recipe/0/arguments/user" }.message.startsWith("account 'bob' is not defined; add it under 'accounts'"))
+    }
+
+    @Test
+    fun `background and readyLine are refused where a command runs to its end`() {
+        val configDocument = Json.parseToJsonElement(
+            """
+            {"formatVersion": 1, "setup": [{"command": ["./server"], "background": true, "readyLine": "ready"}],
+             "teardown": [{"command": ["./stop"], "background": true}],
+             "states": {"home": {"recipe": [{"command": ["./reset"], "readyLine": "done"}]}}}
+            """.trimIndent(),
+        )
+
+        val errors = AppQaConfigReader().read(configDocument).errors
+
+        assertEquals(setOf("/teardown/0/background", "/states/home/recipe/0/readyLine"), errors.map(DocumentProblem::at).toSet())
+    }
+
+    @Test
+    fun `prComment is not a config key`() {
+        val errors = AppQaConfigReader().read(Json.parseToJsonElement("""{"formatVersion": 1, "prComment": {"enabled": false}}""")).errors
+
+        assertEquals(listOf("/prComment"), errors.map(DocumentProblem::at))
+    }
+
+    @Test
     fun `probes are on with up to 5 items unless the config says otherwise`() {
         val defaults = assertNotNull(AppQaConfigReader().read(null).value)
         val configured = assertNotNull(AppQaConfigReader().read(Json.parseToJsonElement("""{"formatVersion": 1, "probes": {"enabled": false, "maxItems": 2}}""")).value)

@@ -38,6 +38,16 @@ class ScenarioReaderTest {
     }
 
     @Test
+    fun `an op call without 'op' is refused, naming the defined ops`() {
+        val item = validItem().replace("\"given\": []", "\"given\": [], \"cleanup\": [{\"args\": {\"orderId\": \"1\"}}]")
+
+        val reading = reader.read(Json.parseToJsonElement(scenarioJson(items = item)))
+
+        val error = reading.errors.single { it.at == "/items/0/cleanup/0/op" }
+        assertEquals("an op call names its op in 'op'; defined ops: advanceOrder", error.message)
+    }
+
+    @Test
     fun `every problem is reported with a JSON Pointer, not just the first`() {
         val item = validItem().replace("\"intent\": \"Cancelling shows Cancelled.\",", "\"intnet\": \"typo\",")
             .replace("\"action\": \"Click\"", "\"action\": \"Tap\"")
