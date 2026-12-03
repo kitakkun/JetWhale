@@ -53,12 +53,14 @@ abstract class HostMcpCommand :
             // A command failing in any way answers with the tool's error result rather than an MCP
             // protocol error.
             try {
+                val unknownParameterNames = request.arguments.orEmpty().keys - descriptor.parameters.keys
+                if (unknownParameterNames.isNotEmpty()) throw JetWhaleMcpArgumentException("unknown parameter ${unknownParameterNames.sorted().joinToString { "'$it'" }}")
                 val result = execute(JetWhaleMcpArguments(JsonObject(request.arguments ?: emptyMap())))
                 CallToolResult(content = listOf(TextContent(result)))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: JetWhaleMcpArgumentException) {
-                errorResult(e.message.orEmpty())
+                errorResult("${e.message.orEmpty()}; ${descriptor.name} takes ${descriptor.parameters.keys.sorted().joinToString().ifEmpty { "no parameters" }}")
             } catch (e: Exception) {
                 errorResult("${e::class.simpleName}: ${e.message.orEmpty()}")
             }

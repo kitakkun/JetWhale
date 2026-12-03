@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.host.model.McpClientSetup
-import com.kitakkun.jetwhale.host.model.McpHostToolGroup
+import com.kitakkun.jetwhale.host.model.McpPermissions
 import com.kitakkun.jetwhale.host.model.OfficialPluginCatalog
 import com.kitakkun.jetwhale.host.sdk.InternalJetWhaleHostApi
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCapablePlugin
@@ -81,14 +81,14 @@ class SettingsDocsScreenshots {
 
     @Test
     fun `the MCP Server page with the client setups`() = recorder.record(dialogScreenshot(guidePage = "mcp-server", name = "setup", windowHeightDp = 680)) { darkTheme ->
-        setSettingsDialogContent(darkTheme, SettingsScreenPage.McpServer) { page -> ServerSettings(page, serverSettingsUiState(McpPermissionsUiState(DEFAULT_ALLOWED_HOST_GROUPS, emptyList(), isOverriddenForLaunch = false))) }
+        setSettingsDialogContent(darkTheme, SettingsScreenPage.McpServer) { page -> ServerSettings(page, serverSettingsUiState(McpPermissionsUiState(McpPermissions.Default.allowedHostGroups, emptyList(), isOverriddenForLaunch = false))) }
         onNodeWithTag(SETTINGS_DIALOG_TAG)
     }
 
     @Test
     fun `the permissions tree with a plugin open`() = recorder.record(dialogScreenshot(guidePage = "mcp-server", name = "permissions", windowHeightDp = 680)) { darkTheme ->
         val permissions = McpPermissionsUiState(
-            allowedHostGroups = DEFAULT_ALLOWED_HOST_GROUPS,
+            allowedHostGroups = McpPermissions.Default.allowedHostGroups,
             plugins = listOf(
                 McpPluginPermissionUiState(pluginId = NETWORK_PLUGIN_ID, displayName = "Network Inspector", inspectAllowed = true, interactAllowed = true, tools = networkToolPermissions()),
                 McpPluginPermissionUiState(pluginId = "com.kitakkun.jetwhale.semantics", displayName = "Compose Semantics Inspector", inspectAllowed = true, interactAllowed = true, tools = emptyList()),
@@ -164,9 +164,6 @@ private fun ServerSettings(page: SettingsScreenPage, uiState: ServerSettingsScre
         onDismissCertificateDetailDialog = {},
     )
 }
-
-/** The groups a fresh install allows: looking around, but no installing and no server restarts. */
-private val DEFAULT_ALLOWED_HOST_GROUPS = setOf(McpHostToolGroup.OBSERVE, McpHostToolGroup.NAVIGATE)
 
 /** Both servers running on their default ports, nothing being edited. */
 private fun serverSettingsUiState(permissions: McpPermissionsUiState): ServerSettingsScreenUiState {

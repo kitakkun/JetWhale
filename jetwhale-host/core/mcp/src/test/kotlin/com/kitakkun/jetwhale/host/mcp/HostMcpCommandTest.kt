@@ -70,6 +70,19 @@ class HostMcpCommandTest {
     }
 
     @Test
+    fun `an argument error names the parameters the command takes`() = withHostCommand(EchoHostCommand()) { client ->
+        val result = client.callTool("jetwhale.test.echo", emptyMap())
+        assertContains(result.firstText(), "jetwhale.test.echo takes text, times")
+    }
+
+    @Test
+    fun `a parameter the command does not declare is refused`() = withHostCommand(EchoHostCommand()) { client ->
+        val result = client.callTool("jetwhale.test.echo", mapOf("text" to "hi", "count" to 2))
+        assertEquals(true, result.isError)
+        assertContains(result.firstText(), "unknown parameter 'count'")
+    }
+
+    @Test
     fun `an exception thrown by execute becomes an error result`() = withHostCommand(ExplodingHostCommand()) { client ->
         val result = client.callTool("jetwhale.test.explode", emptyMap())
         assertEquals(true, result.isError)
@@ -107,7 +120,7 @@ class HostMcpCommandTest {
             builtInTools = setOf(command),
             mcpPermissionsRepository = FakeMcpPermissionsRepository(),
             statusHolder = McpServerStatusHolder(),
-            aiOperatedUiTargetsService = FakeAiOperatedUiTargetsService(),
+            toolRegistry = McpToolRegistry(pluginInstanceService, FakeAiOperatedUiTargetsService()),
         )
         val port = ServerSocket(0).use(ServerSocket::getLocalPort)
         service.start("localhost", port)

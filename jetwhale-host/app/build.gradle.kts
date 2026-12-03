@@ -100,6 +100,7 @@ dependencies {
     implementation(projects.jetwhaleHost.core.data)
     implementation(libs.logbackClassic)
     implementation(projects.jetwhaleHost.core.mcp)
+    implementation(projects.jetwhaleHost.core.appqa)
     implementation(projects.jetwhaleHost.core.architecture)
     implementation(projects.jetwhaleHost.core.ui)
     implementation(projects.jetwhaleHost.releaseMetadata)
