@@ -69,10 +69,10 @@ listed; `within` an ancestor, or an explicit `nth`, narrows it.
 confirm it, the writer adds up to `probes.maxItems` (default 5) of them: repeated or rapid actions,
 leaving mid-flow, empty or invalid input, a dependency failing or slow. Each carries a `hypothesis`,
 one sentence of what might break. Where the spec says nothing, a probe expects only what must hold
-anyway: the UI still responds, nothing is lost or duplicated, a failure is shown to the user. An app
-whose session ends during an item fails it with `session-ended`, and its actor is bound again,
-through its `launch`, before its next item. `"probes": {"enabled": false}` in the config turns them
-off.
+anyway, each expectation with a `hold`: the UI still responds, nothing is lost or duplicated, a
+failure is shown to the user. An app whose session ends during an item fails it with
+`session-ended`, and its actor is bound again, through its `launch`, before its next item.
+`"probes": {"enabled": false}` in the config turns them off.
 
 ## Outcomes and verdict
 
@@ -90,7 +90,8 @@ by an item that ran on a platform its source set builds for. Hunks under the con
 paths are listed apart, each with the rule that excluded it.
 
 The report's findings are every failed or flaky item, and every item the evaluator categorized or
-the supervisor disputed, whatever its outcome.
+the supervisor disputed, whatever its outcome. Its observations list the steps whose action left the
+app's UI unchanged for `steps.feedbackMillis` (500 ms by default), in passed items too.
 
 ## In the host
 

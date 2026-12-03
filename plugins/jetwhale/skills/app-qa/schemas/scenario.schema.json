@@ -73,6 +73,9 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "title", "intent", "source"],
+      "dependentSchemas": {
+        "hypothesis": { "description": "Every expectation of a probe keeps holding: each has a hold.", "properties": { "steps": { "items": { "properties": { "expect": { "items": { "required": ["hold"] } } } } } } }
+      },
       "properties": {
         "id": { "$ref": "#/$defs/id", "description": "Unique across the project's scenarios." },
         "title": { "$ref": "#/$defs/text" },
