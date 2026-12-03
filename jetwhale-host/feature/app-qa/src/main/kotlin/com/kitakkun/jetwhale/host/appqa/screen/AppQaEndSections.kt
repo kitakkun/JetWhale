@@ -23,6 +23,7 @@ import com.kitakkun.jetwhale.host.ui.JwTagStyle
 import com.kitakkun.jetwhale.host.ui.JwText
 import com.kitakkun.jetwhale.host.ui.JwTheme
 import com.kitakkun.jetwhale.host.ui.JwTone
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -43,7 +44,17 @@ internal fun AppQaEndSections(sections: AppQaEndSectionsUiState, onSelectItem: (
         }
         if (sections.findings.isNotEmpty()) {
             EndSection(title = stringResource(Res.string.app_qa_findings)) {
-                sections.findings.forEach { finding -> AppQaFinding(finding = finding, onClick = { onSelectItem(finding.itemId) }) }
+                sections.findings.forEach { finding ->
+                    when (finding) {
+                        is AppQaItemFindingUiState -> AppQaItemFinding(finding = finding, onClick = { onSelectItem(finding.itemId) })
+                        is AppQaObservationFindingUiState -> AppQaObservationFinding(finding = finding, onClick = { onSelectItem(finding.observation.itemIds.first()) })
+                    }
+                }
+            }
+        }
+        if (sections.observations.isNotEmpty()) {
+            EndSection(title = stringResource(Res.string.app_qa_observations)) {
+                sections.observations.forEach { observation -> AppQaObservation(observation = observation, onClick = { onSelectItem(observation.itemIds.first()) }) }
             }
         }
         if (sections.actorRebinds.isNotEmpty()) {
@@ -77,7 +88,7 @@ internal fun AppQaEndSections(sections: AppQaEndSectionsUiState, onSelectItem: (
 
 /** A flaky item without a category needs no "not yet categorized": its outcome already says flaky. */
 @Composable
-private fun AppQaFinding(finding: AppQaFindingUiState, onClick: () -> Unit) {
+private fun AppQaItemFinding(finding: AppQaItemFindingUiState, onClick: () -> Unit) {
     JwListItem(selected = false, onClick = onClick) {
         JwTag(text = finding.outcome.label(), tone = finding.outcome.tone, style = JwTagStyle.Tinted)
         Column(modifier = Modifier.weight(1f)) {
@@ -89,6 +100,43 @@ private fun AppQaFinding(finding: AppQaFindingUiState, onClick: () -> Unit) {
             finding.disputeReason?.let { JwText(text = stringResource(Res.string.app_qa_disputed_reason, it), style = JwTheme.textStyles.bodySmall, color = JwTone.Warning.color, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
     }
+}
+
+@Composable
+private fun AppQaObservationFinding(finding: AppQaObservationFindingUiState, onClick: () -> Unit) {
+    JwListItem(selected = false, onClick = onClick) {
+        JwTag(text = finding.observation.observationId, tone = JwTone.Neutral, style = JwTagStyle.Tinted)
+        Column(modifier = Modifier.weight(1f)) {
+            JwText(text = finding.observation.actionSentence, style = JwTheme.textStyles.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            JwText(text = listOfNotNull(finding.category, finding.severity).joinToString(" · "), style = JwTheme.textStyles.bodySmall, color = JwTheme.colors.textSecondary, maxLines = 1)
+            AppQaObservedText(observedText = finding.observation.observedText, occurrenceCount = finding.observation.occurrenceCount, itemIds = finding.observation.itemIds)
+        }
+    }
+}
+
+/** Each step that drew an observation, once, with how the evaluator read it. */
+@Composable
+private fun AppQaObservation(observation: AppQaObservationUiState, onClick: () -> Unit) {
+    JwListItem(selected = false, onClick = onClick) {
+        JwTag(text = observation.observationId, tone = JwTone.Neutral, style = JwTagStyle.Tinted)
+        Column(modifier = Modifier.weight(1f)) {
+            JwText(text = "${observation.scenarioId} · ${observation.actionSentence}", style = JwTheme.textStyles.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            AppQaObservedText(observedText = observation.observedText, occurrenceCount = observation.occurrenceCount, itemIds = observation.itemIds)
+            observation.evaluatedCategory?.let { JwText(text = stringResource(Res.string.app_qa_observation_finding, it), style = JwTheme.textStyles.bodySmall, color = JwTheme.colors.textSecondary, maxLines = 1) }
+            observation.noFindingSummary?.let { JwText(text = stringResource(Res.string.app_qa_observation_no_finding, it), style = JwTheme.textStyles.bodySmall, color = JwTheme.colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+    }
+}
+
+@Composable
+private fun AppQaObservedText(observedText: String, occurrenceCount: Int, itemIds: List<String>) {
+    JwText(
+        text = pluralStringResource(Res.plurals.app_qa_observed_in, occurrenceCount, observedText, occurrenceCount, itemIds.joinToString()),
+        style = JwTheme.textStyles.bodySmall,
+        color = JwTheme.colors.textSecondary,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable

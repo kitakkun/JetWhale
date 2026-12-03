@@ -134,6 +134,7 @@ a { color: var(--accent); }
 .card.finding { border-left: 4px solid var(--failed); }
 .card.finding.flaky { border-left-color: var(--flaky); }
 .card.finding.stopped, .card.finding.blocked { border-left-color: var(--blocked); }
+.card.finding.observation { border-left-color: var(--accent); }
 
 .card-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 

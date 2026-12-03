@@ -152,6 +152,7 @@ private fun AppQaStepHeader(step: AppQaStepUiState, onOpenReport: () -> Unit) {
                 step.durationMillis?.let { JwText(style = JwTheme.textStyles.bodySmall, color = JwTheme.colors.textSecondary, text = formatDuration(it)) }
                 if (step.judgedByCoordinates) JwTag(text = stringResource(Res.string.app_qa_mark_coordinates))
                 if (step.localeSensitive) JwTag(text = stringResource(Res.string.app_qa_mark_locale_sensitive))
+                step.noVisibleResponseWithinMillis?.let { JwTag(text = stringResource(Res.string.app_qa_mark_no_visible_response, it)) }
             }
         }
         JwIconButton(tooltip = stringResource(Res.string.app_qa_open_at_step), onClick = onOpenReport) {

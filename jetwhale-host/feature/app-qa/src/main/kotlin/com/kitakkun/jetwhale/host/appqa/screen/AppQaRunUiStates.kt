@@ -9,6 +9,8 @@ import com.kitakkun.jetwhale.host.appqa.record.StepRecord
 import com.kitakkun.jetwhale.host.appqa.report.FindingCategoryText
 import com.kitakkun.jetwhale.host.appqa.report.ItemDispute
 import com.kitakkun.jetwhale.host.appqa.report.ItemEvaluation
+import com.kitakkun.jetwhale.host.appqa.report.ObservationEvaluation
+import com.kitakkun.jetwhale.host.appqa.report.observations
 import com.kitakkun.jetwhale.host.appqa.report.overallVerdict
 import com.kitakkun.jetwhale.host.appqa.runs.AppQaRunSnapshot
 import com.kitakkun.jetwhale.host.appqa.runs.AppQaRunSummary
@@ -56,25 +58,43 @@ internal fun AppQaRunSnapshot.toUiState(selectedItemId: String?, nowEpochMillis:
 }
 
 private fun AppQaRunSnapshot.toEndSectionsUiState(evaluations: Map<String, ItemEvaluation>, disputes: Map<String, ItemDispute>, findingCategoryText: FindingCategoryText): AppQaEndSectionsUiState {
-    val coverage = record.coverage
-    val findings = record.items.filter { it.outcome == ItemOutcome.Failed || it.outcome == ItemOutcome.Flaky || it.qualifiedId in evaluations || it.qualifiedId in disputes }
+    val itemFindings = record.items.filter { it.outcome == ItemOutcome.Failed || it.outcome == ItemOutcome.Flaky || it.qualifiedId in evaluations || it.qualifiedId in disputes }.map { item ->
+        val itemEvaluation = evaluations[item.qualifiedId]
+        AppQaItemFindingUiState(
+            itemId = item.qualifiedId,
+            title = item.title,
+            outcome = item.outcome,
+            category = itemEvaluation?.category?.let(findingCategoryText::textOf),
+            severity = itemEvaluation?.severity,
+            disputeReason = disputes[item.qualifiedId]?.reason,
+            hypothesis = item.hypothesis,
+        )
+    }
+    val observationEvaluations = agentSections.evaluation?.observations.orEmpty().associateBy(ObservationEvaluation::id)
+    val observations = record.observations().map { observation ->
+        val observationEvaluation = observationEvaluations[observation.id]
+        AppQaObservationUiState(
+            observationId = observation.id,
+            scenarioId = observation.scenarioId,
+            actionSentence = observation.actionSentence,
+            observedText = observation.observedText,
+            occurrenceCount = observation.occurrenceCount,
+            itemIds = observation.qualifiedItemIds.toImmutableList(),
+            evaluatedCategory = observationEvaluation?.category?.let(findingCategoryText::textOf),
+            noFindingSummary = observationEvaluation?.takeIf { it.category == null }?.summary,
+        )
+    }
+    val observationFindings = observations.mapNotNull { observation ->
+        val category = observation.evaluatedCategory ?: return@mapNotNull null
+        AppQaObservationFindingUiState(observation = observation, category = category, severity = observationEvaluations[observation.observationId]?.severity)
+    }
     return AppQaEndSectionsUiState(
         evaluating = record.phase != RunPhase.Done && record.phase != RunPhase.Superseded,
-        findings = findings.sortedBy { severityRank(evaluations[it.qualifiedId]?.severity) }.map { item ->
-            val itemEvaluation = evaluations[item.qualifiedId]
-            AppQaFindingUiState(
-                itemId = item.qualifiedId,
-                title = item.title,
-                outcome = item.outcome,
-                category = itemEvaluation?.category?.let(findingCategoryText::textOf),
-                severity = itemEvaluation?.severity,
-                disputeReason = disputes[item.qualifiedId]?.reason,
-                hypothesis = item.hypothesis,
-            )
-        }.toImmutableList(),
+        findings = (itemFindings + observationFindings).sortedBy { severityRank(it.severity) }.toImmutableList(),
+        observations = observations.toImmutableList(),
         actorRebinds = record.actorRebinds.map { AppQaActorRebindUiState(actor = it.actor, itemId = "${it.scenarioId}/${it.itemId}", rebound = it.sessionId != null, failure = it.failure) }.toImmutableList(),
-        coverageChecked = coverage?.checked == true,
-        uncoveredHunks = coverage?.uncovered.orEmpty().map { "${it.hunk} — ${it.note}" }.toImmutableList(),
+        coverageChecked = record.coverage?.checked == true,
+        uncoveredHunks = record.coverage?.uncovered.orEmpty().map { "${it.hunk} — ${it.note}" }.toImmutableList(),
         skippedItems = record.items.filter { it.outcome == ItemOutcome.Skipped }.map { "${it.qualifiedId} (${it.skipReason}): ${it.skipNeeds.orEmpty()}" }.toImmutableList(),
         unitTestCandidates = record.unitTestCandidates.map { "${it.expectation} (${it.source})" }.toImmutableList(),
         assumptions = agentSections.evaluation?.assumptions.orEmpty().toImmutableList(),
@@ -126,6 +146,7 @@ private fun StepRecord.toUiState(attempt: AttemptRecord, runDirectory: Path) = A
     candidates = stop?.candidates.orEmpty().toImmutableList(),
     judgedByCoordinates = judgedByCoordinates,
     localeSensitive = localeSensitive,
+    noVisibleResponseWithinMillis = noVisibleResponseWithinMillis,
     evidence = evidence.groupBy(EvidenceRecord::actor).map { (actor, entries) -> AppQaActorEvidenceUiState(actor, entries.toProviderUiStates(runDirectory)) }.toImmutableList(),
 )
 

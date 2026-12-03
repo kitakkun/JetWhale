@@ -75,6 +75,16 @@ class HtmlReportWriterTest {
     }
 
     @Test
+    fun `the data holds the run's observations, grouped as the Markdown report groups them`() {
+        val record = record().let { it.copy(items = it.items.map { item -> item.copy(attempts = item.attempts.map { attempt -> attempt.copy(steps = attempt.steps.map { step -> step.copy(noVisibleResponseWithinMillis = 500L) }) }) }) }
+
+        val bundle = writer.write(runDirectory, record, NO_AGENT_SECTIONS, createTempDirectory("observations").resolve("report"))
+
+        assertTrue("\"observations\":[{\"id\":\"obs-1\",\"scenarioId\":\"orders\"" in bundle.directory.resolve("data.js").readText())
+        assertTrue("\"count\":1,\"items\":[\"orders/open-orders\"]" in bundle.directory.resolve("data.js").readText())
+    }
+
+    @Test
     fun `the same record writes byte-identical folders and zips`() {
         val first = writer.write(runDirectory, record(), NO_AGENT_SECTIONS, createTempDirectory("first").resolve("report"))
         val second = writer.write(runDirectory, record(), NO_AGENT_SECTIONS, createTempDirectory("second").resolve("report"))

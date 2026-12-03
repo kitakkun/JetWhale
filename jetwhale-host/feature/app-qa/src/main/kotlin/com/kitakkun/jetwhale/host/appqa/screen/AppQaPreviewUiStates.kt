@@ -20,6 +20,7 @@ internal object AppQaPreviewUiStates {
         candidates = persistentListOf(),
         judgedByCoordinates = false,
         localeSensitive = true,
+        noVisibleResponseWithinMillis = null,
         evidence = persistentListOf(
             AppQaActorEvidenceUiState(
                 actor = "app",
@@ -57,8 +58,8 @@ internal object AppQaPreviewUiStates {
     val endSections = AppQaEndSectionsUiState(
         evaluating = false,
         findings = persistentListOf(
-            AppQaFindingUiState(itemId = failedItem.itemId, title = failedItem.title, outcome = ItemOutcome.Failed, category = "bug", severity = "major", disputeReason = null, hypothesis = null),
-            AppQaFindingUiState(
+            AppQaItemFindingUiState(itemId = failedItem.itemId, title = failedItem.title, outcome = ItemOutcome.Failed, category = "bug", severity = "major", disputeReason = null, hypothesis = null),
+            AppQaItemFindingUiState(
                 itemId = "orders/order-total",
                 title = "The order total includes shipping",
                 outcome = ItemOutcome.Stopped,
@@ -67,6 +68,9 @@ internal object AppQaPreviewUiStates {
                 disputeReason = "The PR moves shipping to the checkout screen, so the total no longer includes it.",
                 hypothesis = null,
             ),
+        ),
+        observations = persistentListOf(
+            AppQaObservationUiState(observationId = "obs-1", scenarioId = "orders", actionSentence = "app taps [tag=cancel-order]", observedText = "no visible response; app's UI tree did not change within 500 ms", occurrenceCount = 2, itemIds = persistentListOf("orders/cancel-order", "orders/order-total"), evaluatedCategory = null, noFindingSummary = "The next step waits for the dialog, which comes after the request."),
         ),
         actorRebinds = persistentListOf(AppQaActorRebindUiState(actor = "app", itemId = "orders/order-total", rebound = true, failure = null)),
         coverageChecked = true,

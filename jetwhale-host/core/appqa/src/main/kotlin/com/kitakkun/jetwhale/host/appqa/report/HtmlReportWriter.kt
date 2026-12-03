@@ -8,6 +8,7 @@ import com.kitakkun.jetwhale.host.appqa.record.RUN_RECORD_JSON
 import com.kitakkun.jetwhale.host.appqa.record.RunRecord
 import com.kitakkun.jetwhale.host.appqa.record.VideoRecord
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -68,6 +69,21 @@ class HtmlReportWriter(
             put("evaluation", maskedAgentSections.evaluation?.let { RUN_RECORD_JSON.encodeToJsonElement(it) } ?: JsonNull)
             put("judgment", maskedAgentSections.judgment?.let { RUN_RECORD_JSON.encodeToJsonElement(it) } ?: JsonNull)
             put("disputes", maskedAgentSections.disputes?.let { RUN_RECORD_JSON.encodeToJsonElement(it) } ?: JsonNull)
+            put(
+                "observations",
+                JsonArray(
+                    record.observations().map { observation ->
+                        buildJsonObject {
+                            put("id", observation.id)
+                            put("scenarioId", observation.scenarioId)
+                            put("actionSentence", observation.actionSentence)
+                            put("observed", observation.observedText)
+                            put("count", observation.occurrenceCount)
+                            put("items", JsonArray(observation.qualifiedItemIds.map(::JsonPrimitive)))
+                        }
+                    },
+                ),
+            )
             put("thumbnails", JsonObject(media.thumbnails.mapValues { JsonPrimitive(it.value) }))
         }
         // A page opened from disk cannot fetch the files beside it, so the data is a script

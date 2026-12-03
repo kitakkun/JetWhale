@@ -3,12 +3,14 @@ package com.kitakkun.jetwhale.host.appqa.screen
 import com.kitakkun.jetwhale.host.appqa.record.ActorRebindRecord
 import com.kitakkun.jetwhale.host.appqa.record.ItemOutcome
 import com.kitakkun.jetwhale.host.appqa.record.RunPhase
+import com.kitakkun.jetwhale.host.appqa.record.StepOutcome
 import com.kitakkun.jetwhale.host.appqa.record.StopReason
 import com.kitakkun.jetwhale.host.appqa.record.StopRecord
 import com.kitakkun.jetwhale.host.appqa.report.Disputes
 import com.kitakkun.jetwhale.host.appqa.report.Evaluation
 import com.kitakkun.jetwhale.host.appqa.report.ItemDispute
 import com.kitakkun.jetwhale.host.appqa.report.ItemEvaluation
+import com.kitakkun.jetwhale.host.appqa.report.ObservationEvaluation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -41,7 +43,7 @@ class AppQaRunUiStatesTest {
 
         assertEquals(listOf(false, true), run.items.map(AppQaItemRowUiState::isProbe))
         assertEquals("a second tap cancels the order again", run.selectedItem?.hypothesis)
-        assertEquals("a second tap cancels the order again", run.endSections.findings.single().hypothesis)
+        assertEquals("a second tap cancels the order again", (run.endSections.findings.single() as AppQaItemFindingUiState).hypothesis)
     }
 
     @Test
@@ -62,6 +64,41 @@ class AppQaRunUiStatesTest {
             ),
             rebinds,
         )
+    }
+
+    @Test
+    fun `steps with no visible response are grouped into observations, and a categorized one is a finding among the items`() {
+        val stepWithNoVisibleResponse = stepRecord(evidence = emptyList()).copy(outcome = StepOutcome.Passed, noVisibleResponseWithinMillis = 500L)
+        val record = runRecord(
+            RunPhase.Done,
+            listOf(
+                itemRecord("save", ItemOutcome.Passed, steps = listOf(stepWithNoVisibleResponse), hypothesis = null),
+                itemRecord("save-twice", ItemOutcome.Failed, steps = listOf(stepWithNoVisibleResponse, stepWithNoVisibleResponse.copy(index = 1)), hypothesis = null),
+            ),
+        )
+        val evaluation = Evaluation(
+            items = listOf(ItemEvaluation(id = "orders/save-twice", category = "bug", severity = "minor")),
+            observations = listOf(ObservationEvaluation(id = "obs-1", category = "ux-concern", severity = "major", summary = "No feedback while saving.", basis = listOf("run.json"))),
+        )
+
+        val sections = runSnapshot(record, evaluation, disputes = null).toUiState(selectedItemId = "orders/save", nowEpochMillis = 0L).endSections
+
+        val observation = sections.observations.single()
+        assertEquals(3, observation.occurrenceCount)
+        assertEquals(listOf("orders/save", "orders/save-twice"), observation.itemIds)
+        assertEquals("ux-concern (label: design)", observation.evaluatedCategory)
+        assertEquals(listOf("obs-1", "orders/save-twice"), sections.findings.map { if (it is AppQaObservationFindingUiState) it.observation.observationId else (it as AppQaItemFindingUiState).itemId })
+    }
+
+    @Test
+    fun `an observation the evaluator weighed without a category carries its summary and is no finding`() {
+        val record = runRecord(RunPhase.Done, listOf(itemRecord("save", ItemOutcome.Passed, steps = listOf(stepRecord(evidence = emptyList()).copy(noVisibleResponseWithinMillis = 500L)), hypothesis = null)))
+        val evaluation = Evaluation(observations = listOf(ObservationEvaluation(id = "obs-1", summary = "The next step waits for it.", basis = listOf("run.json"))))
+
+        val sections = runSnapshot(record, evaluation, disputes = null).toUiState(selectedItemId = null, nowEpochMillis = 0L).endSections
+
+        assertEquals("The next step waits for it.", sections.observations.single().noFindingSummary)
+        assertTrue(sections.findings.isEmpty())
     }
 
     @Test
@@ -89,9 +126,9 @@ class AppQaRunUiStatesTest {
         val run = runSnapshot(record, evaluation, disputes).toUiState(selectedItemId = "orders/disputed", nowEpochMillis = 0L)
         val findings = run.endSections.findings
 
-        assertEquals(listOf("orders/stopped", "orders/failed", "orders/disputed"), findings.map(AppQaFindingUiState::itemId))
-        assertEquals("bug", findings.first().category)
-        assertEquals("the spec moved the button", findings.last().disputeReason)
+        assertEquals(listOf("orders/stopped", "orders/failed", "orders/disputed"), findings.filterIsInstance<AppQaItemFindingUiState>().map(AppQaItemFindingUiState::itemId))
+        assertEquals("bug", (findings.first() as AppQaItemFindingUiState).category)
+        assertEquals("the spec moved the button", (findings.last() as AppQaItemFindingUiState).disputeReason)
         assertTrue(run.items.single { it.itemId == "orders/disputed" }.disputed)
         assertEquals("the spec moved the button", run.selectedItem?.disputeReason)
     }

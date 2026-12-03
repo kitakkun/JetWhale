@@ -119,6 +119,7 @@ data class AppQaStepUiState(
     val candidates: ImmutableList<String>,
     val judgedByCoordinates: Boolean,
     val localeSensitive: Boolean,
+    val noVisibleResponseWithinMillis: Long?,
     val evidence: ImmutableList<AppQaActorEvidenceUiState>,
 )
 

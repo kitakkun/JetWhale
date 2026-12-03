@@ -59,6 +59,10 @@
     <string name="app_qa_open_file">開く</string>
     <string name="app_qa_findings">検出事項</string>
     <string name="app_qa_sessions_ended">終了したセッション</string>
+    <string name="app_qa_observations">気づいた点</string>
+    <string name="app_qa_observation_finding">評価: %1$s (検出事項に記載)</string>
+    <string name="app_qa_observation_no_finding">評価: 検出事項なし — %1$s</string>
+    <string name="app_qa_mark_no_visible_response">%1$d ms 以内に反応なし</string>
     <string name="app_qa_actor_rebound">%1$s: セッションが終了し、%2$s の前に新しいセッションへ再バインドしました</string>
     <string name="app_qa_actor_not_rebound">%1$s: セッションが終了し、%2$s の前に再バインドできませんでした: %3$s</string>
     <string name="app_qa_not_categorized">未分類</string>
@@ -81,4 +85,7 @@
     <string name="app_qa_no_runs_in_folder">そこには App QA の実行がありません: %1$s</string>
     <string name="app_qa_dismiss">閉じる</string>
     <string name="app_qa_close">閉じる</string>
+    <plurals name="app_qa_observed_in">
+        <item quantity="other">%1$s。%2$d 回、%3$s で</item>
+    </plurals>
 </resources>

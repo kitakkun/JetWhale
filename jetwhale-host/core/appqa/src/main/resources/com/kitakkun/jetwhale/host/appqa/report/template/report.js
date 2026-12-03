@@ -14,6 +14,8 @@
   ((report.evaluation && report.evaluation.items) || []).forEach(function (entry) { evaluations[entry.id] = entry; });
   var disputes = {};
   ((report.disputes && report.disputes.items) || []).forEach(function (entry) { disputes[entry.id] = entry; });
+  var observationEvaluations = {};
+  ((report.evaluation && report.evaluation.observations) || []).forEach(function (entry) { observationEvaluations[entry.id] = entry; });
 
   function el(tag, attributes) {
     var node = document.createElement(tag);
@@ -251,35 +253,72 @@
   function renderFindings() {
     var findings = record.items.filter(function (item) {
       return item.outcome === "failed" || item.outcome === "flaky" || evaluations[qualifiedId(item)] || disputes[qualifiedId(item)];
+    }).map(function (item) { return { item: item, severity: (evaluations[qualifiedId(item)] || {}).severity }; });
+    report.observations.forEach(function (observation) {
+      var evaluation = observationEvaluations[observation.id];
+      if (evaluation && evaluation.category) findings.push({ observation: observation, evaluation: evaluation, severity: evaluation.severity });
     });
     if (!findings.length) return;
     var container = section("Findings", "findings");
-    findings.sort(function (a, b) {
-      var ea = evaluations[qualifiedId(a)] || {}, eb = evaluations[qualifiedId(b)] || {};
-      return (SEVERITY_RANK[ea.severity] === undefined ? 3 : SEVERITY_RANK[ea.severity]) - (SEVERITY_RANK[eb.severity] === undefined ? 3 : SEVERITY_RANK[eb.severity]);
+    findings.sort(function (a, b) { return severityRank(a.severity) - severityRank(b.severity); });
+    findings.forEach(function (finding) {
+      container.appendChild(finding.item ? itemFindingCard(finding.item) : observationFindingCard(finding.observation, finding.evaluation));
     });
-    findings.forEach(function (item) {
-      var evaluation = evaluations[qualifiedId(item)] || {};
-      var dispute = disputes[qualifiedId(item)];
-      var key = keyStep(item);
-      var images = key ? key.step.evidence.filter(isImage) : [];
-      var lines = findingLines(item);
-      container.appendChild(el("article", { className: "card finding " + item.outcome },
-        el("div", { className: "card-header" },
-          chip(item.outcome, item.outcome),
-          el("h3", {}, el("a", { href: "#" + itemAnchor(item) }, item.title)),
-          chip(categoryText(item, evaluation), "neutral"),
-          evaluation.severity ? chip(evaluation.severity, "neutral") : null,
-          item.hypothesis ? chip("probe", "neutral") : null,
-          dispute ? chip("disputed", "neutral") : null),
-        item.hypothesis ? el("p", { className: "small muted" }, "Probes: " + item.hypothesis) : null,
-        dispute ? el("p", {}, "Disputed: " + dispute.reason) : null,
-        evaluation.summary ? el("p", {}, evaluation.summary) : null,
-        evaluation.basis && evaluation.basis.length ? el("p", { className: "small muted" }, "Basis: " + evaluation.basis.join("; ") + (evaluation.confidence ? " (confidence: " + evaluation.confidence + ")" : "")) : null,
-        lines.length ? el("ul", {}, lines.map(function (line) { return el("li", {}, line); })) : null,
-        images.length ? el("div", { className: "media" }, imageFigure(images[images.length - 1], images[images.length - 1].title)) : null,
-        key ? videoClip(key.step.on, key.step.startedAtEpochMillis, key.step.endedAtEpochMillis) : null));
-    });
+  }
+
+  function severityRank(severity) { return SEVERITY_RANK[severity] === undefined ? 3 : SEVERITY_RANK[severity]; }
+
+  function itemFindingCard(item) {
+    var evaluation = evaluations[qualifiedId(item)] || {};
+    var dispute = disputes[qualifiedId(item)];
+    var key = keyStep(item);
+    var images = key ? key.step.evidence.filter(isImage) : [];
+    var lines = findingLines(item);
+    return el("article", { className: "card finding " + item.outcome },
+      el("div", { className: "card-header" },
+        chip(item.outcome, item.outcome),
+        el("h3", {}, el("a", { href: "#" + itemAnchor(item) }, item.title)),
+        chip(categoryText(item, evaluation), "neutral"),
+        evaluation.severity ? chip(evaluation.severity, "neutral") : null,
+        item.hypothesis ? chip("probe", "neutral") : null,
+        dispute ? chip("disputed", "neutral") : null),
+      item.hypothesis ? el("p", { className: "small muted" }, "Probes: " + item.hypothesis) : null,
+      dispute ? el("p", {}, "Disputed: " + dispute.reason) : null,
+      evaluation.summary ? el("p", {}, evaluation.summary) : null,
+      evaluation.basis && evaluation.basis.length ? el("p", { className: "small muted" }, "Basis: " + evaluation.basis.join("; ") + (evaluation.confidence ? " (confidence: " + evaluation.confidence + ")" : "")) : null,
+      lines.length ? el("ul", {}, lines.map(function (line) { return el("li", {}, line); })) : null,
+      images.length ? el("div", { className: "media" }, imageFigure(images[images.length - 1], images[images.length - 1].title)) : null,
+      key ? videoClip(key.step.on, key.step.startedAtEpochMillis, key.step.endedAtEpochMillis) : null);
+  }
+
+  function observationFindingCard(observation, evaluation) {
+    return el("article", { className: "card finding observation" },
+      el("div", { className: "card-header" },
+        chip(observation.id, "neutral"),
+        el("h3", {}, el("a", { href: "#observations" }, observation.actionSentence)),
+        chip(report.categoryTexts[evaluation.category] || evaluation.category, "neutral"),
+        evaluation.severity ? chip(evaluation.severity, "neutral") : null),
+      el("p", { className: "small muted" }, observedIn(observation)),
+      evaluation.summary ? el("p", {}, evaluation.summary) : null,
+      evaluation.basis && evaluation.basis.length ? el("p", { className: "small muted" }, "Basis: " + evaluation.basis.join("; ")) : null);
+  }
+
+  function observedIn(observation) {
+    return [observation.observed + "; " + (observation.count === 1 ? "once" : observation.count + " times") + ", in "].concat(
+      observation.items.map(function (id, index) {
+        return [index ? ", " : "", el("a", { href: "#item-" + id }, id)];
+      }).reduce(function (all, part) { return all.concat(part); }, []));
+  }
+
+  function renderObservations() {
+    if (!report.observations.length) return;
+    var container = section("Observations", "observations");
+    container.appendChild(el("ul", { className: "plain" }, report.observations.map(function (observation) {
+      var evaluation = observationEvaluations[observation.id];
+      return el("li", {},
+        chip(observation.id, "neutral"), " ", el("code", {}, observation.scenarioId), " action (" + observation.actionSentence + "): ", observedIn(observation),
+        evaluation ? el("div", { className: "small muted" }, evaluation.category ? "Evaluated: " + (report.categoryTexts[evaluation.category] || evaluation.category) + ", under Findings" : "Evaluated: no finding — " + evaluation.summary) : null);
+    })));
   }
 
   function renderBlocked() {
@@ -300,6 +339,7 @@
     var marks = [];
     if (step.judgedByCoordinates) marks.push(chip("coordinates", "neutral"));
     if (step.localeSensitive) marks.push(chip("locale-sensitive", "neutral"));
+    if (step.noVisibleResponseWithinMillis !== null && step.noVisibleResponseWithinMillis !== undefined) marks.push(chip("no visible response within " + step.noVisibleResponseWithinMillis + " ms", "neutral"));
     if (step.uiSettle && step.uiSettle.settled === false) marks.push(chip("UI still changing after " + step.uiSettle.waitedMillis + " ms", "neutral"));
     var byActor = evidenceByActor(step.evidence);
     var actorNames = Object.keys(byActor);
@@ -435,6 +475,7 @@
   renderPreflight();
   renderActorRebinds();
   renderFindings();
+  renderObservations();
   renderBlocked();
   renderItems();
   renderCoverage();

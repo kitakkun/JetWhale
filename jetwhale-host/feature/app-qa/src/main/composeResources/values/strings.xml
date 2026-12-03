@@ -59,6 +59,10 @@
     <string name="app_qa_open_file">Open</string>
     <string name="app_qa_findings">Findings</string>
     <string name="app_qa_sessions_ended">Sessions that ended</string>
+    <string name="app_qa_observations">Observations</string>
+    <string name="app_qa_observation_finding">Evaluated: %1$s, under Findings</string>
+    <string name="app_qa_observation_no_finding">Evaluated: no finding — %1$s</string>
+    <string name="app_qa_mark_no_visible_response">no visible response within %1$d ms</string>
     <string name="app_qa_actor_rebound">%1$s: its session ended, and it was bound to a new one before %2$s</string>
     <string name="app_qa_actor_not_rebound">%1$s: its session ended, and it could not be bound again before %2$s: %3$s</string>
     <string name="app_qa_not_categorized">not yet categorized</string>
@@ -81,4 +85,8 @@
     <string name="app_qa_no_runs_in_folder">No app QA runs there: %1$s</string>
     <string name="app_qa_dismiss">Dismiss</string>
     <string name="app_qa_close">Close</string>
+    <plurals name="app_qa_observed_in">
+        <item quantity="one">%1$s; once, in %3$s</item>
+        <item quantity="other">%1$s; %2$d times, in %3$s</item>
+    </plurals>
 </resources>
