@@ -9,6 +9,7 @@ import com.kitakkun.jetwhale.host.appqa.scenario.Condition
 import com.kitakkun.jetwhale.host.appqa.scenario.NodeSelector
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioItem
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioStep
+import com.kitakkun.jetwhale.host.appqa.scenario.SkipReason
 import com.kitakkun.jetwhale.host.appqa.scenario.StepAction
 import com.kitakkun.jetwhale.host.appqa.target.NodeTreeCapture
 import com.kitakkun.jetwhale.host.appqa.target.ScenarioTarget
@@ -74,6 +75,18 @@ class ItemRunnerTest {
         val itemRecord = pendingItemRecord("s", tapThenExpectDoneItem().copy(hypothesis = "A double tap shows Done twice."), plan = emptyList(), itemSha256 = "", sourceFileSha256 = emptyMap())
 
         assertEquals("A double tap shows Done twice.", itemRecord.hypothesis)
+    }
+
+    @Test
+    fun `the platform an actor's app reports decides an item's platform requirement over a declared one`() {
+        val item = tapThenExpectDoneItem().copy(requires = listOf("platform:android"))
+        fun actorsWithCapabilities(capabilities: Set<String>) = BoundActors(targets = mapOf(ACTOR to FakeScenarioTarget()), sessionIds = mapOf(ACTOR to "session-1"), bindings = emptyMap(), unboundActors = emptySet(), capabilities = mapOf(ACTOR to capabilities))
+
+        val desktopPrecondition = item.preconditionIn(actorsWithCapabilities(setOf("platform:desktop")), declaredCapabilities = setOf("platform:android"))
+        val unknownPlatformPrecondition = item.preconditionIn(actorsWithCapabilities(emptySet()), declaredCapabilities = setOf("platform:android"))
+
+        assertEquals(SkipReason.PlatformUnavailable, desktopPrecondition?.skipReason)
+        assertEquals(null, unknownPlatformPrecondition)
     }
 
     private suspend fun runTapThenExpectDone(target: ScenarioTarget): ItemRunner.ItemRun {

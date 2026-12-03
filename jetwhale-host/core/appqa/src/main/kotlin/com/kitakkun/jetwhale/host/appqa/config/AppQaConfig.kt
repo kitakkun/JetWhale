@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonObject
  *
  * @property actors Default bindings for actors by name, which a scenario's own bindings extend.
  * @property capabilities Capabilities this environment declares beyond the ones the runner detects,
- *   such as `platform:android`.
+ *   such as `platform:android`. A declared platform stands only for actors whose app reports none.
  * @property accounts Test accounts by name, each a map of fields whose values may reference secrets.
  * @property setup Commands the command-line run starts before the app; it never runs them for an
  *   agent's MCP call, where the agent prepares the environment itself.

@@ -1,11 +1,13 @@
 package com.kitakkun.jetwhale.host.appqa.target
 
+import com.kitakkun.jetwhale.host.appqa.scenario.PLATFORM_PREFIX
 import com.kitakkun.jetwhale.host.model.DebugSession
 import com.kitakkun.jetwhale.host.model.DebugSessionRepository
 import com.kitakkun.jetwhale.host.model.HostSession
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
@@ -45,7 +47,10 @@ class AppScenarioTarget(
     override suspend fun capabilities(): Set<String> = buildSet {
         debugSession.installedPlugins.forEach { add("plugin:${it.pluginId}") }
         if (deviceSerial != null) add("device")
+        debugSession.appPlatform?.let { add("$PLATFORM_PREFIX$it") }
     }
+
+    override suspend fun isDeviceListed(): Boolean? = deviceSerial?.let { listMirrorDevices()?.any { it.hasDeviceSerial(deviceSerial) } }
 
     override suspend fun isSessionConnected(): Boolean = debugSessionRepository.debugSessionsFlow.first().any { it.id == debugSession.id && it.isActive }
 
@@ -57,12 +62,17 @@ class AppScenarioTarget(
         debugSession.deviceId?.let { put("deviceId", it) }
         put("plugins", JsonArray(debugSession.installedPlugins.map { JsonPrimitive("${it.pluginId}@${it.pluginVersion}") }))
         if (deviceSerial != null) {
-            val listDevicesOutput = (toolCaller.call(HostSession.ID, "$MIRROR_PLUGIN_ID.listDevices", JsonObject(emptyMap())) as? TargetResult.Done)?.output
-            val device = (listDevicesOutput as? JsonObject)?.get("devices")?.let { it as? JsonArray }
-                ?.firstOrNull { (it as? JsonObject)?.get("deviceId")?.let { id -> (id as? JsonPrimitive)?.contentOrNull } == deviceSerial }
-            device?.let { put("device", it) }
+            listMirrorDevices()?.firstOrNull { it.hasDeviceSerial(deviceSerial) }?.let { put("device", it) }
         }
     }
+
+    /** Asks Mirror for its devices, which also refreshes the list its gestures look devices up in; null when Mirror does not answer. */
+    private suspend fun listMirrorDevices(): List<JsonElement>? {
+        val listDevicesOutput = (toolCaller.call(HostSession.ID, "$MIRROR_PLUGIN_ID.listDevices", JsonObject(emptyMap())) as? TargetResult.Done)?.output ?: return null
+        return (listDevicesOutput as? JsonObject)?.get("devices") as? JsonArray
+    }
+
+    private fun JsonElement.hasDeviceSerial(serial: String): Boolean = (this as? JsonObject)?.get("deviceId")?.let { id -> (id as? JsonPrimitive)?.contentOrNull } == serial
 
     override suspend fun captureNodeTree(): NodeTreeCapture {
         val arguments = buildJsonObject {

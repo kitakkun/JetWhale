@@ -64,6 +64,19 @@ class PreflightTest {
         assertEquals(JsonPrimitive(DEVICE_SERIAL), result.actorEnvironments["phone"]?.get("device"))
     }
 
+    @Test
+    fun `a device Mirror does not list blocks the items that tap it, and only those`() = runTest {
+        val fixes = PluginEnablingPreflightFixes()
+        val loaded = deviceScenario()
+        val preflight = preflightWith(binder = { bindings -> boundWithDevice(bindings.keys.single(), UnlistedDeviceTarget()) }, fixes = fixes)
+
+        val result = preflight.runChecks(listOf(loaded))
+
+        assertEquals(listOf("device:$DEVICE_SERIAL@phone"), result.records.filterNot(PreflightCheckRecord::passed).map(PreflightCheckRecord::name))
+        val blockedItemIds = loaded.scenario.items.filter { item -> result.blockers.any { it.blocks("tap", item) } }.map(ScenarioItem::id)
+        assertEquals(listOf("tap-reaches-the-app"), blockedItemIds)
+    }
+
     private fun preflightWith(binder: ActorBinder, offeredOnlyIn: Set<String>): Preflight = preflightWith(binder, FakePreflightFixes(offeredOnlyIn))
 
     private fun preflightWith(binder: ActorBinder, fixes: PreflightFixes): Preflight {
@@ -116,7 +129,9 @@ class PreflightTest {
             {"formatVersion": 1, "id": "tap", "title": "Tap", "actors": {"phone": {"sessionName": "phone", "deviceSerial": "$DEVICE_SERIAL"}},
              "items": [
                {"id": "tap-reaches-the-app", "title": "t", "intent": "i", "source": [{"pr": "x"}],
-                "steps": [{"do": {"tap": {"x": 10, "y": 10}}, "expect": [{"node": {"testTag": "tapped"}}]}]}
+                "steps": [{"do": {"tap": {"x": 10, "y": 10}}, "expect": [{"node": {"testTag": "tapped"}}]}]},
+               {"id": "label-shows", "title": "t", "intent": "i", "source": [{"pr": "x"}],
+                "steps": [{"expect": [{"node": {"testTag": "label"}}]}]}
              ]}
             """.trimIndent(),
         )
@@ -184,9 +199,15 @@ class PreflightTest {
         )
     }
 
+    /** A device that Mirror answers for but does not list. */
+    private class UnlistedDeviceTarget : FakeScenarioTarget() {
+        override suspend fun isDeviceListed(): Boolean = false
+    }
+
     private object NothingTarget : ScenarioTarget {
         override suspend fun capabilities(): Set<String> = emptySet()
         override suspend fun isSessionConnected(): Boolean = true
+        override suspend fun isDeviceListed(): Boolean? = null
         override suspend fun describeEnvironment(): JsonObject = JsonObject(emptyMap())
         override suspend fun captureNodeTree(): NodeTreeCapture = NodeTreeCapture.Unavailable("none")
         override suspend fun performNodeAction(node: TargetNode, action: NodeActionRequest): TargetResult = TargetResult.Refused("none")

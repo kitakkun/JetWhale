@@ -8,6 +8,7 @@ import com.kitakkun.jetwhale.host.appqa.record.StateRunRecord
 import com.kitakkun.jetwhale.host.appqa.record.StepOutcome
 import com.kitakkun.jetwhale.host.appqa.record.StepRecord
 import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
+import com.kitakkun.jetwhale.host.appqa.scenario.PLATFORM_PREFIX
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioItem
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioSource
 import com.kitakkun.jetwhale.host.appqa.scenario.SkipReason
@@ -27,7 +28,17 @@ class BoundActors(
     val bindings: Map<String, ActorBinding>,
     val unboundActors: Set<String>,
     val capabilities: Map<String, Set<String>>,
-)
+) {
+    /**
+     * What [actor] offers: its own capabilities and [declaredCapabilities], except that the platform
+     * its app reports replaces any declared one.
+     */
+    fun capabilitiesOf(actor: String, declaredCapabilities: Set<String>): Set<String> {
+        val own = capabilities[actor].orEmpty()
+        val declared = if (own.any { it.startsWith(PLATFORM_PREFIX) }) declaredCapabilities.filterNot { it.startsWith(PLATFORM_PREFIX) } else declaredCapabilities
+        return own + declared
+    }
+}
 
 /**
  * Why an item cannot run before it starts, decided from the item, the bound actors and the run so
@@ -173,15 +184,17 @@ fun ScenarioItem.preconditionIn(actors: BoundActors, declaredCapabilities: Set<S
     skip?.let { return ItemPrecondition(ItemOutcome.Skipped, reason = it.needs, skipReason = it.reason) }
     val unbound = actorsUsed intersect actors.unboundActors
     if (unbound.isNotEmpty()) {
-        return ItemPrecondition(ItemOutcome.Skipped, reason = "no session for ${unbound.sorted().joinToString()}", skipReason = SkipReason.DevicesUnavailable)
+        val requiredPlatforms = unbound.flatMap { actors.bindings[it]?.requires.orEmpty() }.filter { it.startsWith(PLATFORM_PREFIX) }
+        val skipReason = if (requiredPlatforms.isEmpty()) SkipReason.DevicesUnavailable else SkipReason.PlatformUnavailable
+        return ItemPrecondition(ItemOutcome.Skipped, reason = "no session for ${unbound.sorted().joinToString()}" + requiredPlatforms.joinToString(prefix = " with ").takeIf { requiredPlatforms.isNotEmpty() }.orEmpty(), skipReason = skipReason)
     }
-    val offered = declaredCapabilities + actorsUsed.flatMap { actors.capabilities[it].orEmpty() }
-    val missingForActors = actorsUsed.flatMap { actor -> actors.bindings[actor]?.requires.orEmpty().filterNot { it in declaredCapabilities || it in actors.capabilities[actor].orEmpty() } }
+    val offered = actorsUsed.flatMap { actors.capabilitiesOf(it, declaredCapabilities) }.ifEmpty { declaredCapabilities }
+    val missingForActors = actorsUsed.flatMap { actor -> actors.bindings[actor]?.requires.orEmpty().filterNot { it in actors.capabilitiesOf(actor, declaredCapabilities) } }
     val missing = (requires.filterNot(offered::contains) + missingForActors).distinct()
     if (missing.isEmpty()) return null
     val skipReason = when {
         missing.any { it.startsWith("hardware:") } -> SkipReason.HardwareUnavailable
-        missing.any { it.startsWith("platform:") } -> SkipReason.PlatformUnavailable
+        missing.any { it.startsWith(PLATFORM_PREFIX) } -> SkipReason.PlatformUnavailable
         else -> SkipReason.DevicesUnavailable
     }
     return ItemPrecondition(ItemOutcome.Skipped, reason = "the environment lacks ${missing.joinToString()}", skipReason = skipReason)

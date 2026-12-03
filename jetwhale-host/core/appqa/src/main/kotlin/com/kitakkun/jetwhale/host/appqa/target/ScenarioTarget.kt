@@ -13,6 +13,12 @@ interface ScenarioTarget {
     /** Capabilities this target offers, such as `plugin:<id>` or `device`, for `requires`. */
     suspend fun capabilities(): Set<String>
 
+    /**
+     * Whether Mirror lists the device the actor names in `deviceSerial`; null when it names none, or
+     * when Mirror does not answer.
+     */
+    suspend fun isDeviceListed(): Boolean?
+
     /** Whether the app's session is still connected: false once the app crashed or disconnected. */
     suspend fun isSessionConnected(): Boolean
 

@@ -7,6 +7,7 @@ import com.kitakkun.jetwhale.host.appqa.record.RunPhase
 import com.kitakkun.jetwhale.host.appqa.record.RunRecord
 import com.kitakkun.jetwhale.host.appqa.record.RunRecordStore
 import com.kitakkun.jetwhale.host.appqa.record.VideoRecord
+import com.kitakkun.jetwhale.host.appqa.scenario.PLATFORM_PREFIX
 import com.kitakkun.jetwhale.host.appqa.scenario.Scenario
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioItem
 import com.kitakkun.jetwhale.host.appqa.scenario.SkipReason
@@ -160,8 +161,8 @@ class ScenarioRunner(
         }
     }
 
-    private fun platformsOf(item: ScenarioItem, actors: BoundActors): List<String> = (declaredCapabilities + item.actorsUsed.flatMap { actors.capabilities[it].orEmpty() })
-        .filter { it.startsWith("platform:") }.map { it.removePrefix("platform:") }.distinct().sorted()
+    private fun platformsOf(item: ScenarioItem, actors: BoundActors): List<String> = item.actorsUsed.flatMap { actors.capabilitiesOf(it, declaredCapabilities) }.ifEmpty { declaredCapabilities }
+        .filter { it.startsWith(PLATFORM_PREFIX) }.map { it.removePrefix(PLATFORM_PREFIX) }.distinct().sorted()
 
     private fun ScenarioItem.isSelected(scenarioId: String): Boolean = itemIds == null || id in itemIds || "$scenarioId/$id" in itemIds
 }

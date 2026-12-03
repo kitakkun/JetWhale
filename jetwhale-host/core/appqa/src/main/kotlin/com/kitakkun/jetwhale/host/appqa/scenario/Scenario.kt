@@ -3,6 +3,9 @@ package com.kitakkun.jetwhale.host.appqa.scenario
 /** The actor a scenario has when it declares none. */
 const val DEFAULT_ACTOR = "app"
 
+/** How a capability that names a platform starts, as in `platform:android`. */
+const val PLATFORM_PREFIX = "platform:"
+
 /**
  * One scenario file: items that each check one expectation of the change under test.
  *
@@ -34,9 +37,11 @@ fun Scenario.actorBindingsOver(defaults: Map<String, ActorBinding>): Map<String,
  * match; two actors never share one.
  *
  * @property deviceSerial The device's id in the Mirror plugin (an adb serial on Android), for
- *   gestures, screenshots, video and the built-in states. Not matched against the session.
+ *   gestures, screenshots, video and the built-in states. It only names that device: it is not
+ *   matched against sessions, and preflight checks that Mirror lists it.
  * @property androidPackage The app's package, for the built-in states on Android.
- * @property requires Capabilities the actor's session has to offer, such as `plugin:<id>`.
+ * @property requires Capabilities the actor's session has to offer, such as `plugin:<id>`. A
+ *   `platform:<name>` matches only a session whose app reports that platform, or reports none.
  */
 data class ActorBinding(
     val appName: String?,

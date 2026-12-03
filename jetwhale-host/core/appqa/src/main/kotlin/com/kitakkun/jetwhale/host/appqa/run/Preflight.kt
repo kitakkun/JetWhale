@@ -4,9 +4,12 @@ import com.kitakkun.jetwhale.host.appqa.config.AppQaConfig
 import com.kitakkun.jetwhale.host.appqa.config.ProcessCommand
 import com.kitakkun.jetwhale.host.appqa.record.PreflightCheckRecord
 import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
+import com.kitakkun.jetwhale.host.appqa.scenario.BuiltIns
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioItem
+import com.kitakkun.jetwhale.host.appqa.scenario.StepAction
 import com.kitakkun.jetwhale.host.appqa.scenario.TemplatedText
 import com.kitakkun.jetwhale.host.appqa.scenario.actorBindingsOver
+import com.kitakkun.jetwhale.host.appqa.target.ScenarioTarget
 import com.kitakkun.jetwhale.host.model.HostSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -108,7 +111,10 @@ class Preflight(
         blockers += PreflightBlocker(name) { scenarioId, _ -> scenarioId == scenario.id }
         (bindingResult as? ActorBindingResult.Bound)?.let { bound ->
             checkPlugins(scenario.id, PluginNeeds(scenario).byActor(bound.actors), bound.actors)
-            bound.actors.targets.forEach { (actor, target) -> actorEnvironments[actor] = target.describeEnvironment() }
+            bound.actors.targets.forEach { (actor, target) ->
+                actorEnvironments[actor] = target.describeEnvironment()
+                bound.actors.bindings[actor]?.deviceSerial?.let { serial -> checkDevice(scenarioId = scenario.id, actor = actor, serial = serial, target = target) }
+            }
         }
         return bindingResult ?: ActorBindingResult.Ambiguous("no answer while binding actors")
     }
@@ -140,6 +146,18 @@ class Preflight(
             result = binder.bind(bindings)
         }
         result
+    }
+
+    /**
+     * Checks that Mirror lists the device [serial] names, which gestures and the built-in states need.
+     * When Mirror does not answer, its plugin check has already blocked the actor's items.
+     */
+    private suspend fun checkDevice(scenarioId: String, actor: String, serial: String, target: ScenarioTarget) {
+        val listed = target.isDeviceListed() ?: return
+        val name = "device:$serial@$actor"
+        val problem = "Mirror lists no device '$serial'; 'deviceSerial' names $actor's device for Mirror and adb, not its session, so attach that device or correct the serial".takeUnless { listed }
+        recordCheck(name = name, problem = problem, fix = null)
+        blockers += PreflightBlocker(name) { blockedScenarioId, item -> blockedScenarioId == scenarioId && item.usesDeviceOf(actor) }
     }
 
     /** Checks that every actor has the plugins the scenario drives it through, enabling one that is off. */
@@ -238,3 +256,7 @@ private val ENV_REFERENCE = Regex("\\$\\{env\\.([A-Za-z_][A-Za-z0-9_]*)}")
 private const val CHECK_TIMEOUT_MILLIS = 5_000L
 private const val SESSION_POLL_MILLIS = 1_000L
 private const val MIN_FREE_BYTES = 100L * 1024 * 1024
+
+/** Whether the item acts on [actor]'s device: a gesture or typed text through Mirror, or a built-in state through adb. */
+private fun ScenarioItem.usesDeviceOf(actor: String): Boolean = given.any { it.on == actor && it.state in BuiltIns.states } ||
+    steps.any { step -> step.on == actor && step.action.let { it is StepAction.TapNode || it is StepAction.TapPoint || it is StepAction.Swipe || it is StepAction.TypeText || it is StepAction.PressButton } }

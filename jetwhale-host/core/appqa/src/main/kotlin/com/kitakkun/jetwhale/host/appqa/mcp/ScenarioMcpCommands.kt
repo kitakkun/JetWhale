@@ -125,7 +125,7 @@ class RunScenarioCommand(
     private val paths by stringList("Absolute paths to scenario .json files or directories of them, all in one project; run together as one run.")
     private val items by stringListOrNull("Item ids to run, plain or 'scenario/item'. Runs every item if omitted.")
     private val revisionOf by stringOrNull("The run directory this is a revision of; the revision is checked first.")
-    private val capabilities by stringListOrNull("Capabilities this environment offers beyond the detected ones, e.g. 'platform:android'.")
+    private val capabilities by stringListOrNull("Capabilities this environment offers beyond the detected ones, e.g. 'platform:android'. A declared platform stands only for actors whose app reports none.")
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): String {
         val request = RunRequest(

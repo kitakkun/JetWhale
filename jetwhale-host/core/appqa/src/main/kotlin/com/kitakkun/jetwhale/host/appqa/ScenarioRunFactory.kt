@@ -23,6 +23,7 @@ import com.kitakkun.jetwhale.host.appqa.run.StepResult
 import com.kitakkun.jetwhale.host.appqa.run.TemplateResolver
 import com.kitakkun.jetwhale.host.appqa.scenario.ActorBinding
 import com.kitakkun.jetwhale.host.appqa.scenario.DEFAULT_ACTOR
+import com.kitakkun.jetwhale.host.appqa.scenario.PLATFORM_PREFIX
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioPlanRenderer
 import com.kitakkun.jetwhale.host.appqa.scenario.ScenarioStep
 import com.kitakkun.jetwhale.host.appqa.scenario.StateRef
@@ -183,12 +184,17 @@ class ScenarioRunFactory(
 
 private const val OP_TIMEOUT_FACTOR = 6
 
-/** Whether [session] is one this actor could drive: every attribute the binding names matches. */
+/**
+ * Whether [session] is one this actor could drive: every attribute the binding names matches, and a
+ * `platform:` it requires is the one the session's app reports. A session whose app reports no
+ * platform passes that check. `deviceSerial` is not matched: it names the device for Mirror and adb.
+ */
 fun ActorBinding.matchesSession(session: DebugSession): Boolean = (appName == null || session.appName == appName) &&
     (sessionName == null || session.name == sessionName) &&
     (deviceName == null || session.deviceName == deviceName) &&
     (deviceId == null || session.deviceId == deviceId) &&
-    requires.filter { it.startsWith("plugin:") }.all { required -> session.installedPlugins.any { "plugin:${it.pluginId}" == required } }
+    requires.filter { it.startsWith("plugin:") }.all { required -> session.installedPlugins.any { "plugin:${it.pluginId}" == required } } &&
+    requires.filter { it.startsWith(PLATFORM_PREFIX) }.all { required -> session.appPlatform == null || required == "$PLATFORM_PREFIX${session.appPlatform}" }
 
 /** What a caller outside a run asks for: one step, or one state. */
 sealed interface OutsideRunAction {

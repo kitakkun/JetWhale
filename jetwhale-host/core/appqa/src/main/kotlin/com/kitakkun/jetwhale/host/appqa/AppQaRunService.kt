@@ -49,7 +49,8 @@ import kotlin.io.path.isRegularFile
  * @property itemIds Item ids to run, plain or `scenario/item`; null for all.
  * @property previousRunDirectory The run directory a supervisor's revision follows; the revision is checked
  *   against the scenario that run used.
- * @property declaredCapabilities Capabilities the caller adds, such as `platform:desktop` in CI.
+ * @property declaredCapabilities Capabilities the caller adds, such as `platform:desktop` in CI. A
+ *   declared platform stands only for actors whose app reports none.
  * @property commandsAllowed Whether the run may execute the config's commands.
  */
 data class RunRequest(
