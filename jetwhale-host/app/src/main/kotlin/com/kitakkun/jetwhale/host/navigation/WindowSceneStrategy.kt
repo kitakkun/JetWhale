@@ -17,6 +17,7 @@ import androidx.navigation3.scene.OverlayScene
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SceneStrategy
 import androidx.navigation3.scene.SceneStrategyScope
+import com.kitakkun.jetwhale.host.HostWindowAdditions
 import com.kitakkun.jetwhale.host.LocalComposeWindow
 import com.kitakkun.jetwhale.host.Res
 import com.kitakkun.jetwhale.host.app_icon
@@ -65,6 +66,7 @@ internal class WindowOverlayScene<T : Any>(
                 }
             },
         ) {
+            HostWindowAdditions()
             CompositionLocalProvider(LocalComposeWindow provides this.window) {
                 JwSurface(modifier = Modifier.fillMaxSize()) {
                     windowEntry.entry.Content()

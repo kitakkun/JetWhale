@@ -1,0 +1,298 @@
+name: App QA
+
+# Never automatic. A maintainer dispatches it, or adds the `qa` label to a pull request; the label is
+# removed at the end, so adding it again runs it again. A label run of a fork's pull request gets no
+# secrets and a read-only token, so it skips the Claude step and the comment, and its label stays
+# until a maintainer removes it; dispatching it is a maintainer's choice to run that code with them.
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number to verify and comment on
+        required: false
+        type: string
+      ref:
+        description: Branch or ref to verify, with no comment, when no pull request is given
+        required: false
+        type: string
+      evaluate:
+        description: Evaluate failures and explain the verdict with Claude (needs ANTHROPIC_API_KEY)
+        type: boolean
+        default: true
+      android:
+        description: Also run the minified Android demo on an emulator (Mirror and R8); a label run always does
+        type: boolean
+        default: false
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+# Another label added while QA runs gets a group of its own, so it cannot cancel the run.
+concurrency:
+  group: app-qa-${{ github.event.label.name == 'qa' && github.event.pull_request.number || github.event_name == 'workflow_dispatch' && (inputs.pr || inputs.ref || github.ref) || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  QA_DIR: .jetwhale/app-qa
+
+jobs:
+  resolve:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'qa'
+    runs-on: ubuntu-latest
+    outputs:
+      pr: ${{ steps.target.outputs.pr }}
+      head: ${{ steps.target.outputs.head }}
+      base: ${{ steps.target.outputs.base }}
+      comment: ${{ steps.target.outputs.comment }}
+      evaluate: ${{ steps.target.outputs.evaluate }}
+      android: ${{ steps.target.outputs.android }}
+    steps:
+      - name: Work out what to verify
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LABELED_PR: ${{ github.event.pull_request.number }}
+          INPUT_PR: ${{ inputs.pr }}
+          INPUT_REF: ${{ inputs.ref }}
+          SAME_REPO: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          pr="${LABELED_PR:-$INPUT_PR}"
+          if [ -n "$pr" ]; then
+            head="$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)"
+            base="origin/$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json baseRefName --jq .baseRefName)"
+          else
+            head="${INPUT_REF:-$GITHUB_REF}"
+            base="origin/main"
+          fi
+          evaluate="${{ github.event_name == 'pull_request' || inputs.evaluate }}"
+          {
+            echo "pr=$pr"
+            echo "head=$head"
+            echo "base=$base"
+            echo "comment=$([ -n "$pr" ] && [ "$SAME_REPO" = true ] && echo true || echo false)"
+            echo "evaluate=$([ "$evaluate" = true ] && [ "$HAS_KEY" = true ] && [ "$SAME_REPO" = true ] && echo true || echo false)"
+            echo "android=${{ github.event_name == 'pull_request' || inputs.android }}"
+          } >> "$GITHUB_OUTPUT"
+
+  host:
+    needs: resolve
+    runs-on: ubuntu-latest
+    # Building the host, the host-under-test and the demo from an empty cache takes about 20 minutes.
+    timeout-minutes: 60
+    env:
+      PR: ${{ needs.resolve.outputs.pr }}
+      COMMENT: ${{ needs.resolve.outputs.comment }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.head }}
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-java
+
+      - name: Cap the Kotlin daemon heap
+        run: echo "kotlin.daemon.jvmargs=-Xmx3g" >> "$GRADLE_USER_HOME/gradle.properties"
+
+      - name: Build the runner host, the host-under-test and the demo
+        run: >
+          ./gradlew :jetwhale-host:app:classes :jetwhale-host:app:hostUnderTestClasses :demo:desktop:classes
+          :jetwhale-plugins:semantics:host:stageDevPlugin :jetwhale-plugins:network:host:stageDevPlugin
+
+      - name: Post the running comment with the plan
+        if: env.COMMENT == 'true'
+        run: |
+          {
+            printf '## App QA: running\n\nOn `%s`. This comment updates as the run goes.\n\n<details><summary>Plan</summary>\n\n' "${{ needs.resolve.outputs.head }}"
+            for scenario in "$PWD/$QA_DIR"/scenarios/host-*.json; do
+              ./gradlew -q :jetwhale-host:app:runHeadless --args="--app-qa-plan $scenario"
+            done
+            printf '\n</details>\n'
+          } > comment.md
+          .github/scripts/app-qa-comment.sh "$PR" comment.md
+
+      - name: Write the change's diff
+        run: git diff "${{ needs.resolve.outputs.base }}...HEAD" > change.diff
+
+      # The runner host drives the host-under-test, a windowed host with the agent inside. The
+      # desktop demo connects to the host-under-test so its plugins have data; an app's agent
+      # connects to one host, so the demo is not an actor. Both windows need a display: Xvfb.
+      # Paths are absolute because Gradle runs the host from its module directory.
+      - name: Start the display, the host-under-test and the demo
+        run: |
+          sudo apt-get install -y xvfb > /dev/null
+          Xvfb :99 -screen 0 1920x1080x24 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+          export DISPLAY=:99
+          ./gradlew :jetwhale-host:app:runHostUnderTest -PjetwhaleQaRunnerPort=5083 --args="\
+            --server-port 5091 --wss-port 5454 --mcp-server-port 7091 \
+            --plugin-dir $PWD/jetwhale-plugins/network/host/build/jetwhale/devPlugins" > host-under-test.log 2>&1 &
+          JETWHALE_DEMO_PORT=5091 JETWHALE_DEMO_DEVICE_NAME=qa-desktop ./gradlew :demo:desktop:run > demo.log 2>&1 &
+
+      # Without Claude, only the committed regression scenarios run, from the command line. The host's
+      # are the files named host-*.json; the others drive the demos.
+      - name: Run the regression scenarios
+        id: regression
+        if: needs.resolve.outputs.evaluate != 'true'
+        run: |
+          set +e
+          host_scenarios="$(printf -- ' --app-qa-run %s' "$PWD/$QA_DIR"/scenarios/host-*.json)"
+          ./gradlew :jetwhale-host:app:runHeadless -PjetwhaleAppDataDir="$RUNNER_TEMP/runner-host" --args="\
+            $host_scenarios --app-qa-capability platform:desktop \
+            --app-qa-diff $PWD/change.diff --app-qa-diff-base ${{ needs.resolve.outputs.base }} \
+            --plugin-dir $PWD/jetwhale-plugins/semantics/host/build/jetwhale/devPlugins \
+            --server-port 5083 --wss-port 5446 --mcp-server-port 7083 --mcp-allow-all-permissions" > runner.log 2>&1
+          echo "exit=$?" >> "$GITHUB_OUTPUT"
+          grep 'JetWhale app QA:' runner.log
+
+      # With Claude, the runner host stays up as an MCP server, and Claude runs the whole skill:
+      # it writes scenarios for the change, then runs them with the regression scenarios.
+      - name: Start the runner host
+        if: needs.resolve.outputs.evaluate == 'true'
+        run: |
+          ./gradlew :jetwhale-host:app:runHeadless -PjetwhaleAppDataDir="$RUNNER_TEMP/runner-host" --args="\
+            --plugin-dir $PWD/jetwhale-plugins/semantics/host/build/jetwhale/devPlugins \
+            --server-port 5083 --wss-port 5446 --mcp-server-port 7083 --mcp-allow-all-permissions" > runner.log 2>&1 &
+          timeout 600 bash -c 'until grep -q "JetWhale headless: ready" runner.log; do sleep 2; done'
+
+      - name: Run the app-qa skill with Claude
+        if: needs.resolve.outputs.evaluate == 'true'
+        uses: anthropics/claude-code-action@v1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          prompt: |
+            Run the app-qa skill, plugins/jetwhale/skills/app-qa/SKILL.md, on this change. Do each
+            agent's work yourself, following its file in plugins/jetwhale/agents/.
+            - Project: the repository root. Diff base: ${{ needs.resolve.outputs.base }}. Pull request: ${{ needs.resolve.outputs.pr || 'none' }} (read it with gh pr view).
+            - The MCP server `jetwhale` is the runner host. The app under test is the JetWhale host
+              itself, actor `host` (appName "JetWhale Host"); the demo feeds it and is not an actor.
+            - Write scenarios for the change under ${{ env.QA_DIR }}/work/, in files named host-<topic>.json,
+              so kept items land where this workflow runs them. Once they validate, and only
+              with a pull request, write a running comment with their plan in a collapsed Plan section
+              to comment.md and post it with `.github/scripts/app-qa-comment.sh <pr> comment.md`.
+            - Run work/ and every ${{ env.QA_DIR }}/scenarios/host-*.json together. Pass capabilities
+              ["platform:desktop"] to every jetwhale.runScenario call, revisions included.
+            - Render the report with diff ${{ github.workspace }}/change.diff and diffBase
+              ${{ needs.resolve.outputs.base }}, and write the directory of the run you report to
+              app-qa-run.txt in the workspace root.
+            - Leave work/ in place. Do not commit or push.
+          claude_args: >-
+            --model sonnet --mcp-config .github/app-qa-mcp.json --permission-mode default
+            --allowedTools "mcp__jetwhale,Read,Write,Edit,Glob,Grep,Bash(git diff:*),Bash(git log:*),Bash(gh pr view:*),Bash(.github/scripts/app-qa-comment.sh:*)"
+
+      # Supervisor revisions add runs of their own; the report is of the run the skill named, or of
+      # the newest one.
+      - name: Render the final report
+        id: run
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          run_directory="$(cat app-qa-run.txt 2>/dev/null || true)"
+          if [ -z "$run_directory" ]; then
+            newest="$(ls -t "$QA_DIR/runs" 2>/dev/null | grep -v environment | head -n 1 || true)"
+            run_directory="${newest:+$PWD/$QA_DIR/runs/$newest}"
+          fi
+          if [ -n "$run_directory" ]; then
+            ./gradlew -q :jetwhale-host:app:runHeadless --args="\
+              --app-qa-report $run_directory --app-qa-diff $PWD/change.diff --app-qa-diff-base ${{ needs.resolve.outputs.base }}" | tee report.log
+            echo "verdict=$(sed -n 's/^JetWhale app QA: verdict: \([^;]*\);.*/\1/p' report.log)" >> "$GITHUB_OUTPUT"
+          fi
+          echo "run_directory=$run_directory" >> "$GITHUB_OUTPUT"
+          git add --intent-to-add -- "$QA_DIR/scenarios"
+          git diff -- "$QA_DIR/scenarios" "$QA_DIR/config.json" > app-qa-writeback.patch
+
+      - name: Upload the run
+        if: ${{ !cancelled() }}
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-qa-host-run
+          path: |
+            ${{ env.QA_DIR }}/runs/
+            app-qa-writeback.patch
+            runner.log
+            host-under-test.log
+            demo.log
+
+      - name: Post the report
+        if: ${{ !cancelled() && env.COMMENT == 'true' && steps.run.outputs.run_directory != '' }}
+        run: |
+          {
+            cat "${{ steps.run.outputs.run_directory }}/report.md"
+            printf '\n\nEvidence, the full report and the logs: [app-qa-host-run](%s).\n' "${{ steps.upload.outputs.artifact-url }}"
+            if [ -s app-qa-writeback.patch ]; then
+              printf '\n<details><summary>Scenarios to keep (apply app-qa-writeback.patch)</summary>\n\n```diff\n'
+              cat app-qa-writeback.patch
+              printf '```\n\n</details>\n'
+            fi
+          } > comment.md
+          .github/scripts/app-qa-comment.sh "$PR" comment.md
+
+      - name: Remove the qa label
+        if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label qa
+
+      # An incomplete verdict is left to the comment: the committed scenarios rarely cover a change's
+      # own hunks, so without Claude writing items for it nearly every run would fail on coverage.
+      - name: Fail on a failed verdict, or when no run was reported
+        if: ${{ !cancelled() && (steps.run.outputs.verdict == 'failed' || steps.run.outputs.run_directory == '') }}
+        run: exit 1
+
+  android:
+    needs: resolve
+    if: needs.resolve.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.head }}
+
+      - uses: ./.github/actions/setup-java
+
+      - name: Cap the Kotlin daemon heap
+        run: echo "kotlin.daemon.jvmargs=-Xmx3g" >> "$GRADLE_USER_HOME/gradle.properties"
+
+      - name: Build the minified demo and the runner host
+        run: >
+          ./gradlew :demo:android:assembleQa :jetwhale-host:app:classes
+          :jetwhale-plugins:semantics:host:stageDevPlugin :jetwhale-plugins:mirror:host:stageDevPlugin
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The demo's agent looks for a host on loopback port 5080, so the runner host takes the default
+      # ports; its adb auto port mapping reverses them onto the emulator. The emulator runner runs
+      # each script line in a shell of its own, hence one line. Gradle turns any exit of the host
+      # into 1, so the verdict is read from its output; with no diff, the verdict is at best
+      # "verified (coverage not checked)", and anything short of that means an item failed or stopped.
+      - name: Run the Android scenarios on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          script: |
+            adb install -r demo/android/build/outputs/apk/qa/android-qa.apk
+            ./gradlew :jetwhale-host:app:runHeadless -PjetwhaleAppDataDir="$RUNNER_TEMP/runner-host" --args="--app-qa-run $PWD/$QA_DIR/scenarios/demo-android.json --app-qa-capability platform:android --plugin-dir $PWD/jetwhale-plugins/semantics/host/build/jetwhale/devPlugins --plugin-dir $PWD/jetwhale-plugins/mirror/host/build/jetwhale/devPlugins --mcp-allow-all-permissions" > android-runner.log 2>&1 & runner=$!; until grep -q 'JetWhale headless: ready' android-runner.log; do kill -0 $runner || break; sleep 2; done; adb shell monkey -p com.kitakkun.jetwhale.demo -c android.intent.category.LAUNCHER 1; wait $runner; grep 'JetWhale app QA:' android-runner.log; grep -qE 'JetWhale app QA: verdict: verified[ ;]' android-runner.log
+
+      - name: Upload the Android run
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-qa-android-run
+          path: |
+            ${{ env.QA_DIR }}/runs/
+            android-runner.log

@@ -1,0 +1,41 @@
+{
+  "$schema": "../../../plugins/jetwhale/skills/app-qa/schemas/scenario.schema.json",
+  "formatVersion": 1,
+  "id": "host-window",
+  "title": "The host's own window, driven as an app",
+  "actors": {
+    "host": { "appName": "JetWhale Host" }
+  },
+  "items": [
+    {
+      "id": "sidebar-lists-connected-app",
+      "title": "A connected app appears in the sidebar",
+      "intent": "The demo app connected to the host is listed in the sidebar's app selector.",
+      "source": [{ "spec": "docs/guide/host-window.md#sidebar" }],
+      "steps": [
+        { "expect": [{ "node": { "text": "JetWhale Demo", "role": "DropdownList" } }], "timeoutMillis": 15000 }
+      ]
+    },
+    {
+      "id": "sidebar-lists-installed-plugin",
+      "title": "An installed plugin appears in the sidebar",
+      "intent": "A plugin loaded from a plugin directory is listed in the sidebar.",
+      "source": [{ "spec": "docs/guide/host-window.md#sidebar" }],
+      "steps": [
+        { "expect": [{ "node": { "text": "Network Inspector" } }], "timeoutMillis": 15000 }
+      ]
+    },
+    {
+      "id": "settings-opens-and-closes",
+      "title": "Settings opens on Appearance and closes",
+      "intent": "The sidebar's Settings button opens Settings on its Appearance page, and Close dismisses it.",
+      "source": [{ "spec": "docs/guide/host-settings.md" }],
+      "steps": [
+        { "do": { "node": { "contentDescription": "Settings", "role": "Button" }, "action": "Click" },
+          "expect": [{ "node": { "text": "Language" } }, { "node": { "text": "Theme" } }] },
+        { "do": { "node": { "contentDescription": "Close", "role": "Button" }, "action": "Click" },
+          "expect": [{ "node": { "text": "Language" }, "absent": true }] }
+      ]
+    }
+  ]
+}

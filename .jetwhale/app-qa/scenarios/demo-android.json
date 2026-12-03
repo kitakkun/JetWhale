@@ -1,0 +1,32 @@
+{
+  "$schema": "../../../plugins/jetwhale/skills/app-qa/schemas/scenario.schema.json",
+  "formatVersion": 1,
+  "id": "demo-android",
+  "title": "The minified Android demo, driven through Semantics and Mirror",
+  "actors": {
+    "phone": { "appName": "JetWhale Demo", "deviceSerial": "emulator-5554", "androidPackage": "com.kitakkun.jetwhale.demo", "requires": ["platform:android"] }
+  },
+  "items": [
+    {
+      "id": "agent-survives-r8",
+      "title": "The agent answers from an R8-minified build",
+      "intent": "The minified demo connects and its Semantics agent reports the Compose nodes screen.",
+      "source": [{ "code": "demo/android/build.gradle.kts:24-30" }],
+      "given": ["composeNodesAtTop"],
+      "steps": [
+        { "expect": [{ "node": { "testTag": "increment-button" } }] }
+      ]
+    },
+    {
+      "id": "device-tap-reaches-the-app",
+      "title": "A device tap through Mirror reaches the app",
+      "intent": "Tapping the increment button on the device through Mirror counts a click.",
+      "source": [{ "spec": "docs/guide/device-mirror.md" }],
+      "given": ["composeNodesAtTop"],
+      "steps": [
+        { "do": { "tap": { "node": { "testTag": "increment-button" } } },
+          "expect": [{ "node": { "testTag": "increment-button" }, "has": { "text": "Clicked 1 time(s)" } }] }
+      ]
+    }
+  ]
+}

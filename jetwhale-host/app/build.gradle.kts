@@ -72,6 +72,37 @@ tasks.register<JavaExec>("runHeadless") {
     )
 }
 
+val hostUnderTest: SourceSet by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().output
+    runtimeClasspath += sourceSets.main.get().output
+}
+
+// Extending the host's configurations resolves the agent's dependencies in one graph with the
+// host's, so Gradle picks one version of each library; adding main's runtimeClasspath instead would
+// resolve them separately and put both versions on the classpath.
+configurations.named(hostUnderTest.implementationConfigurationName) { extendsFrom(configurations.implementation.get()) }
+configurations.named(hostUnderTest.runtimeOnlyConfigurationName) { extendsFrom(configurations.runtimeOnly.get()) }
+
+tasks.register<JavaExec>("runHostUnderTest") {
+    group = "application"
+    description = "Runs the host with the JetWhale agent inside, connected to the host on -PjetwhaleQaRunnerPort, for app QA dogfooding."
+
+    mainClass.set("com.kitakkun.jetwhale.host.qa.HostUnderTestMainKt")
+    classpath = hostUnderTest.runtimeClasspath
+
+    val runnerPort = providers.gradleProperty("jetwhaleQaRunnerPort")
+    val appDataDir = layout.buildDirectory.dir("host-under-test")
+    jvmArgumentProviders.add(
+        CommandLineArgumentProvider {
+            listOf(
+                "-Djetwhale.qa.runnerPort=${runnerPort.get()}",
+                "-Djetwhale.appDataDir=${appDataDir.get().asFile.absolutePath}",
+                "-Djetwhale.adbAutoPortMapping=false",
+            )
+        },
+    )
+}
+
 val aboutLibrariesDir = layout.buildDirectory.dir("generated/aboutlibraries")
 
 kotlin {
@@ -91,6 +122,8 @@ kotlin {
 }
 
 dependencies {
+    "hostUnderTestImplementation"(projects.jetwhaleAgentRuntime)
+    "hostUnderTestImplementation"(projects.jetwhalePlugins.semantics.agent)
     implementation(projects.jetwhaleHostSdk)
     implementation(projects.jetwhaleProtocol.core)
     implementation(projects.jetwhaleHost.feature.settings)

@@ -12,6 +12,8 @@ import com.kitakkun.jetwhale.host.model.ServerPortOverrides
  * @property appQaRunOptions Runs app QA scenarios headless, writes their report and exits by the verdict.
  * @property appQaReportDirectory Writes the report of a finished run directory and exits, without
  *   starting any server.
+ * @property appQaPlanScenarioPath Prints the plan of a scenario file or directory and exits, without starting
+ *   any server.
  */
 data class JetWhaleCliOptions(
     val pluginDirs: List<String>,
@@ -21,6 +23,7 @@ data class JetWhaleCliOptions(
     val headless: Boolean,
     val appQaRunOptions: AppQaRunOptions?,
     val appQaReportDirectory: String?,
+    val appQaPlanScenarioPath: String?,
     val appQaDiff: AppQaDiff?,
 )
 
@@ -52,6 +55,7 @@ class CommandLineArgumentsParser {
             headless = false,
             appQaRunOptions = null,
             appQaReportDirectory = null,
+            appQaPlanScenarioPath = null,
             appQaDiff = null,
         )
 
@@ -121,6 +125,8 @@ class CommandLineArgumentsParser {
         "--app-qa-diff-base" -> options.copy(appQaDiff = options.appQaDiff?.copy(diffBase = iterator.nextValue(argument)) ?: error("--app-qa-diff-base needs --app-qa-diff before it"))
 
         "--app-qa-report" -> options.copy(appQaReportDirectory = iterator.nextValue(argument))
+
+        "--app-qa-plan" -> options.copy(appQaPlanScenarioPath = iterator.nextValue(argument))
 
         else -> null
     }
