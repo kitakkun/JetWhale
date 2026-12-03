@@ -44,6 +44,8 @@ class ScenarioRunner(
     private val declaredCapabilities: Set<String>,
 ) {
     private var abortReason: String? = null
+    private var runDeadlineEpochMillis = Long.MAX_VALUE
+    private val runBudgetReason = "budget: the run ran past ${config.budgets.runWallMillis / 1000} s"
 
     /**
      * Runs [scenarios] and closes the record. A run that is cancelled or fails still undoes what
@@ -53,6 +55,7 @@ class ScenarioRunner(
     suspend fun run(scenarios: List<LoadedScenario>): RunRecord {
         var completed = false
         var cancelled = false
+        runDeadlineEpochMillis = System.currentTimeMillis() + config.budgets.runWallMillis
         try {
             store.update { it.copy(phase = RunPhase.Preflight) }
             val preflightResult = preflight.runChecks(scenarios)
@@ -82,6 +85,7 @@ class ScenarioRunner(
                         finishedAtEpochMillis = System.currentTimeMillis(),
                         aborted = abortReason ?: unfinishedReason,
                         hostChanges = record.hostChanges + undone,
+                        features = if (record.items.any { it.blockedReason == runBudgetReason }) record.features.copy(budgetsHit = record.features.budgetsHit + "run wall time: ${config.budgets.runWallMillis / 1000} s") else record.features,
                     )
                 }
             }
@@ -120,6 +124,7 @@ class ScenarioRunner(
 
     private fun blockedReasonOf(scenarioId: String, item: ScenarioItem, bindingResult: ActorBindingResult?, preflightResult: PreflightResult): String? = when {
         abortReason != null -> "guard: the run stopped after $abortReason"
+        System.currentTimeMillis() > runDeadlineEpochMillis -> runBudgetReason
         bindingResult !is ActorBindingResult.Bound -> "preflight: actors:$scenarioId"
         else -> preflightResult.blockers.firstOrNull { it.blocks(scenarioId, item) }?.let { "preflight: ${it.checkName}" }
     }
