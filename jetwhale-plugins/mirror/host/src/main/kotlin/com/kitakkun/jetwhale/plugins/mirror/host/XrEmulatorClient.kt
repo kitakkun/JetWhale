@@ -2,6 +2,8 @@ package com.kitakkun.jetwhale.plugins.mirror.host
 
 import androidx.annotation.VisibleForTesting
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -65,20 +67,19 @@ internal class XrEmulatorClient(
     /**
      * Turns the head from where it faces now: [upRadians] up and [leftRadians] to the left. While one
      * turn is being sent, the turns asked for meanwhile are added up and sent as one after it, so a
-     * fast drag never queues calls the emulator is slow to answer; returns once this turn is sent. A
-     * turn cancelled before it is sent is never sent.
+     * fast drag never queues calls the emulator is slow to answer. Returns once the call that carries
+     * this turn is answered, and fails as that call fails, whichever caller sent it; a turn is
+     * relative, so a refused one is not sent again. A turn cancelled before it is sent is never sent.
      */
     suspend fun turnHead(upRadians: Float, leftRadians: Float) {
-        val turn = HeadTurn(upRadians = upRadians, leftRadians = leftRadians)
+        val turn = PendingHeadTurn(upRadians = upRadians, leftRadians = leftRadians)
         pendingHeadTurns.add(turn)
         try {
-            headTurnLock.withLock {
-                val pendingSum = pendingHeadTurns.takeSum() ?: return@withLock
-                sendInputEvents(listOf(TimedInputEvent(afterMillis = 0, message = encodeXrHeadRotation(upRadians = pendingSum.upRadians, leftRadians = pendingSum.leftRadians))))
-            }
+            headTurnLock.withLock { sendHeadTurns(pendingHeadTurns.takeAll()) }
         } finally {
             pendingHeadTurns.remove(turn)
         }
+        turn.sendOutcome.await()
     }
 
     /** Puts the head back where it started, facing forward, after the turns asked for before it are sent. */
@@ -92,6 +93,28 @@ internal class XrEmulatorClient(
 
     /** The framebuffer, whole, as a PNG; the emulator encodes it in a fraction of the time `screencap` takes. */
     suspend fun captureScreenshotPng(): ByteArray = parseImageBytes(callGrpcMethod("getScreenshot", grpcMessage(encodePngImageFormat()).toRequestBody(GRPC_MEDIA_TYPE)))
+
+    /**
+     * Sends [turns] added up as one turn and completes each with how that call went. When the caller
+     * sending them is cancelled, the turns fail instead: their own callers were not cancelled.
+     */
+    private suspend fun sendHeadTurns(turns: List<PendingHeadTurn>) {
+        val upRadians = turns.map(PendingHeadTurn::upRadians).sum()
+        val leftRadians = turns.map(PendingHeadTurn::leftRadians).sum()
+        try {
+            if (upRadians != 0f || leftRadians != 0f) {
+                sendInputEvents(listOf(TimedInputEvent(afterMillis = 0, message = encodeXrHeadRotation(upRadians = upRadians, leftRadians = leftRadians))))
+            }
+        } catch (e: CancellationException) {
+            val cancelledSendFailure = deviceControlError("the head turn sent with this one was cancelled, so the head may or may not have turned")
+            turns.forEach { it.sendOutcome.completeExceptionally(cancelledSendFailure) }
+            throw e
+        } catch (e: Exception) {
+            turns.forEach { it.sendOutcome.completeExceptionally(e) }
+            return
+        }
+        turns.forEach { it.sendOutcome.complete(Unit) }
+    }
 
     private suspend fun sendHandEvents(events: List<XrHandEvent>) = sendInputEvents(events.map { TimedInputEvent(it.afterMillis, encodeXrHandEvent(it.x, it.y, it.pinching)) })
 
@@ -117,29 +140,28 @@ internal class XrEmulatorClient(
 
 /** The head turns asked for and not sent yet; turns are each relative to the one before, so they add up. */
 private class PendingHeadTurns {
-    private val turns = mutableListOf<HeadTurn>()
+    private val turns = mutableListOf<PendingHeadTurn>()
 
     @Synchronized
-    fun add(turn: HeadTurn) {
+    fun add(turn: PendingHeadTurn) {
         turns += turn
     }
 
-    /** Takes [turn] back if it is still pending; a turn equal to it that another caller asked for stays. */
+    /** Takes [turn] back if it is still pending. */
     @Synchronized
-    fun remove(turn: HeadTurn) {
-        turns.removeAll { it === turn }
+    fun remove(turn: PendingHeadTurn) {
+        turns.remove(turn)
     }
 
-    /** The pending turns added up, or null when they come to none; none of them is pending afterwards. */
+    /** Every pending turn; none of them is pending afterwards. */
     @Synchronized
-    fun takeSum(): HeadTurn? {
-        val sum = HeadTurn(upRadians = turns.map(HeadTurn::upRadians).sum(), leftRadians = turns.map(HeadTurn::leftRadians).sum())
-        turns.clear()
-        return sum.takeIf { it.upRadians != 0f || it.leftRadians != 0f }
-    }
+    fun takeAll(): List<PendingHeadTurn> = turns.toList().also { turns.clear() }
 }
 
-private data class HeadTurn(val upRadians: Float, val leftRadians: Float)
+/** A head turn one caller asked for; [sendOutcome] completes once the call that carries it is answered. */
+private class PendingHeadTurn(val upRadians: Float, val leftRadians: Float) {
+    val sendOutcome = CompletableDeferred<Unit>()
+}
 
 /**
  * Resumes [continuation] with the message of a unary gRPC reply to [grpcMethod], or with why there is
