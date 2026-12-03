@@ -107,19 +107,20 @@ class ScenarioRunFactory(
 
         suspend fun runStep(step: ScenarioStep): StepResult = stepExecutor.runStep(step, index = 0, binding = StepBinding(targets) { DEFAULT_ACTOR }, scope = ResolutionScope.Scenario, evidenceDirectory = evidenceDirectory)
 
-        suspend fun reachState(ref: StateRef): StateOutcome = StateReacher(config.states, parts.operations, stepExecutor, parts.resolver, parts.services, parts.commandsAllowed)
+        suspend fun reachState(ref: StateRef): StateOutcome = StateReacher(config.states, parts.operations, stepExecutor, parts.resolver, parts.masker, parts.services, parts.commandsAllowed)
             .reach(ref, targets, actorBinding?.let { mapOf(DEFAULT_ACTOR to it) }.orEmpty(), evidenceDirectory)
     }
 
     /** What one run's steps, states and preflight share: its secrets, its processes and its ops. */
     private class RunParts(config: AppQaConfig, project: AppQaProject, val commandsAllowed: Boolean) {
         val resolver = TemplateResolver(environmentVariables = System.getenv(), accounts = config.accounts)
+        val masker = EvidenceMasker(config.masking, resolver::resolvedSecrets)
         val services = ExternalServices(project.projectDirectory.toFile())
         val operations = OperationRunner(
             ops = config.ops,
             services = services,
             resolver = resolver,
-            masker = EvidenceMasker(config.masking, resolver::resolvedSecrets),
+            masker = masker,
             guard = EnvironmentGuard(config.allowedHosts, config.features.environmentGuard),
             commandsAllowed = commandsAllowed,
             defaultTimeoutMillis = config.stepTimeoutMillis * OP_TIMEOUT_FACTOR,
@@ -129,7 +130,7 @@ class ScenarioRunFactory(
     private fun stepExecutorFor(config: AppQaConfig, parts: RunParts, runDirectory: Path) = StepExecutor(
         operationRunner = parts.operations,
         resolver = parts.resolver,
-        masker = EvidenceMasker(config.masking, parts.resolver::resolvedSecrets),
+        masker = parts.masker,
         plan = ScenarioPlanRenderer(includesActorNames = true),
         guard = EnvironmentGuard(config.allowedHosts, config.features.environmentGuard),
         evidenceSettings = config.evidence,
@@ -141,7 +142,7 @@ class ScenarioRunFactory(
         val steps = stepExecutorFor(config, parts, runDirectory)
         return ItemRunner(
             stepExecutor = steps,
-            stateReacher = StateReacher(config.states, parts.operations, steps, parts.resolver, parts.services, parts.commandsAllowed),
+            stateReacher = StateReacher(config.states, parts.operations, steps, parts.resolver, parts.masker, parts.services, parts.commandsAllowed),
             operationRunner = parts.operations,
             flakyRetry = config.features.flakyRetry,
             supervisorEnabled = config.features.supervisor,

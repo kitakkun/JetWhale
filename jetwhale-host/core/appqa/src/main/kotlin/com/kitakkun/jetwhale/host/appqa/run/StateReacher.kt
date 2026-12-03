@@ -38,6 +38,7 @@ class StateReacher(
     private val operationRunner: OperationRunner,
     private val stepExecutor: StepExecutor,
     private val resolver: TemplateResolver,
+    private val masker: EvidenceMasker,
     private val services: ExternalServices,
     private val commandsAllowed: Boolean,
 ) {
@@ -135,7 +136,7 @@ class StateReacher(
     }
 
     private fun failed(ref: StateRef, detail: String, operationRecords: List<OpRunRecord>) = StateOutcome(
-        record = StateRunRecord(on = ref.on, state = ref.state, reached = false, detail = detail, operations = operationRecords),
+        record = StateRunRecord(on = ref.on, state = ref.state, reached = false, detail = masker.maskText(detail), operations = operationRecords),
         unsupportedPlatformReason = null,
         guardViolation = null,
     )

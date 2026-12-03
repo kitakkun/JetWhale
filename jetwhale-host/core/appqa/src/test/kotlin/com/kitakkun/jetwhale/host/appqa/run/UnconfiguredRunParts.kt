@@ -26,7 +26,7 @@ class UnconfiguredRunParts(private val runDirectory: Path) {
 
     fun itemRunnerWithFlakyRetry(stepExecutor: StepExecutor): ItemRunner = ItemRunner(
         stepExecutor = stepExecutor,
-        stateReacher = StateReacher(states = emptyMap(), operationRunner = operationRunner, stepExecutor = stepExecutor, resolver = resolver, services = services, commandsAllowed = false),
+        stateReacher = StateReacher(states = emptyMap(), operationRunner = operationRunner, stepExecutor = stepExecutor, resolver = resolver, masker = masker, services = services, commandsAllowed = false),
         operationRunner = operationRunner,
         flakyRetry = true,
         supervisorEnabled = true,
