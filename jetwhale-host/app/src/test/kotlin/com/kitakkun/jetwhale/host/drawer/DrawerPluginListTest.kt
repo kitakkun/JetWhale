@@ -128,6 +128,7 @@ class DrawerPluginListTest {
                     onClickInfo = {},
                     onOpenMcpTools = {},
                     onOpenAllMcpTools = {},
+                    onOpenAppQa = null,
                     onClickPlugin = onClickPlugin,
                     onClickInactivePlugin = onClickInactivePlugin,
                     onSelectSession = {},

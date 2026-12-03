@@ -63,6 +63,9 @@ data class Disputes(val items: List<ItemDispute> = emptyList())
 @Serializable
 data class ItemDispute(val id: String, val reason: String, val attempt: Int? = null)
 
+/** The agents' files beside a run's `run.json`, each null while it is missing or does not read. */
+data class AgentSections(val evaluation: Evaluation?, val judgment: Judgment?, val disputes: Disputes?)
+
 /** `judgment.json`, written by the judge: an explanation of the computed verdict, never an override. */
 @Serializable
 data class Judgment(

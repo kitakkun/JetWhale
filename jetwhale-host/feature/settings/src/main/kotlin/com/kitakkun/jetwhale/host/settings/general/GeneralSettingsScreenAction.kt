@@ -13,6 +13,8 @@ sealed interface GeneralSettingsScreenAction {
 
     data class ChangeFollowAiOperation(val enabled: Boolean) : GeneralSettingsScreenAction
 
+    data class ChangeAppQaShownInSidebar(val shown: Boolean) : GeneralSettingsScreenAction
+
     data class ChangeCheckForUpdatesOnStartup(val enabled: Boolean) : GeneralSettingsScreenAction
 
     data object CheckForUpdates : GeneralSettingsScreenAction

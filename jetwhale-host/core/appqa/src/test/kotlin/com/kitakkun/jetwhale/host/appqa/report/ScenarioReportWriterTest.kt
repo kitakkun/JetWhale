@@ -15,6 +15,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -111,6 +112,56 @@ class ScenarioReportWriterTest {
             setOf("/observations/2/id", "/observations/2/category", "/observations/3/severity", "/observations/3/basis"),
             writtenReport.agentFileProblems.map { it.problem.at }.toSet(),
         )
+    }
+
+    @Test
+    fun `the HTML report is written beside report md by default`() {
+        val runDirectory = Files.createTempDirectory("jetwhale-report-writer-test")
+
+        val writtenReport = ScenarioReportWriter().write(runDirectory, runRecord(RunPhase.Evaluating), diffText = null, diffBase = null)
+
+        assertEquals(runDirectory.resolve("report/index.html"), writtenReport.htmlFile)
+        assertTrue(Files.isRegularFile(runDirectory.resolve("report/data.js")))
+    }
+
+    @Test
+    fun `no HTML report is written when the config's outputs leave it out`() {
+        val project = AppQaProject(Files.createTempDirectory("jetwhale-report-writer-test"))
+        Files.createDirectories(project.appQaDirectory)
+        Files.writeString(project.configFile, """{"formatVersion": 1, "report": {"outputs": ["markdown"]}}""")
+        val runDirectory = Files.createDirectories(project.runsDirectory.resolve("run-1"))
+
+        val writtenReport = ScenarioReportWriter().write(runDirectory, runRecord(RunPhase.Evaluating), diffText = null, diffBase = null)
+
+        assertNull(writtenReport.htmlFile)
+        assertFalse(Files.exists(runDirectory.resolve("report")))
+    }
+
+    @Test
+    fun `report md masks the agents' text with the config's rules`() {
+        val project = AppQaProject(Files.createTempDirectory("jetwhale-report-writer-test"))
+        Files.createDirectories(project.appQaDirectory)
+        Files.writeString(project.configFile, """{"formatVersion": 1, "masking": {"patterns": ["sk-[a-z0-9]+"]}}""")
+        val runDirectory = Files.createDirectories(project.runsDirectory.resolve("run-1"))
+        Files.writeString(runDirectory.resolve(JUDGMENT_FILE_NAME), """{"summary": "the token sk-abc123 was sent"}""")
+
+        val writtenReport = ScenarioReportWriter().write(runDirectory, runRecord(RunPhase.Evaluating), diffText = null, diffBase = null)
+
+        val markdown = Files.readString(writtenReport.markdownFile)
+        assertFalse("sk-abc123" in markdown, markdown)
+        assertTrue("the token *** was sent" in markdown, markdown)
+    }
+
+    @Test
+    fun `a run folder copied out of its project keeps the masking of the config it copied`() {
+        val runDirectory = Files.createTempDirectory("jetwhale-report-writer-test")
+        Files.writeString(runDirectory.resolve("config.json"), """{"formatVersion": 1, "masking": {"patterns": ["sk-[a-z0-9]+"]}}""")
+        Files.writeString(runDirectory.resolve(JUDGMENT_FILE_NAME), """{"summary": "the token sk-abc123 was sent"}""")
+
+        val writtenReport = ScenarioReportWriter().write(runDirectory, runRecord(RunPhase.Evaluating), diffText = null, diffBase = null)
+
+        assertTrue("the token *** was sent" in Files.readString(writtenReport.markdownFile))
+        assertEquals(listOf("sk-[a-z0-9]+"), ScenarioReportWriter.readConfigCopiedInto(runDirectory)?.masking?.patterns?.map(Regex::pattern))
     }
 
     private fun attemptRecord(vararg steps: StepRecord) = AttemptRecord(attempt = 1, startedAtEpochMillis = 0, endedAtEpochMillis = 1, states = emptyList(), steps = steps.toList())

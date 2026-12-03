@@ -16,6 +16,7 @@ fun generalSettingsScreenPresenter(
     screenChannel: ScreenChannel<GeneralSettingsScreenAction, Nothing>,
     automaticallyWireADBTransport: Boolean,
     followAiOperationEnabled: Boolean,
+    appQaShownInSidebar: Boolean,
     checkForUpdatesOnStartup: Boolean,
     appearanceSettings: AppearanceSettings,
     diagnostics: DebuggingToolsDiagnostics,
@@ -25,6 +26,7 @@ fun generalSettingsScreenPresenter(
     val appColorSchemeMutation = rememberMutation(presenterContext.appColorSchemeMutationKey)
     val adbAutoPortMappingMutation = rememberMutation(presenterContext.adbAutoPortMappingMutationKey)
     val followAiOperationMutation = rememberMutation(presenterContext.followAiOperationMutationKey)
+    val appQaShownInSidebarMutation = rememberMutation(presenterContext.appQaShownInSidebarMutationKey)
     val checkForUpdatesOnStartupMutation = rememberMutation(presenterContext.checkForUpdatesOnStartupMutationKey)
     val checkForHostUpdateMutation = rememberMutation(presenterContext.checkForHostUpdateMutationKey)
     val downloadHostUpdateMutation = rememberMutation(presenterContext.downloadHostUpdateMutationKey)
@@ -48,6 +50,10 @@ fun generalSettingsScreenPresenter(
 
             is GeneralSettingsScreenAction.ChangeFollowAiOperation -> {
                 followAiOperationMutation.mutateAsync(action.enabled)
+            }
+
+            is GeneralSettingsScreenAction.ChangeAppQaShownInSidebar -> {
+                appQaShownInSidebarMutation.mutateAsync(action.shown)
             }
 
             is GeneralSettingsScreenAction.ChangeCheckForUpdatesOnStartup -> {
@@ -75,6 +81,7 @@ fun generalSettingsScreenPresenter(
         adbPath = diagnostics.adbPath,
         currentVersion = presenterContext.hostVersionInfo.version,
         followAiOperation = followAiOperationEnabled,
+        appQaShownInSidebar = appQaShownInSidebar,
         updates = HostUpdatesUiState(
             status = hostUpdateState.status,
             setAsideVersion = hostUpdateState.setAside?.version,

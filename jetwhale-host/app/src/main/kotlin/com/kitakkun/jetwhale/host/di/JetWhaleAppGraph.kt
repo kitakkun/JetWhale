@@ -2,6 +2,8 @@ package com.kitakkun.jetwhale.host.di
 
 import com.kitakkun.jetwhale.host.ApplicationLifecycleOwner
 import com.kitakkun.jetwhale.host.BuildConfig
+import com.kitakkun.jetwhale.host.appqa.AppQaRunService
+import com.kitakkun.jetwhale.host.appqa.screen.AppQaScreenContext
 import com.kitakkun.jetwhale.host.architecture.ScreenContext
 import com.kitakkun.jetwhale.host.drawer.McpToolsScreenContext
 import com.kitakkun.jetwhale.host.drawer.ToolingScaffoldScreenContext
@@ -9,6 +11,7 @@ import com.kitakkun.jetwhale.host.headless.HeadlessAppQaRunner
 import com.kitakkun.jetwhale.host.headless.HeadlessHostRunner
 import com.kitakkun.jetwhale.host.mcp.McpServerService
 import com.kitakkun.jetwhale.host.model.AdditionalPluginDirectories
+import com.kitakkun.jetwhale.host.model.AppQaPreferencesRepository
 import com.kitakkun.jetwhale.host.model.AppearanceSettingsSubscriptionKey
 import com.kitakkun.jetwhale.host.model.ArrivedPluginJarsSubscriptionKey
 import com.kitakkun.jetwhale.host.model.CheckForHostUpdateMutationKey
@@ -59,6 +62,9 @@ interface JetWhaleAppGraph : ScreenContext {
 
     val toolingScaffoldScreenContext: ToolingScaffoldScreenContext
     val mcpToolsScreenContext: McpToolsScreenContext
+    val appQaScreenContext: AppQaScreenContext
+    val appQaRunService: AppQaRunService
+    val appQaPreferencesRepository: AppQaPreferencesRepository
     val disabledPluginScreenContext: DisabledPluginScreenContext
     val licensesScreenContext: LicensesScreenContext
     val settingsScreenContext: SettingsScreenContext

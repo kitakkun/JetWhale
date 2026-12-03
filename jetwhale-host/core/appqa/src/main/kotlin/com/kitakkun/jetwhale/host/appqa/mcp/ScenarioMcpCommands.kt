@@ -245,8 +245,9 @@ class RenderScenarioReportCommand(private val runService: AppQaRunService) : Hos
     override val name: String = "jetwhale.renderScenarioReport"
     override val group: McpHostToolGroup = McpHostToolGroup.APP_QA
     override val description: String =
-        "App QA: finishes a run's report from its run directory — computes diff coverage when a diff is given, folds in evaluation.json, judgment.json and disputes.json when present, writes report.md, and marks a finished run done; a run still going keeps going and gets a progress report. " +
-            "Returns {verdict, markdown, errors}. The verdict is computed, never taken from the evaluator or judge. " +
+        "App QA: finishes a run's report from its run directory — computes diff coverage when a diff is given, folds in evaluation.json, judgment.json and disputes.json when present, writes report.md, " +
+            "and the HTML report under report/ when the config's report.outputs include html or zip, and marks a finished run done; a run still going keeps going and gets a progress report. " +
+            "Returns {verdict, markdown, html, errors}, html only when written. The verdict is computed, never taken from the evaluator or judge. " +
             "An observation evaluation.json gives a category is a finding too, and stays among the observations. " +
             "errors lists each problem in those three files — an unknown or missing key, a value outside its list, an item or observation id the run does not have — with its file and a JSON Pointer, for the agent that wrote the file to fix; the report folds in what it could read regardless."
 
@@ -259,6 +260,7 @@ class RenderScenarioReportCommand(private val runService: AppQaRunService) : Hos
         return buildJsonObject {
             put("verdict", writtenReport.record.overallVerdict().label)
             put("markdown", writtenReport.markdownFile.toString())
+            writtenReport.htmlFile?.let { put("html", it.toString()) }
             put("errors", JsonArray(writtenReport.agentFileProblems.map(FileProblem::toJson)))
         }.toString()
     }

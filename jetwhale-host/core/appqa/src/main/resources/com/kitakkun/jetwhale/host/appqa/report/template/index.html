@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>App QA report</title>
+  <link rel="stylesheet" href="report.css">
+</head>
+<body>
+  <main id="report" aria-live="polite">
+    <p class="muted" id="loading">Loading the report…</p>
+  </main>
+  <div id="lightbox" class="lightbox" hidden>
+    <button type="button" class="lightbox-close" aria-label="Close">×</button>
+    <img alt="">
+    <p class="lightbox-caption"></p>
+  </div>
+  <noscript><p>This report needs JavaScript to render its data from data.js.</p></noscript>
+  <script src="data.js"></script>
+  <script src="report.js"></script>
+</body>
+</html>

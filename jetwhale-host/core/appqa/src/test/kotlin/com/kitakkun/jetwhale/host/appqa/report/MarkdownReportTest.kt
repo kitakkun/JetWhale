@@ -20,7 +20,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class MarkdownReportTest {
-    private val report = MarkdownReport(labels = mapOf("bug" to "bug", "ux-concern" to "design"))
+    private val report = MarkdownReport(labels = mapOf("bug" to "type: bug", "ux-concern" to "design"))
 
     @Test
     fun `a stopped item the evaluator categorized is a finding with its category and stop`() {
@@ -35,15 +35,16 @@ class MarkdownReportTest {
     }
 
     @Test
-    fun `a label equal to its category is not repeated, and a different one is shown beside it`() {
+    fun `a label that only repeats its category is left out, and a different one is named as the label`() {
         val bugItem = itemRecord("a", ItemOutcome.Failed, attemptRecord(1, stepRecord(StepOutcome.Failed, failures = listOf("expected x"), stop = null)))
         val uxConcernItem = itemRecord("b", ItemOutcome.Failed, attemptRecord(1, stepRecord(StepOutcome.Failed, failures = listOf("expected y"), stop = null)))
         val evaluation = Evaluation(items = listOf(ItemEvaluation(id = "s/a", category = "bug"), ItemEvaluation(id = "s/b", category = "ux-concern")))
 
         val markdown = report.render(runRecord(bugItem, uxConcernItem), evaluation, judgment = null, disputes = null)
 
-        assertFalse("bug (bug)" in markdown, markdown)
-        assertContains(markdown, "ux-concern (design)")
+        assertFalse("type: bug" in markdown, markdown)
+        assertContains(markdown, "`s/a` failed — bug\n")
+        assertContains(markdown, "ux-concern (label: design)")
     }
 
     @Test
@@ -132,9 +133,9 @@ class MarkdownReportTest {
         val markdown = report.render(runRecord(failedItem, itemRecord("add", ItemOutcome.Passed, attemptRecord(1, addToCartStep)), itemRecord("again", ItemOutcome.Passed, attemptRecord(1, addToCartStep, closeDialogStep))), evaluation, judgment = null, disputes = null)
 
         val findings = markdown.substringAfter("### Findings").substringBefore("###").lines().filter { it.startsWith("- ") }
-        assertEquals(listOf("- **clicks [tag=add]** `obs-1` observed 2 times — ux-concern (design), major", "- **total** `s/total` failed — bug, minor"), findings)
+        assertEquals(listOf("- **clicks [tag=add]** `obs-1` observed 2 times — ux-concern (label: design), major", "- **total** `s/total` failed — bug, minor"), findings)
         val observations = markdown.substringAfter("### Observations").substringBefore("###")
-        assertContains(observations, "- `obs-1` `s` action (clicks [tag=add]): no visible response; app's UI tree did not change within 500 ms; 2 times, in `s/add`, `s/again`\n  - evaluated: ux-concern (design), under Findings")
+        assertContains(observations, "- `obs-1` `s` action (clicks [tag=add]): no visible response; app's UI tree did not change within 500 ms; 2 times, in `s/add`, `s/again`\n  - evaluated: ux-concern (label: design), under Findings")
         assertContains(observations, "  - evaluated: no finding — The dialog finding covers it.")
     }
 

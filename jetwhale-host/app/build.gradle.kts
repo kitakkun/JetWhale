@@ -95,6 +95,7 @@ dependencies {
     implementation(projects.jetwhaleProtocol.core)
     implementation(projects.jetwhaleHost.feature.settings)
     implementation(projects.jetwhaleHost.feature.plugin)
+    implementation(projects.jetwhaleHost.feature.appQa)
     implementation(projects.jetwhaleHostUi)
     implementation(projects.jetwhaleHost.core.model)
     implementation(projects.jetwhaleHost.core.data)

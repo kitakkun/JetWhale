@@ -48,6 +48,10 @@ data class DisabledPluginNavKey(
 @Serializable
 data object LogViewerNavKey : NavKey
 
+/** The App QA window: app QA runs, live and past. */
+@Serializable
+data object AppQaNavKey : NavKey
+
 /**
  * The MCP tools browser. [pluginId] and [sessionId] seed the screen's filters — null means
  * "all", so opening it from a plugin's badge lands on that plugin while the screen itself can

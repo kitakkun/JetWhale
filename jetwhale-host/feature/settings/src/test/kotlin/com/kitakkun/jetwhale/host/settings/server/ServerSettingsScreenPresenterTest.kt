@@ -8,6 +8,7 @@ import com.kitakkun.jetwhale.host.architecture.ScreenChannel
 import com.kitakkun.jetwhale.host.architecture.ScreenContext
 import com.kitakkun.jetwhale.host.architecture.rememberScreenChannel
 import com.kitakkun.jetwhale.host.model.ActivateSslCertificateMutationKey
+import com.kitakkun.jetwhale.host.model.AppQaShownInSidebarMutationKey
 import com.kitakkun.jetwhale.host.model.CancelHostUpdateDownloadMutationKey
 import com.kitakkun.jetwhale.host.model.CancelPluginInstallMutationKey
 import com.kitakkun.jetwhale.host.model.CheckForHostUpdateMutationKey
@@ -271,6 +272,7 @@ private fun presenterContext(onApply: (DebugServerSettings) -> Unit) = SettingsP
     followAiOperationMutationKey = object :
         FollowAiOperationMutationKey,
         MutationKey<Unit, Boolean> by noop("follow_ai_operation") {},
+    appQaShownInSidebarMutationKey = object : AppQaShownInSidebarMutationKey, MutationKey<Unit, Boolean> by noop("app_qa_shown_in_sidebar") {},
     checkForUpdatesOnStartupMutationKey = object : CheckForUpdatesOnStartupMutationKey, MutationKey<Unit, Boolean> by noop("startup_check") {},
     checkForHostUpdateMutationKey = object : CheckForHostUpdateMutationKey, MutationKey<Unit, Unit> by noop("check_for_host_update") {},
     downloadHostUpdateMutationKey = object : DownloadHostUpdateMutationKey, MutationKey<Unit, Unit> by noop("download_host_update") {},

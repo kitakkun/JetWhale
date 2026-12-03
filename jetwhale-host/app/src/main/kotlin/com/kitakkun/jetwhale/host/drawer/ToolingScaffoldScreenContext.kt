@@ -2,6 +2,7 @@ package com.kitakkun.jetwhale.host.drawer
 
 import com.kitakkun.jetwhale.host.architecture.PresenterContext
 import com.kitakkun.jetwhale.host.architecture.ScreenContext
+import com.kitakkun.jetwhale.host.model.AppQaShownInSidebarSubscriptionKey
 import com.kitakkun.jetwhale.host.model.DebugSessionsSubscriptionKey
 import com.kitakkun.jetwhale.host.model.DismissPluginInstallMutationKey
 import com.kitakkun.jetwhale.host.model.EnabledPluginsSubscriptionKey
@@ -50,6 +51,7 @@ class ToolingScaffoldScreenContext(
     val sidebarWidthSubscriptionKey: SidebarWidthSubscriptionKey,
     val mcpServerStatusSubscriptionKey: McpServerStatusSubscriptionKey,
     val pluginInstallJobsSubscriptionKey: PluginInstallJobsSubscriptionKey,
+    val appQaShownInSidebarSubscriptionKey: AppQaShownInSidebarSubscriptionKey,
     val hostNavigationService: HostNavigationService,
     val presenterContext: ToolingScaffoldPresenterContext,
 ) : ScreenContext

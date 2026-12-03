@@ -71,6 +71,7 @@ fun JetWhaleNavDisplay(
             licensesEntry(onClickBack = backStack::removeLastOrNull)
             logViewerEntry()
             mcpToolsEntry()
+            appQaEntry()
             pluginEntries(
                 isPoppedOut = backStack::isPluginPoppedOut,
                 onBringBackToMainWindow = backStack::bringPluginBackToMainWindow,

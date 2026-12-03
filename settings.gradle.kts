@@ -75,6 +75,7 @@ include(":jetwhale-host:core:model")
 include(":jetwhale-host:ksp-processor")
 include(":jetwhale-host:feature:settings")
 include(":jetwhale-host:feature:plugin")
+include(":jetwhale-host:feature:app-qa")
 
 include(":jetwhale-plugins:example:host")
 include(":jetwhale-plugins:example:protocol")
