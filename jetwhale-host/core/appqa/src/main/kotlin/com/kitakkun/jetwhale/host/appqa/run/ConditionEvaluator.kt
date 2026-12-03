@@ -185,8 +185,7 @@ private fun List<ObservedRequest>.describe(): String = joinToString { "${it.meth
 /** The value at a JSON Pointer, or null when nothing is there. */
 fun JsonElement.atPointer(pointer: String): JsonElement? {
     if (pointer.isEmpty()) return this
-    // RFC 6901 decodes ~1 before ~0; the other order turns an escaped "~01" into "/"
-    // instead of "~1".
+    // RFC 6901 decodes ~1 before ~0; the other order turns "~01" into "/" instead of "~1".
     return pointer.removePrefix("/").split('/').map { it.replace("~1", "/").replace("~0", "~") }.fold(this as JsonElement?) { current, token ->
         when (current) {
             is JsonObject -> current[token]

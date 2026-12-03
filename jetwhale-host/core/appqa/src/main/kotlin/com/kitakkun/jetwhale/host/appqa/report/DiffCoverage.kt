@@ -36,6 +36,7 @@ private class UnifiedDiffReader {
 
                 '+' -> newLinesLeft--
 
+                // git's `\ No newline at end of file` marker belongs to neither side.
                 '\\' -> Unit
 
                 else -> {
@@ -58,8 +59,8 @@ private class UnifiedDiffReader {
         oldLinesLeft = header.groupValues[2].ifEmpty { "1" }.toInt()
         val newStart = header.groupValues[3].toInt()
         newLinesLeft = header.groupValues[4].ifEmpty { "1" }.toInt()
-        // A hunk that only removes lines has a new count of 0 and a new start at the line before
-        // the removal; that line stands in for the hunk.
+        // A hunk that only removes lines has a new count of 0 and starts at the line before the
+        // removal.
         hunks += newPath?.let { DiffHunk(it, newStart..(newStart + maxOf(newLinesLeft, 1) - 1), isFileDeleted = false) }
             ?: oldPath?.let { DiffHunk(it, oldStart..(oldStart + maxOf(oldLinesLeft, 1) - 1), isFileDeleted = true) }
             ?: return
