@@ -1,5 +1,6 @@
 package com.kitakkun.jetwhale.plugins.semantics.agent
 
+import androidx.annotation.VisibleForTesting
 import com.kitakkun.jetwhale.plugins.semantics.protocol.NodeBounds
 import kotlinx.browser.document
 import kotlinx.browser.window
@@ -93,10 +94,14 @@ internal sealed interface HighlightedNodePosition {
     data class InSight(val boundsInComposition: NodeBounds) : HighlightedNodePosition
 }
 
+/** The largest z-index CSS takes. */
+@VisibleForTesting
+internal const val HIGHLIGHT_BOX_Z_INDEX: String = "2147483647"
+
 /**
  * The magenta the Android agent draws with, which reads against the greys, blues and whites of
  * ordinary app chrome. Positioned against the canvas's container, whose origin is the composition's,
  * and above the HTML elements Compose lays over the canvas.
  */
-private const val BOX_STYLE: String = "position: absolute; box-sizing: border-box; pointer-events: none; z-index: 2147483647; " +
+private const val BOX_STYLE: String = "position: absolute; box-sizing: border-box; pointer-events: none; z-index: $HIGHLIGHT_BOX_Z_INDEX; " +
     "border: 2px solid rgb(255, 61, 113); background: rgba(255, 61, 113, 0.25);"

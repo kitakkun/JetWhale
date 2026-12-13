@@ -398,7 +398,7 @@ class WebSemanticsProbeTest {
     private fun highlightBoxesIn(container: HTMLElement): List<HTMLElement> = container.viewportShadowRoot()
         ?.querySelectorAll("div")?.asList().orEmpty()
         .mapNotNull { it as? HTMLElement }
-        .filter { it.style.zIndex == "2147483647" }
+        .filter { it.style.zIndex == HIGHLIGHT_BOX_Z_INDEX }
 }
 
 private const val VIEWPORT_LEFT = 30f
