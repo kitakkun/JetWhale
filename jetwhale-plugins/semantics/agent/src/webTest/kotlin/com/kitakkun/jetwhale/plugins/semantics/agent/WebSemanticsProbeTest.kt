@@ -274,14 +274,19 @@ class WebSemanticsProbeTest {
     @Test
     fun `a viewport removed before the probe hears of it is not registered`() = runTestInRealTime {
         probe = installJetWhaleSemanticsProbe()
-        val shadowHost = viewportShadowHostWithoutCompose()
+        val attachedShadowHost = viewportShadowHostWithoutCompose()
+        val detachedShadowHost = viewportShadowHostWithoutCompose()
+        containers += attachedShadowHost
 
+        awaitMutation(document) { requireNotNull(document.body).appendChild(attachedShadowHost) }
+        val sourcesWithAttachedHost = ComposeNodeSourceRegistry.sources
         awaitMutation(document) {
-            requireNotNull(document.body).appendChild(shadowHost)
-            shadowHost.remove()
+            requireNotNull(document.body).appendChild(detachedShadowHost)
+            detachedShadowHost.remove()
         }
 
-        assertEquals(emptyList(), ComposeNodeSourceRegistry.sources)
+        assertEquals(1, sourcesWithAttachedHost.size, "the probe recognizes a host left in the page as a viewport")
+        assertEquals(sourcesWithAttachedHost, ComposeNodeSourceRegistry.sources)
     }
 
     @Test
