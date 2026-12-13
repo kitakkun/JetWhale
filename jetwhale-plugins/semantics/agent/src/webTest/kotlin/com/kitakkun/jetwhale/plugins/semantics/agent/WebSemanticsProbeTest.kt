@@ -290,9 +290,9 @@ class WebSemanticsProbeTest {
         awaitShadowRoot(container)
         probe = installJetWhaleSemanticsProbe()
 
-        val failure = assertFailsWith<IllegalStateException> { viewportSource().capture(NodeTreeCaptureOptions()) }
+        val failure = assertFailsWith<UnreadableRootException> { viewportSource().capture(NodeTreeCaptureOptions()) }
 
-        assertTrue(failure.message.orEmpty().contains("isA11YEnabled = false"), failure.message)
+        assertTrue(failure.message.contains("isA11YEnabled = false"), failure.message)
     }
 
     @Test

@@ -104,6 +104,8 @@ class JetWhaleSemanticsAgentPlugin : JetWhaleAgentPlugin() {
         for (source in sources) {
             try {
                 source.capture(options)?.let(roots::add)
+            } catch (e: UnreadableRootException) {
+                warnings += "${source.sourceId}: ${e.message}"
             } catch (e: Throwable) {
                 if (e is CancellationException) throw e
                 warnings += "${source.sourceId}: failed to capture (${e.describeFailure()})"

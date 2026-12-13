@@ -142,7 +142,7 @@ private const val ACCESSIBILITY_ROOT_ID: String = "cmp_a11y_root"
  * in a shadow root.
  */
 private class ViewportWithoutAccessibilityDomNodeSource(override val sourceId: String) : ComposeNodeSource {
-    override suspend fun capture(options: NodeTreeCaptureOptions): ComposeRoot? = error(NO_ACCESSIBILITY_DOM)
+    override suspend fun capture(options: NodeTreeCaptureOptions): ComposeRoot? = throw UnreadableRootException(NO_ACCESSIBILITY_DOM)
 
     override suspend fun performAction(request: PerformNodeAction): NodeActionResult = NodeActionResult(performed = false, message = NO_ACCESSIBILITY_DOM)
 }
