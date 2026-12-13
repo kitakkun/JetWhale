@@ -220,8 +220,6 @@ class WebSemanticsProbeTest {
         val container = renderViewport(isA11YEnabled = true) { Counter() }
 
         captureOnceTaggedNodeWritten(container, testTag = "counter")
-        // The browser notifies mutation observers in the order they were created, so the probe's
-        // observer has unregistered the viewport before this one fires.
         val sourceCountWhileShown = ComposeNodeSourceRegistry.sources.size
         awaitMutation(document, container::remove)
 
@@ -377,8 +375,8 @@ class WebSemanticsProbeTest {
     }
 
     private fun runTestInRealTime(block: suspend CoroutineScope.() -> Unit): TestResult = runTest(timeout = 30.seconds) {
-        // A capture waits in real time for Compose to write its accessibility DOM, which runTest's
-        // virtual clock would skip past.
+        // A capture waits in real time for Compose to write its accessibility DOM, and runTest's
+        // virtual clock would skip past that wait.
         withContext(Dispatchers.Default, block)
     }
 
@@ -452,6 +450,9 @@ private fun Counter() {
 @OptIn(ExperimentalWasmJsInterop::class)
 private suspend fun awaitMutation(target: Node, mutate: () -> Unit) {
     suspendCancellableCoroutine { continuation ->
+        // The browser notifies mutation observers in the order they were created, so an observer
+        // created earlier, such as the probe's, has handled the mutation by the time this one
+        // fires.
         val observer = MutationObserver { _, observer ->
             observer.disconnect()
             continuation.resume(Unit)

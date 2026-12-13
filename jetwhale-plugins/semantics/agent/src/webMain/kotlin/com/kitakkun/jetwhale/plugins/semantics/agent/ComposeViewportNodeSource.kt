@@ -80,11 +80,9 @@ internal class ComposeViewportNodeSource(
         }
         val roleHidingClick = element.roleHidingClick
         if (!element.isClickableNode && roleHidingClick == null) return NodeActionResult.notSupported("the node is not clickable")
-        // Compose's click listener runs the node's OnClick without checking whether the node is
-        // enabled, and the page does not say, so a disabled node is clicked too. The click does not
-        // bubble: Compose nests the elements as it nests the nodes and puts a listener on every
-        // clickable one, so a bubbling click on a button inside a clickable row, as
-        // HTMLElement.click() sends, would run the row's OnClick as well.
+        // The click does not bubble: Compose nests the elements as it nests the nodes and puts a
+        // click listener on every clickable one, so a bubbling click, as HTMLElement.click() sends,
+        // would also run the OnClick of every clickable node around this one.
         element.dispatchEvent(MouseEvent("click", MouseEventInit(bubbles = false, cancelable = true)))
         changeWatcher.expectChangeFromAction()
         return NodeActionResult(
