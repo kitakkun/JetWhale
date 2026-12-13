@@ -18,7 +18,7 @@ import kotlin.time.Duration
  * rewriting the accessibility DOM, so the box is placed again on every rewrite, and taken down once
  * its node is gone from it.
  */
-internal class NodeHighlightBox(private val accessibilityDom: AccessibilityDom) {
+internal class NodeHighlightOverlay(private val accessibilityDom: AccessibilityDom) {
     private var box: HTMLElement? = null
     private var resolveBounds: (() -> NodeBounds?)? = null
     private var watch: AutoCloseable? = null

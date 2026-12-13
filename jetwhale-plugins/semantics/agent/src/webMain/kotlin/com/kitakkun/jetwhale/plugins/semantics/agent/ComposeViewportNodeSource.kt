@@ -35,13 +35,13 @@ internal class ComposeViewportNodeSource(
     private val accessibilityDom = AccessibilityDom(accessibilityRoot)
     private val elementIds = AccessibilityElementIds(accessibilityDom)
     private val changeWatcher = AccessibilityDomChangeWatcher(accessibilityDom)
-    private val highlightBox = NodeHighlightBox(accessibilityDom)
+    private val highlightOverlay = NodeHighlightOverlay(accessibilityDom)
     private var unregistered = false
 
     override fun onUnregistered() {
         unregistered = true
         changeWatcher.close()
-        highlightBox.clear()
+        highlightOverlay.clear()
     }
 
     override suspend fun capture(options: NodeTreeCaptureOptions): ComposeRoot? {
@@ -95,13 +95,13 @@ internal class ComposeViewportNodeSource(
 
     override suspend fun highlight(nodeId: Int?, ttl: Duration): HighlightResult {
         if (nodeId == null || unregistered || !accessibilityDom.isConnected) {
-            highlightBox.clear()
+            highlightOverlay.clear()
             return HighlightResult(shown = false, message = VIEWPORT_GONE.takeIf { nodeId != null })
         }
         val resolveBounds = { elementIds.elementOf(nodeId)?.let(accessibilityDom::boundsOf) }
         val bounds = resolveBounds()
         if (bounds == null) {
-            highlightBox.clear()
+            highlightOverlay.clear()
             return HighlightResult(
                 shown = false,
                 message = "node $nodeId is not in this viewport right now (it may have left the composition, or not have been captured yet)",
@@ -109,14 +109,14 @@ internal class ComposeViewportNodeSource(
             )
         }
         if (bounds.isEmpty) {
-            highlightBox.clear()
+            highlightOverlay.clear()
             return HighlightResult(
                 shown = false,
                 message = "node $nodeId has no area in this viewport (it is invisible, unmeasured, or fully clipped)",
                 retryLater = true,
             )
         }
-        highlightBox.show(ttl = ttl, resolveBounds = resolveBounds)
+        highlightOverlay.show(ttl = ttl, resolveBounds = resolveBounds)
         return HighlightResult(shown = true)
     }
 }
