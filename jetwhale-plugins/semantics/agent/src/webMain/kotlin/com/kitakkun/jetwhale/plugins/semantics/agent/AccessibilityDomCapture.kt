@@ -52,8 +52,9 @@ internal class AccessibilityDomCapture(
             id = id,
             role = composeRoleOf(element.getAttribute("role")),
             // Compose writes an editable node's content as the element's text, a password field's
-            // in plain text and unmarked, so no field's content is read.
-            text = if (element.isEditableNode) null else element.ownText(),
+            // in plain text and unmarked, so no field's content is read. A node that became editable
+            // after Compose created its element carries only the `textbox` role, not `contenteditable`.
+            text = if (element.isEditableNode || element.getAttribute("role") == "textbox") null else element.ownText(),
             contentDescription = element.getAttribute("aria-label")?.takeIf(String::isNotEmpty),
             testTag = element.id.takeIf(String::isNotEmpty),
             bounds = bounds,

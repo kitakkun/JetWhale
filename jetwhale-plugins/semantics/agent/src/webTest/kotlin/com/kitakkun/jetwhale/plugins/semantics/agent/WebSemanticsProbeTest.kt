@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -20,9 +21,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.editableText
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeViewport
 import androidx.compose.ui.window.Dialog
@@ -200,6 +203,24 @@ class WebSemanticsProbeTest {
         assertTrue(passwordField.isClickable)
         assertNull(passwordField.text)
         assertNull(passwordField.editableText)
+    }
+
+    @Test
+    fun `the content of a node that becomes a field after the page wrote it is not read`() = runTestInRealTime {
+        var isField by mutableStateOf(false)
+        val container = renderViewport(isA11YEnabled = true) {
+            val fieldSemantics = if (isField) Modifier.semantics { editableText = AnnotatedString("hunter2") } else Modifier
+            BasicText("hunter2", Modifier.testTag("secret").then(fieldSemantics))
+        }
+        probe = installJetWhaleSemanticsProbe()
+        captureOnceTaggedNodeWritten(container, testTag = "secret")
+        val shadowRoot = awaitShadowRoot(container)
+
+        isField = true
+        awaitCondition(shadowRoot) { shadowRoot.querySelector("#secret")?.getAttribute("role") == "textbox" }
+        val secret = viewportSource().capture(NodeTreeCaptureOptions()).nodeWithTag("secret")
+
+        assertNull(secret.text)
     }
 
     @Test
