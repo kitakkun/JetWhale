@@ -12,7 +12,8 @@ import kotlinx.browser.window
 import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.ShadowRoot
-import org.w3c.dom.events.Event
+import org.w3c.dom.events.MouseEvent
+import org.w3c.dom.events.MouseEventInit
 import kotlin.time.Duration
 
 /**
@@ -84,8 +85,11 @@ internal class ComposeViewportNodeSource(
         val roleHidingClick = element.roleHidingClick
         if (!element.isClickableNode && roleHidingClick == null) return NodeActionResult.notSupported("the node is not clickable")
         // Compose's click listener runs the node's OnClick without checking whether the node is
-        // enabled, and the page does not say, so a disabled node is clicked too.
-        element.dispatchEvent(nonBubblingClickEvent())
+        // enabled, and the page does not say, so a disabled node is clicked too. The click does not
+        // bubble: Compose nests the elements as it nests the nodes and puts a listener on every
+        // clickable one, so a bubbling click on a button inside a clickable row, as
+        // HTMLElement.click() sends, would run the row's OnClick as well.
+        element.dispatchEvent(MouseEvent("click", MouseEventInit(bubbles = false, cancelable = true)))
         changeWatcher.expectChangeFromAction()
         return NodeActionResult(
             performed = true,
@@ -166,11 +170,3 @@ private fun NodeBounds.clippedByOverflowOf(element: Element): NodeBounds {
 private fun Element.parentElementOrShadowHost(): Element? = parentElement ?: (parentNode as? ShadowRoot)?.host
 
 private const val VIEWPORT_GONE: String = "the viewport is no longer in the page"
-
-/**
- * A click for one element alone. `HTMLElement.click()` bubbles, and Compose nests the elements as
- * it nests the nodes and puts a listener on every clickable one, so a click on a button inside a
- * clickable row would run the row's `OnClick` as well.
- */
-@OptIn(ExperimentalWasmJsInterop::class)
-private fun nonBubblingClickEvent(): Event = js("new MouseEvent('click', { bubbles: false, cancelable: true })")
