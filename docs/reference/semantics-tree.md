@@ -213,7 +213,8 @@ a second old.
 
 The [highlight](/guide/compose-semantics-inspector#highlighting-on-the-device) is an element over the
 canvas in the viewport's shadow root, outside the accessibility DOM, so it never appears in a
-capture. It moves as Compose rewrites its node and goes when the node does.
+capture. It moves each time Compose rewrites its node, and goes then if the node is gone or a capture
+would report it not visible.
 
 ## Reachability
 
