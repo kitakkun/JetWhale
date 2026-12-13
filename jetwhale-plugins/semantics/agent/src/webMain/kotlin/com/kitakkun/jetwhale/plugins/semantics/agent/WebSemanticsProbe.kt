@@ -39,7 +39,7 @@ private object WebSemanticsProbe {
 
     fun install(): AutoCloseable = installation ?: Installation().also { installation = it }
 
-    fun uninstalled(installation: Installation) {
+    fun clearInstallationIfCurrent(installation: Installation) {
         if (this.installation === installation) this.installation = null
     }
 
@@ -95,7 +95,7 @@ private object WebSemanticsProbe {
             observer.disconnect()
             trackedViewports.forEach { it.registration.close() }
             trackedViewports.clear()
-            WebSemanticsProbe.uninstalled(this)
+            WebSemanticsProbe.clearInstallationIfCurrent(this)
         }
     }
 }
