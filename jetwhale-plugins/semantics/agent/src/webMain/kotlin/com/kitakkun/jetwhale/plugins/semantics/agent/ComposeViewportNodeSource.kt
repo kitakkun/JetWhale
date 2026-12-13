@@ -99,7 +99,7 @@ internal class ComposeViewportNodeSource(
             return HighlightResult(shown = false, message = VIEWPORT_GONE.takeIf { nodeId != null })
         }
         return when (highlightOverlay.show(ttl = ttl, resolvePosition = { highlightedNodePositionOf(nodeId) })) {
-            is HighlightedNodePosition.InSight -> HighlightResult(shown = true)
+            is HighlightedNodePosition.Visible -> HighlightResult(shown = true)
 
             is HighlightedNodePosition.Gone -> HighlightResult(
                 shown = false,
@@ -107,7 +107,7 @@ internal class ComposeViewportNodeSource(
                 retryLater = true,
             )
 
-            is HighlightedNodePosition.OutOfSight -> HighlightResult(
+            is HighlightedNodePosition.Invisible -> HighlightResult(
                 shown = false,
                 message = "node $nodeId cannot be seen right now (it has no area, or is scrolled out of the browser's viewport, clipped away by an element around the canvas, or hidden by CSS)",
                 retryLater = true,
@@ -115,10 +115,10 @@ internal class ComposeViewportNodeSource(
         }
     }
 
-    /** Where node [nodeId] is now, out of sight exactly when a capture would report it not visible. */
+    /** Where node [nodeId] is now, visible exactly when a capture would report it visible. */
     private fun highlightedNodePositionOf(nodeId: Int): HighlightedNodePosition {
         val bounds = elementIds.elementOf(nodeId)?.let(accessibilityDom::boundsOf) ?: return HighlightedNodePosition.Gone
-        return if (measureCanvasPlacement().boundsInScreenOf(bounds).isEmpty) HighlightedNodePosition.OutOfSight else HighlightedNodePosition.InSight(bounds)
+        return if (measureCanvasPlacement().boundsInScreenOf(bounds).isEmpty) HighlightedNodePosition.Invisible else HighlightedNodePosition.Visible(bounds)
     }
 
     private fun measureCanvasPlacement(): CanvasPlacement {

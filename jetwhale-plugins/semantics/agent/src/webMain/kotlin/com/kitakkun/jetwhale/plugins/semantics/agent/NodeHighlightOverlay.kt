@@ -69,7 +69,7 @@ internal class NodeHighlightOverlay(private val accessibilityDom: AccessibilityD
 
     /** Puts the box over the node at [position], or takes it down when none of the node can be seen. */
     private fun moveBoxTo(position: HighlightedNodePosition) {
-        val bounds = (position as? HighlightedNodePosition.InSight)?.boundsInComposition
+        val bounds = (position as? HighlightedNodePosition.Visible)?.boundsInComposition
         val shownBox = box
         if (bounds == null || shownBox == null) {
             clear()
@@ -88,10 +88,10 @@ internal sealed class HighlightedNodePosition {
     internal data object Gone : HighlightedNodePosition()
 
     /** The node is in the accessibility DOM, but none of it can be seen on screen. */
-    internal data object OutOfSight : HighlightedNodePosition()
+    internal data object Invisible : HighlightedNodePosition()
 
     /** Some of the node can be seen; the box covers the whole of [boundsInComposition], which the page clips as it clips the canvas. */
-    internal data class InSight(val boundsInComposition: NodeBounds) : HighlightedNodePosition()
+    internal data class Visible(val boundsInComposition: NodeBounds) : HighlightedNodePosition()
 }
 
 /** The largest z-index CSS takes. */
