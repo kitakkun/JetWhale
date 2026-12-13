@@ -49,6 +49,7 @@ internal class ComposeViewportNodeSource(
         changeWatcher.awaitSettled()
         if (!accessibilityDom.isConnected) return null
 
+        elementIds.releaseElementsRemovedFromDom()
         val canvasRect = canvas.getBoundingClientRect()
         val canvasLeft = canvasRect.left.toFloat()
         val canvasTop = canvasRect.top.toFloat()
@@ -60,7 +61,6 @@ internal class ComposeViewportNodeSource(
             canvasTop = canvasTop,
             canvasClipBounds = canvas.clipBounds(),
         )
-        elementIds.releaseElementsRemovedFromDom()
         return ComposeRoot(
             rootId = sourceId,
             label = label,
