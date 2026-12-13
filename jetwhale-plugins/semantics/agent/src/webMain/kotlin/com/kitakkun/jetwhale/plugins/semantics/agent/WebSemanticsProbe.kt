@@ -39,14 +39,10 @@ private object WebSemanticsProbe {
 
     fun install(): AutoCloseable = installation ?: Installation().also { installation = it }
 
-    fun clearInstallationIfCurrent(installation: Installation) {
-        if (this.installation === installation) this.installation = null
-    }
-
     /** Ids stay unique across installations, so a viewport registered again is never taken for one still registered. */
     fun nextSourceId(): String = "web-viewport-${++issuedSourceIdCount}"
 
-    class Installation : AutoCloseable {
+    private class Installation : AutoCloseable {
         private class TrackedViewport(val shadowHost: Element, val registration: ComposeNodeSourceRegistry.Registration)
 
         private val trackedViewports = mutableListOf<TrackedViewport>()
@@ -95,8 +91,12 @@ private object WebSemanticsProbe {
             observer.disconnect()
             trackedViewports.forEach { it.registration.close() }
             trackedViewports.clear()
-            WebSemanticsProbe.clearInstallationIfCurrent(this)
+            clearInstallationIfCurrent(this)
         }
+    }
+
+    private fun clearInstallationIfCurrent(installation: Installation) {
+        if (this.installation === installation) this.installation = null
     }
 }
 
