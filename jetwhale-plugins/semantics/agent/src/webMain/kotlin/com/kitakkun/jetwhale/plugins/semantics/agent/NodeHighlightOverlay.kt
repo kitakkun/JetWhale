@@ -83,15 +83,15 @@ internal class NodeHighlightOverlay(private val accessibilityDom: AccessibilityD
 }
 
 /** Where the node a [NodeHighlightOverlay] points at is now. */
-internal sealed interface HighlightedNodePosition {
+internal sealed class HighlightedNodePosition {
     /** The node has left the accessibility DOM. */
-    data object Gone : HighlightedNodePosition
+    internal data object Gone : HighlightedNodePosition()
 
     /** The node is in the accessibility DOM, but none of it can be seen on screen. */
-    data object OutOfSight : HighlightedNodePosition
+    internal data object OutOfSight : HighlightedNodePosition()
 
     /** Some of the node can be seen; the box covers the whole of [boundsInComposition], which the page clips as it clips the canvas. */
-    data class InSight(val boundsInComposition: NodeBounds) : HighlightedNodePosition
+    internal data class InSight(val boundsInComposition: NodeBounds) : HighlightedNodePosition()
 }
 
 /** The largest z-index CSS takes. */
