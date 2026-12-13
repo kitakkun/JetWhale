@@ -82,10 +82,18 @@ internal class AccessibilityDomCapture(
  * Whether the page shows that Compose wired a click listener into this element. It does for every
  * node with `OnClick`, and marks such a node `button` unless its role says it is a field, a heading
  * or a collection. A field always takes a click, which focuses it; a heading or a collection may or
- * may not, which the page does not say.
+ * may not, which the page does not say: [roleHidingClick] names those.
  */
 internal val HTMLElement.isClickableNode: Boolean
     get() = getAttribute("role") == "button" || isEditableNode
+
+/**
+ * The role Compose wrote on this element in place of `button`, if it has one: Compose marks a
+ * heading `heading` and a collection `list` or `grid` whether or not the node has `OnClick`, so the
+ * page does not say whether the element takes a click. `null` for every other role.
+ */
+internal val HTMLElement.roleHidingClick: String?
+    get() = getAttribute("role")?.takeIf { it in setOf("heading", "list", "grid") }
 
 private val HTMLElement.isEditableNode: Boolean
     get() = getAttribute("contenteditable") == "true"

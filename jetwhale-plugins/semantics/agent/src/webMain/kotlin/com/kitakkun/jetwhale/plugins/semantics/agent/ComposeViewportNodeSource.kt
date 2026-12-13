@@ -81,7 +81,7 @@ internal class ComposeViewportNodeSource(
         if (request.action != NodeAction.Click) {
             return NodeActionResult.notSupported("${request.action} is not available on the web: Compose's accessibility DOM carries a node's click and no other action")
         }
-        val roleHidingClick = element.getAttribute("role")?.takeIf { it in ROLES_HIDING_CLICK }
+        val roleHidingClick = element.roleHidingClick
         if (!element.isClickableNode && roleHidingClick == null) return NodeActionResult.notSupported("the node is not clickable")
         // Compose's click listener runs the node's OnClick without checking whether the node is
         // enabled, and the page does not say, so a disabled node is clicked too.
@@ -166,12 +166,6 @@ private fun NodeBounds.clippedByOverflowOf(element: Element): NodeBounds {
 private fun Element.parentElementOrShadowHost(): Element? = parentElement ?: (parentNode as? ShadowRoot)?.host
 
 private const val VIEWPORT_GONE: String = "the viewport is no longer in the page"
-
-/**
- * The roles Compose writes over `button` for a node that also has `OnClick`, still wiring the click
- * listener into its element: a clickable heading or collection reads as one of these alone.
- */
-private val ROLES_HIDING_CLICK: Set<String> = setOf("heading", "list", "grid")
 
 /**
  * A click for one element alone. `HTMLElement.click()` bubbles, and Compose nests the elements as
