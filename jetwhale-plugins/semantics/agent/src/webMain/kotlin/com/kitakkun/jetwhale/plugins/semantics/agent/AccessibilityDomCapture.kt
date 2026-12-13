@@ -115,9 +115,10 @@ private fun HTMLElement.ownText(): String? = buildString {
 }.takeIf(String::isNotEmpty)
 
 /**
- * The Compose role behind an ARIA role, inverting the mapping Compose writes. Compose marks every
- * clickable node `button`, a `Checkbox` included, so `Button` stands for any clickable here; the
- * roles it adds of its own (`heading`, `textbox`, `list`, `grid`) have no Compose role to report.
+ * The Compose role behind an ARIA role, inverting the mapping Compose writes. `OnClick` outranks a
+ * node's `Role` there, so `Button` stands for any clickable node, a toggleable `Checkbox` included,
+ * and `checkbox`, `switch`, `radio` and `tab` mark a node that sets that role without a click. The
+ * other roles Compose writes are its own, with no Compose role behind them.
  */
 private fun composeRoleOf(ariaRole: String?): String? = when (ariaRole) {
     "button" -> "Button"

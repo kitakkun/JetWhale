@@ -170,7 +170,7 @@ ComposeViewport <body>                    ← the root; one per ComposeViewport
 | `text` | the element's own text; a line break comes back as `\n` |
 | `contentDescription` | the element's `aria-label` |
 | `testTag` | the element's `id`, where Compose writes `Modifier.testTag` |
-| `role` | the ARIA role read back as a Compose role: `Button`, `Checkbox`, `Switch`, `RadioButton`, `Tab`, `Image` or `DropdownList`. Compose marks every clickable node `button`, so `Button` stands for any clickable one, a `Checkbox` included |
+| `role` | the ARIA role read back as a Compose role: `Button`, `Checkbox`, `Switch`, `RadioButton`, `Tab`, `Image` or `DropdownList`. Compose marks every clickable node `button`, so `Button` stands for any clickable one, a toggleable `Checkbox` included; `Checkbox`, `Switch`, `RadioButton` and `Tab` come back only for a node that sets the role and has no click |
 | `clickable` / `editable` | from the role and `contenteditable` |
 
 Coordinates are **CSS pixels**, the unit browser tools such as Playwright and the Chrome DevTools
