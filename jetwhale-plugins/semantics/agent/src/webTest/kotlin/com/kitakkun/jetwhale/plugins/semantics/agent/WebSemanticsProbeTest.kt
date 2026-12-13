@@ -14,6 +14,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -22,6 +25,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeViewport
+import androidx.compose.ui.window.Dialog
 import com.kitakkun.jetwhale.plugins.semantics.protocol.ComposeNode
 import com.kitakkun.jetwhale.plugins.semantics.protocol.ComposeRoot
 import com.kitakkun.jetwhale.plugins.semantics.protocol.NodeAction
@@ -223,6 +227,34 @@ class WebSemanticsProbeTest {
 
         assertEquals(1, sourceCountWhileShown)
         assertEquals(emptyList(), ComposeNodeSourceRegistry.sources)
+    }
+
+    @Test
+    fun `a node in a dialog is on screen where the dialog draws it`() = runTestInRealTime {
+        var drawnBounds: NodeBounds? = null
+        val container = renderViewport(isA11YEnabled = true) {
+            Dialog(onDismissRequest = {}) {
+                val density = LocalDensity.current
+                Box(
+                    Modifier.size(40.dp, 30.dp).testTag("in-dialog").onGloballyPositioned { coordinates ->
+                        val boundsInWindow = coordinates.boundsInWindow()
+                        drawnBounds = with(density) {
+                            NodeBounds(left = boundsInWindow.left.toDp().value, top = boundsInWindow.top.toDp().value, right = boundsInWindow.right.toDp().value, bottom = boundsInWindow.bottom.toDp().value)
+                        }
+                    },
+                )
+            }
+        }
+        probe = installJetWhaleSemanticsProbe()
+
+        val inDialog = captureOnceTaggedNodeWritten(container, testTag = "in-dialog").nodeWithTag("in-dialog")
+
+        val drawn = drawnBounds ?: fail("the dialog's content was never placed")
+        assertTrue(drawn.left > 0f && drawn.top > 0f, "the dialog is drawn away from the canvas's corner, at $drawn")
+        assertEquals(
+            NodeBounds(left = VIEWPORT_LEFT + drawn.left, top = VIEWPORT_TOP + drawn.top, right = VIEWPORT_LEFT + drawn.right, bottom = VIEWPORT_TOP + drawn.bottom),
+            inDialog.boundsInScreen,
+        )
     }
 
     @Test
