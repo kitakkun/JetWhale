@@ -106,6 +106,8 @@ private object WebSemanticsProbe {
  *
  * `ComposeViewport` builds `viewportContainer > div > shadow host`, and the host's open shadow root
  * holds a `div` with the canvas, followed by the accessibility DOM when accessibility is on.
+ * Compose creates and names the accessibility DOM's root in the same call that creates the canvas,
+ * and never later, so a viewport found without one never gets one.
  */
 private fun Element.createViewportNodeSource(): ComposeNodeSource? {
     val shadowRoot = shadowRoot ?: return null
