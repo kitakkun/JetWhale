@@ -258,7 +258,8 @@ the tool names: the selected node's actions are ringed whichever node the agent 
   [Install a probe](#install-a-probe).
 - **On the web a capture warns that the viewport keeps no accessibility DOM.** The viewport was
   created with `isA11YEnabled = false`, which turns off what the probe reads. Leave it at its
-  default.
+  default. If no viewport in the page sets it, the warning comes from another widget that draws
+  into a canvas inside a shadow root, which the probe cannot tell from a viewport.
 - **On iOS the tree is empty, and `includeInvisible` shows only the window and a few views with empty
   bounds.** Application accessibility is off: on a device where nothing turned it on, or on a
   simulator where the probe was installed with `enableSimulatorApplicationAccessibility = false`. See
