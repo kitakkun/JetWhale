@@ -51,23 +51,19 @@ internal class ComposeViewportNodeSource(
         if (!accessibilityDom.isConnected) return null
 
         elementIds.releaseElementsRemovedFromDom()
-        val canvasRect = canvas.getBoundingClientRect()
-        val canvasLeft = canvasRect.left.toFloat()
-        val canvasTop = canvasRect.top.toFloat()
+        val canvasPlacement = measureCanvasPlacement()
         val capture = AccessibilityDomCapture(
             options = options,
             accessibilityDom = accessibilityDom,
             elementIds = elementIds,
-            canvasLeft = canvasLeft,
-            canvasTop = canvasTop,
-            canvasClipBounds = canvas.clipBounds(),
+            canvasPlacement = canvasPlacement,
         )
         return ComposeRoot(
             rootId = sourceId,
             label = label,
             density = 1f,
-            windowOffsetX = canvasLeft,
-            windowOffsetY = canvasTop,
+            windowOffsetX = canvasPlacement.left,
+            windowOffsetY = canvasPlacement.top,
             node = accessibilityDom.semanticsRootElement?.let { capture.composeNodeOf(it, depth = 0) },
         )
     }
@@ -102,26 +98,32 @@ internal class ComposeViewportNodeSource(
             highlightOverlay.clear()
             return HighlightResult(shown = false, message = VIEWPORT_GONE.takeIf { nodeId != null })
         }
-        val resolveBounds = { elementIds.elementOf(nodeId)?.let(accessibilityDom::boundsOf) }
-        val bounds = resolveBounds()
-        if (bounds == null) {
-            highlightOverlay.clear()
-            return HighlightResult(
+        return when (highlightOverlay.show(ttl = ttl, resolvePosition = { highlightedNodePositionOf(nodeId) })) {
+            is HighlightedNodePosition.InSight -> HighlightResult(shown = true)
+
+            is HighlightedNodePosition.Gone -> HighlightResult(
                 shown = false,
                 message = "node $nodeId is not in this viewport right now (it may have left the composition, or not have been captured yet)",
                 retryLater = true,
             )
-        }
-        if (bounds.isEmpty) {
-            highlightOverlay.clear()
-            return HighlightResult(
+
+            is HighlightedNodePosition.OutOfSight -> HighlightResult(
                 shown = false,
-                message = "node $nodeId has no area in this viewport (it is invisible, unmeasured, or fully clipped)",
+                message = "node $nodeId cannot be seen right now (it has no area, or is scrolled out of the browser's viewport, clipped away by an element around the canvas, or hidden by CSS)",
                 retryLater = true,
             )
         }
-        highlightOverlay.show(ttl = ttl, resolveBounds = resolveBounds)
-        return HighlightResult(shown = true)
+    }
+
+    /** Where node [nodeId] is now, out of sight exactly when a capture would report it not visible. */
+    private fun highlightedNodePositionOf(nodeId: Int): HighlightedNodePosition {
+        val bounds = elementIds.elementOf(nodeId)?.let(accessibilityDom::boundsOf) ?: return HighlightedNodePosition.Gone
+        return if (measureCanvasPlacement().boundsInScreenOf(bounds).isEmpty) HighlightedNodePosition.OutOfSight else HighlightedNodePosition.InSight(bounds)
+    }
+
+    private fun measureCanvasPlacement(): CanvasPlacement {
+        val canvasRect = canvas.getBoundingClientRect()
+        return CanvasPlacement(left = canvasRect.left.toFloat(), top = canvasRect.top.toFloat(), clipBounds = canvas.clipBounds())
     }
 }
 

@@ -16,29 +16,29 @@ import kotlin.time.Duration
  *
  * The invariant it holds is that a box on screen is in the right place. Compose moves a node by
  * rewriting the accessibility DOM, so the box is placed again on every rewrite, and taken down once
- * its node is gone from it.
+ * none of its node can be seen.
  */
 internal class NodeHighlightOverlay(private val accessibilityDom: AccessibilityDom) {
     private var box: HTMLElement? = null
-    private var resolveBounds: (() -> NodeBounds?)? = null
+    private var resolvePosition: (() -> HighlightedNodePosition)? = null
     private var watch: AutoCloseable? = null
     private var expiryTimeoutId: Int? = null
 
     /**
-     * Draws the box over the node [resolveBounds] reports, `null` once the node is gone, replacing
-     * whatever was showing, and schedules it to clear itself after [ttl].
+     * Draws the box over the node [resolvePosition] reports, replacing whatever was showing, and
+     * schedules it to clear itself after [ttl]. Returns where the node is: the box stays up only when
+     * some of it can be seen.
      */
     @OptIn(ExperimentalWasmJsInterop::class)
-    fun show(ttl: Duration, resolveBounds: () -> NodeBounds?) {
+    fun show(ttl: Duration, resolvePosition: () -> HighlightedNodePosition): HighlightedNodePosition {
         if (box == null) {
             val created = document.createElement("div") as HTMLElement
             created.style.cssText = BOX_STYLE
             accessibilityDom.canvasContainer?.appendChild(created)
-            watch = accessibilityDom.watchChanges(::moveToCurrentBounds)
+            watch = accessibilityDom.watchChanges(::moveToCurrentPosition)
             box = created
         }
-        this.resolveBounds = resolveBounds
-        moveToCurrentBounds()
+        this.resolvePosition = resolvePosition
 
         expiryTimeoutId?.let(window::clearTimeout)
         expiryTimeoutId = window.setTimeout(
@@ -48,6 +48,7 @@ internal class NodeHighlightOverlay(private val accessibilityDom: AccessibilityD
             },
             ttl.inWholeMilliseconds.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
         )
+        return resolvePosition().also(::moveBoxTo)
     }
 
     /** Takes the box down and stops following the DOM. Doing this with nothing showing is a no-op. */
@@ -58,14 +59,18 @@ internal class NodeHighlightOverlay(private val accessibilityDom: AccessibilityD
         watch = null
         box?.remove()
         box = null
-        resolveBounds = null
+        resolvePosition = null
     }
 
-    /** Puts the box where the node is now, or takes it down when the node is gone or has no area. */
-    private fun moveToCurrentBounds() {
-        val shownBox = box ?: return
-        val bounds = resolveBounds?.invoke()
-        if (bounds == null || bounds.isEmpty) {
+    private fun moveToCurrentPosition() {
+        resolvePosition?.invoke()?.let(::moveBoxTo)
+    }
+
+    /** Puts the box over the node at [position], or takes it down when none of the node can be seen. */
+    private fun moveBoxTo(position: HighlightedNodePosition) {
+        val bounds = (position as? HighlightedNodePosition.InSight)?.boundsInComposition
+        val shownBox = box
+        if (bounds == null || shownBox == null) {
             clear()
             return
         }
@@ -74,6 +79,18 @@ internal class NodeHighlightOverlay(private val accessibilityDom: AccessibilityD
         shownBox.style.width = "${bounds.width}px"
         shownBox.style.height = "${bounds.height}px"
     }
+}
+
+/** Where the node a [NodeHighlightOverlay] points at is now. */
+internal sealed interface HighlightedNodePosition {
+    /** The node has left the accessibility DOM. */
+    data object Gone : HighlightedNodePosition
+
+    /** The node is in the accessibility DOM, but none of it can be seen on screen. */
+    data object OutOfSight : HighlightedNodePosition
+
+    /** Some of the node can be seen; the box covers the whole of [boundsInComposition], which the page clips as it clips the canvas. */
+    data class InSight(val boundsInComposition: NodeBounds) : HighlightedNodePosition
 }
 
 /**

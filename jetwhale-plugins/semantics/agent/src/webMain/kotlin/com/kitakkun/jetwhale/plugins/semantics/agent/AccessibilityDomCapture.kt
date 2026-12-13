@@ -2,7 +2,6 @@ package com.kitakkun.jetwhale.plugins.semantics.agent
 
 import com.kitakkun.jetwhale.plugins.semantics.protocol.ComposeNode
 import com.kitakkun.jetwhale.plugins.semantics.protocol.NodeAction
-import com.kitakkun.jetwhale.plugins.semantics.protocol.NodeBounds
 import com.kitakkun.jetwhale.plugins.semantics.protocol.NodeTreeCaptureOptions
 import com.kitakkun.jetwhale.plugins.semantics.protocol.advertisedAs
 import org.w3c.dom.Element
@@ -20,19 +19,14 @@ import org.w3c.dom.asList
  * focused, selected, toggled or scrollable state, or of any other action, so those read as their
  * defaults.
  *
- * @param canvasLeft where the canvas sits in the browser's viewport now, in CSS pixels; with
- *   [canvasTop], what turns a node's bounds in the composition into its bounds on screen.
- * @param canvasClipBounds where the canvas can be seen, in the browser viewport's coordinates, which
- *   clips every node's on-screen bounds: a node scrolled out of the browser's viewport or clipped
- *   by an element around the canvas cannot be touched.
+ * @param canvasPlacement where the canvas is now, which turns a node's bounds in the composition
+ *   into its bounds on screen.
  */
 internal class AccessibilityDomCapture(
     private val options: NodeTreeCaptureOptions,
     private val accessibilityDom: AccessibilityDom,
     private val elementIds: AccessibilityElementIds,
-    private val canvasLeft: Float,
-    private val canvasTop: Float,
-    private val canvasClipBounds: NodeBounds,
+    private val canvasPlacement: CanvasPlacement,
 ) {
     /**
      * The node [element] stands for, with its subtree, or `null` when it is filtered out: it has no
@@ -50,13 +44,8 @@ internal class AccessibilityDomCapture(
         }
 
         val bounds = accessibilityDom.boundsOf(element) ?: return null
-        val boundsInScreen = NodeBounds(
-            left = bounds.left + canvasLeft,
-            top = bounds.top + canvasTop,
-            right = bounds.right + canvasLeft,
-            bottom = bounds.bottom + canvasTop,
-        ).intersect(canvasClipBounds)
-        val visible = !bounds.isEmpty && !boundsInScreen.isEmpty
+        val boundsInScreen = canvasPlacement.boundsInScreenOf(bounds)
+        val visible = !boundsInScreen.isEmpty
         if (!visible && !options.includeInvisible && children.isEmpty()) return null
 
         return ComposeNode(

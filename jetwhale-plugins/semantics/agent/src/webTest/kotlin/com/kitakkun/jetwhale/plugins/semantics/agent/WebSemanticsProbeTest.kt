@@ -319,6 +319,26 @@ class WebSemanticsProbeTest {
         assertTrue(highlightBoxesIn(container).isEmpty(), "clearing takes the box down")
     }
 
+    @Test
+    fun `a node that a capture reports not visible is not highlighted`() = runTestInRealTime {
+        val clippingContainer = renderViewportInsideClippingContainer(clippingContainerStyle = "height: 15px; overflow: hidden;") {
+            Column {
+                Box(Modifier.size(20.dp))
+                Box(Modifier.size(40.dp, 30.dp).testTag("clipped"))
+            }
+        }
+        probe = installJetWhaleSemanticsProbe()
+        captureOnceTaggedNodeWritten(clippingContainer, testTag = "clipped")
+        val clipped = viewportSource().capture(NodeTreeCaptureOptions(includeInvisible = true)).nodeWithTag("clipped")
+
+        val highlightResult = (viewportSource() as NodeHighlightSource).highlight(nodeId = clipped.id, ttl = 30.seconds)
+
+        assertFalse(clipped.isVisible)
+        assertFalse(highlightResult.shown)
+        assertTrue(highlightResult.retryLater)
+        assertTrue(highlightBoxesIn(clippingContainer).isEmpty(), "no box is drawn over a node nobody can see")
+    }
+
     private fun runTestInRealTime(block: suspend CoroutineScope.() -> Unit): TestResult = runTest(timeout = 30.seconds) {
         // A capture waits in real time for Compose to write its accessibility DOM, which runTest's
         // virtual clock would skip past.
