@@ -136,10 +136,10 @@ private fun Element.viewportLabel(): String {
 private const val ACCESSIBILITY_ROOT_ID: String = "cmp_a11y_root"
 
 /**
- * An element shaped like a `ComposeViewport` that holds no accessibility DOM: it is there to say so
- * on every capture. Compose marks neither the shadow host nor the canvas as its own, so a viewport
- * created with `isA11YEnabled = false` cannot be told from another widget that draws into a canvas
- * in a shadow root.
+ * The source for an element shaped like a `ComposeViewport` but holding no accessibility DOM, there
+ * to say so on every capture. Compose marks neither the shadow host nor the canvas as its own, so a
+ * viewport created with `isA11YEnabled = false` cannot be told from another widget that draws into a
+ * canvas in a shadow root.
  */
 private class ViewportWithoutAccessibilityDomNodeSource(override val sourceId: String) : ComposeNodeSource {
     override suspend fun capture(options: NodeTreeCaptureOptions): ComposeRoot? = throw UnreadableRootException(NO_ACCESSIBILITY_DOM)
