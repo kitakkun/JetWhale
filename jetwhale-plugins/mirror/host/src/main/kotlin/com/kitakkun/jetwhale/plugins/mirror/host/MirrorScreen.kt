@@ -325,8 +325,8 @@ private fun LiveView(pane: DevicePaneState, surface: MirrorSurface, actions: Mir
             )
             val switching = surface.deviceId != pane.device.id
             when {
-                pane.videoPaused -> NotLiveScrim(label = "Paused")
-                surface.showingKeptFrame || (switching && surface.hasKeptFrame(pane.device.id)) -> NotLiveScrim(label = "Reconnecting…")
+                pane.videoPaused -> NotLiveScrim { VideoPausedTag() }
+                surface.showingKeptFrame || (switching && surface.hasKeptFrame(pane.device.id)) -> NotLiveScrim { JwTag(text = "Reconnecting…") }
                 switching -> JwEmptyState(title = "Connecting to ${pane.device.name}…")
                 else -> StateOverlay(pane.device, pane.state)
             }
@@ -365,11 +365,11 @@ private fun StateOverlay(device: DeviceListing, state: MirrorState) {
     }
 }
 
-/** Dims a frame that is not live, with [label] saying why. */
+/** Dims a frame that is not live, with [label] centered on it saying why. */
 @Composable
-private fun NotLiveScrim(label: String) {
+private fun NotLiveScrim(label: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(JwTheme.colors.panelBackground.copy(alpha = NOT_LIVE_SCRIM_ALPHA)), contentAlignment = Alignment.Center) {
-        JwTag(text = label)
+        label()
     }
 }
 

@@ -311,7 +311,7 @@ private fun TileScreen(device: DeviceListing, thumbnail: DeviceThumbnail, select
             )
         }
         if (videoPaused) {
-            JwTag(text = "Paused")
+            VideoPausedTag()
         } else {
             when (thumbnail.state) {
                 is ThumbnailState.Live -> Unit

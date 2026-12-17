@@ -101,6 +101,16 @@ class MirrorScreenTest {
     }
 
     @Test
+    fun `a paused device's marker is filled, so that it reads over the frame`() = runComposeUiTest {
+        val surface = surfaceShowingOneFrame()
+        setContent { EmulatorMirrorScreen(videoPaused = true, surface = surface, actions = NoMirrorActions) }
+        val neutralToneFill = JwColors.light().textSecondary
+
+        onNodeWithText("Paused").assertTextIsOnFill(neutralToneFill)
+        surface.close()
+    }
+
+    @Test
     fun `a click on a paused device's view does not tap it, and taps it again once resumed`() = runComposeUiTest {
         var videoPaused by mutableStateOf(true)
         val actions = TapCountingMirrorActions()

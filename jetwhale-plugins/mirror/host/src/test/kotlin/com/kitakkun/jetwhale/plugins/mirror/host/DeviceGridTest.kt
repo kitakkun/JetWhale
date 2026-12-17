@@ -18,6 +18,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import com.kitakkun.jetwhale.host.ui.JwColors
 import com.kitakkun.jetwhale.host.ui.JwTheme
 import kotlinx.coroutines.awaitCancellation
 import kotlin.test.Test
@@ -295,7 +296,7 @@ class DeviceGridTest {
     }
 
     @Test
-    fun `a paused tile is marked paused`() = runComposeUiTest {
+    fun `a paused tile is marked paused, filled so that it reads over the screenshot`() = runComposeUiTest {
         setContent {
             JwTheme(darkTheme = true) {
                 DeviceGrid(
@@ -319,7 +320,10 @@ class DeviceGridTest {
             }
         }
 
+        val neutralToneFill = JwColors.dark().textSecondary
+
         onAllNodesWithText("Paused").assertCountEquals(1)
+        onNodeWithText("Paused", useUnmergedTree = true).assertTextIsOnFill(neutralToneFill)
     }
 
     @Test

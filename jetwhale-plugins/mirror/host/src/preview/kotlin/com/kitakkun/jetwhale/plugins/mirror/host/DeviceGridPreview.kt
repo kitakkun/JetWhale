@@ -120,6 +120,15 @@ private fun LivenessDotPreview() {
     }
 }
 
+@Preview
+@Composable
+private fun VideoPausedTagPreview() {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        JwTheme(darkTheme = false) { VideoPausedTag() }
+        JwTheme(darkTheme = true) { VideoPausedTag() }
+    }
+}
+
 private val previewGridRecording = GridRecordingState(recordingDeviceIds = setOf("emulator-5554"), recordableDevices = emptyList(), warningSuppressed = false)
 
 private object PreviewGridRecordingActions : GridRecordingActions {
