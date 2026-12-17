@@ -178,13 +178,16 @@ instead:
 - **Screenshots** come from the same picture as the live view, so a point in one is the same point
   in the other. adb's `screencap` draws the scene on its own, two pixels narrower.
 
-The plugin reaches the gRPC endpoint with the token the emulator writes into its discovery file,
-which an emulator started from the command line does. If the emulator wrote none, it is shown without
-input, with a banner under its screen that says to start it with `-grpc-use-token`:
+The plugin reaches the gRPC endpoint at the port and with the token the emulator writes into its
+discovery file. Start the emulator with `-grpc`, which starts the endpoint on a port that must be
+free, and `-grpc-use-token`, which makes the endpoint take that token:
 
 ```shell
-emulator -avd <your XR AVD> -grpc-use-token
+emulator -avd <your XR AVD> -grpc 8554 -grpc-use-token
 ```
+
+An XR emulator that left no discovery file with a gRPC port and token is shown without input, with a
+banner under its screen that gives these options.
 
 An emulator started again with or without a token while it stays listed gets input or loses it on
 the plugin's next look, within a few seconds.

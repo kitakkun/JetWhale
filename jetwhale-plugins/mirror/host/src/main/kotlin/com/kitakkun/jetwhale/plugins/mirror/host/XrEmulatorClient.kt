@@ -27,8 +27,9 @@ internal class XrEmulatorClients(private val grpcEndpoints: EmulatorGrpcEndpoint
     private val httpClient = OkHttpClient.Builder().protocols(listOf(Protocol.H2_PRIOR_KNOWLEDGE)).build()
 
     /**
-     * Whether the XR emulator with [serial] left a gRPC token in its discovery file, which every call
-     * its client makes needs; `-grpc-use-token` makes the emulator write one.
+     * Whether the XR emulator with [serial] left a discovery file with a gRPC port and token, which
+     * every call its client makes needs; the emulator writes both when started with
+     * `-grpc <port> -grpc-use-token`.
      */
     suspend fun hasToken(serial: String): Boolean = withContext(Dispatchers.IO) { grpcEndpoints.findEndpoint(serial)?.token != null }
 
@@ -132,7 +133,7 @@ internal class XrEmulatorClient(
 
     private suspend fun callGrpcMethod(grpcMethod: String, body: RequestBody): ByteArray {
         val endpoint = withContext(Dispatchers.IO) { grpcEndpoints.findEndpoint(serial) }?.takeIf { it.token != null }
-            ?: throw deviceControlError("$serial left no gRPC endpoint with a token in its discovery file; start it with -grpc-use-token")
+            ?: throw deviceControlError("$serial left no discovery file with a gRPC port and token; start it with -grpc <free port> -grpc-use-token")
         val request = grpcEndpoints.buildRequest(endpoint, grpcMethod, body)
         return suspendCancellableCoroutine { continuation ->
             val call = httpClient.newCall(request)

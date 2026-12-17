@@ -194,7 +194,7 @@ class DeviceDiscoveryTest {
         assertSame(withToken.controller, lookedAgain.controller)
         assertIs<ViewOnlyAndroidXrDeviceController>(withoutTokenAgain.controller)
         val refusal = withoutToken.controller.capabilities.inputRefusal.orEmpty()
-        assertTrue("-grpc-use-token" in refusal, refusal)
+        assertTrue("start it with -grpc <free port> -grpc-use-token" in refusal, refusal)
     }
 
     @Test

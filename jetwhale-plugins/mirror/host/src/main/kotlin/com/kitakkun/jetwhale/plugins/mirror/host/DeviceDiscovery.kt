@@ -97,7 +97,7 @@ internal class DeviceDiscovery(
     /**
      * Whether [device] is an XR emulator whose discovery file now holds a gRPC token while its controller
      * cannot drive its view, or holds none while it can, as after the emulator was started again with
-     * or without `-grpc-use-token`; it is then given a controller that matches.
+     * or without `-grpc <port> -grpc-use-token`; it is then given a controller that matches.
      */
     private suspend fun hasXrEmulatorTokenPresenceChanged(device: MirrorDevice): Boolean {
         if (device.kind != DeviceKind.AndroidXrEmulator) return false
@@ -188,7 +188,7 @@ internal class DeviceDiscovery(
 private const val IPROXY_INSTALL = "brew install libimobiledevice"
 
 private const val XR_EMULATOR_WITHOUT_TOKEN_REFUSAL =
-    "Mirror drives an XR emulator through its gRPC endpoint, but this emulator left no gRPC token in its discovery file; start it with -grpc-use-token"
+    "Mirror drives an XR emulator through its gRPC endpoint, but this emulator left no discovery file with a gRPC port and token; start it with -grpc <free port> -grpc-use-token"
 
 private const val XR_HEADSET_INPUT_REFUSAL =
     "Mirror sends no input to an Android XR headset: on Android XR, adb's taps land on an invisible system window in front of every app and hide them all, and only the XR emulator has the gRPC hand input Mirror uses instead"
