@@ -100,6 +100,8 @@ include(":jetwhale-plugins:actions:protocol")
 include(":jetwhale-plugins:actions:agent")
 include(":jetwhale-plugins:actions:agent-compose")
 include(":jetwhale-plugins:actions:host")
+include(":jetwhale-plugins:custom-views:protocol")
+include(":jetwhale-plugins:custom-views:agent")
 include(":jetwhale-plugins:mirror:host")
 include(":jetwhale-plugins:ios-xctest-runner:client")
 

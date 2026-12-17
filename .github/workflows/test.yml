@@ -144,6 +144,7 @@ jobs:
           :jetwhale-protocol:core:jvmTest
           :jetwhale-plugins:actions:agent:jvmTest
           :jetwhale-plugins:actions:agent-compose:jvmTest
+          :jetwhale-plugins:custom-views:agent:jvmTest
           :jetwhale-plugins:nav3:agent:jvmTest
           :jetwhale-plugins:network:agent:jvmTest
           :jetwhale-plugins:network:agent-ktor:jvmTest
