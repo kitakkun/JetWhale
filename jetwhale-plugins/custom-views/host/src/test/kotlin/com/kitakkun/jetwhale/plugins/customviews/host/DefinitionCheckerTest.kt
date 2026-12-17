@@ -283,7 +283,7 @@ class DefinitionCheckerTest {
 
         assertEquals(
             listOf(
-                "/root/children/0/visible",
+                "/root/children/0/visible/and",
                 "/root/children/1/visible",
                 "/root/children/2/visible/equals",
                 "/root/children/3/visible/not",
@@ -291,6 +291,13 @@ class DefinitionCheckerTest {
             ),
             result.errors.map(CheckProblem::at),
         )
+    }
+
+    @Test
+    fun `a misspelled condition operator is reported at its key with the operator it is closest to`() {
+        val result = checker.checkView(json("""{"id": "v", "local": {"a": true}, "root": {"type": "Text", "text": "a", "visible": {"equal": ["${'$'}local.a", true]}}}"""))
+
+        assertEquals(listOf(CheckProblem("/root/visible/equal", "'equal' is not a condition operator; did you mean 'equals'?")), result.errors)
     }
 
     @Test

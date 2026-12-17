@@ -232,6 +232,10 @@ internal class DefinitionChecker(
                 sides.forEachIndexed { index, side -> checkPath(side.toPropValue(), "$at/equals/$index", scope) }
             }
 
+            value is JsonObject && value.keys.any { it !in CONDITION_OPERATORS } -> checkKeys(value, at, CONDITION_OPERATORS, what = "a condition operator")
+
+            value is JsonObject -> addError(at, "a condition object has exactly one key, not or equals")
+
             else -> addError(at, "a condition is true, false, a path, {\"not\": condition} or {\"equals\": [a, b]}")
         }
     }
@@ -466,6 +470,7 @@ internal class DefinitionChecker(
         const val MAX_DEFINITION_CHARS = 256 * 1024
         private val VIEW_ID_PATTERN = Regex("[A-Za-z0-9._-]+")
         private val COMPONENT_NAME_PATTERN = Regex("[A-Z][A-Za-z0-9]*")
+        private val CONDITION_OPERATORS = setOf("not", "equals")
     }
 }
 
@@ -498,7 +503,7 @@ internal fun jsonComponentSpec(component: JsonObject): ComponentSpec {
                 else -> PropType.Value
             }
             PropSpec(name, type, required = parsed.required, description = parsed.description ?: "The ${parsed.type} parameter '$name'.", perItem = false)
-        } + PropSpec("visible", PropType.Condition, required = false, description = "Shown only while this condition holds.", perItem = false),
+        } + VISIBLE_PROP_SPEC,
         itemsPropName = null,
         fillsSpace = false,
     )

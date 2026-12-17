@@ -219,10 +219,15 @@ templates. A literal string that starts with `$` is written `$$…`.
   or `{}`, or when it resolves to nothing, and true otherwise;
 - `{ "not": <condition> }`, true when the condition is false;
 - `{ "equals": [<a>, <b>] }`, true when `a` and `b`, each a path or a literal, resolve to equal
-  JSON. A side that resolves to nothing equals nothing.
+  JSON.
 
 Conditions nest: `{ "not": { "equals": ["$local.selected.status", "PLACED"] } }`. There are no
 other operators and no arithmetic.
+
+A condition is false, even under `not`, while a path in it reads `$data` that is still loading or
+failed to load, or while a side of its `equals` resolves to nothing. The nested example above is
+therefore false while nothing is selected, so a control it enables stays disabled until the view
+knows what that control would act on.
 
 Why only paths:
 

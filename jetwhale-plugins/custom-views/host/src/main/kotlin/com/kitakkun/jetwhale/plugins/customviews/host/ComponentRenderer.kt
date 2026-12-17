@@ -111,7 +111,11 @@ internal class ComponentRenderer(
     private fun VisibleNode(type: String, props: NodeProps) {
         val spec = BUILT_IN_COMPONENTS_BY_NAME[type] ?: jsonComponents[type]?.let(::jsonComponentSpec)
         props.node.keys
-            .filter { name -> name != "type" && name != "visible" && spec?.prop(name)?.let { it.perItem || it.type == PropType.Action || it.type == PropType.Condition } != true }
+            .filter { name ->
+                val prop = spec?.prop(name)
+                val isResolvedWhereUsed = prop != null && (prop.perItem || prop.type == PropType.Action || prop.type == PropType.Condition)
+                name != "type" && name != "visible" && !isResolvedWhereUsed
+            }
             .forEach { name -> ReportWhenMissing(props.scope, "${props.at}/$name", name, props.resolve(name)) }
         when (type) {
             in LAYOUT_TYPES -> LayoutNode(type, props)
@@ -199,7 +203,8 @@ internal class ComponentRenderer(
                     ReportWhenMissing(props.scope, "${props.at}/columns/$index/value", "value", cell)
                     val text = formatter.formatOnOneLine(cell.foundValue(), (column["format"] as? JsonPrimitive)?.contentOrNull)
                     var isTextCut by remember { mutableStateOf(false) }
-                    // JwTableCellText does not report whether it cut the text; this draws what it draws in an Ellipsis column, the only overflow a view's columns use.
+                    // JwTableCellText does not report whether it cut the text, so this draws the same
+                    // one-line, Ellipsis-cut text itself to learn that. A view's columns use no other overflow.
                     JwTooltip(text = text.takeIf { isTextCut }) {
                         JwText(text = text, maxLines = 1, overflow = TextOverflow.Ellipsis, onTextLayout = { isTextCut = it.hasVisualOverflow })
                     }

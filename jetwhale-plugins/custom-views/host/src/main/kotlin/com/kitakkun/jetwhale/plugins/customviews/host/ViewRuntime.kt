@@ -119,18 +119,31 @@ internal class EvaluationScope(
      * Whether [condition], the value of a `visible` or `enabled` prop, holds: `{"not": condition}`
      * when the condition does not, `{"equals": [a, b]}` when both sides resolve to equal JSON, and a
      * path or a literal when it is truthy. A path that resolves to nothing is false.
+     *
+     * A condition that reads data still loading or failed, or compares a side that resolves to
+     * nothing, is unknown, and an unknown condition does not hold, under `not` either: a view keeps
+     * a control disabled until it knows what the control would act on.
      */
-    fun isConditionMet(condition: JsonElement): Boolean {
+    fun isConditionMet(condition: JsonElement): Boolean = conditionValue(condition) == true
+
+    /** [condition]'s value, or null when it is unknown. */
+    private fun conditionValue(condition: JsonElement): Boolean? {
         val operation = (condition as? JsonObject)?.entries?.singleOrNull()
         return when (operation?.key) {
-            "not" -> !isConditionMet(operation.value)
+            "not" -> conditionValue(operation.value)?.not()
 
             "equals" -> {
-                val (left, right) = (operation.value as? JsonArray)?.takeIf { it.size == 2 }?.map { (resolve(it) as? ResolvedValue.Found)?.value } ?: return false
-                left != null && right != null && left.equalsJson(right)
+                val sides = (operation.value as? JsonArray)?.takeIf { it.size == 2 } ?: return null
+                val left = (resolve(sides[0]) as? ResolvedValue.Found)?.value ?: return null
+                val right = (resolve(sides[1]) as? ResolvedValue.Found)?.value ?: return null
+                left.equalsJson(right)
             }
 
-            else -> (resolve(condition) as? ResolvedValue.Found)?.value.isTruthy()
+            else -> when (val resolved = resolve(condition)) {
+                is ResolvedValue.Found -> resolved.value.isTruthy()
+                is ResolvedValue.Missing -> false
+                is ResolvedValue.Loading, is ResolvedValue.Failed -> null
+            }
         }
     }
 }

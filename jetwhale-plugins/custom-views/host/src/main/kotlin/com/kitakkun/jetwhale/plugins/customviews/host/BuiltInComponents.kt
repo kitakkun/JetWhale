@@ -6,6 +6,9 @@ internal val VALUE_FORMATS = listOf("text", "json", "datetime", "duration", "byt
 internal val GAP_NAMES = listOf("none", "small", "medium", "large")
 internal val ICON_NAMES = listOf("ChevronDown", "ChevronRight", "Close", "Search", "MoreHorizontal", "Copy", "Check")
 
+/** The `visible` prop that every component takes, built-in or JSON-defined. */
+internal val VISIBLE_PROP_SPEC = PropSpec("visible", PropType.Condition, required = false, description = "Shown only while this condition holds.", perItem = false)
+
 /** The components every host has, each wrapping a `jetwhale-host-ui` component. */
 internal val BUILT_IN_COMPONENTS: List<ComponentSpec> = listOf(
     component("Column", "Lays its children out top to bottom.", itemsPropName = null, fillsSpace = false) {
@@ -175,7 +178,7 @@ internal val BUILT_IN_COMPONENTS_BY_NAME: Map<String, ComponentSpec> = BUILT_IN_
 private fun component(name: String, description: String, itemsPropName: String?, fillsSpace: Boolean, declareProps: PropSpecListBuilder.() -> Unit): ComponentSpec = ComponentSpec(
     name = name,
     description = description,
-    props = PropSpecListBuilder().apply(declareProps).props + PropSpec("visible", PropType.Condition, required = false, description = "Shown only while this condition holds.", perItem = false),
+    props = PropSpecListBuilder().apply(declareProps).props + VISIBLE_PROP_SPEC,
     itemsPropName = itemsPropName,
     fillsSpace = fillsSpace,
 )
