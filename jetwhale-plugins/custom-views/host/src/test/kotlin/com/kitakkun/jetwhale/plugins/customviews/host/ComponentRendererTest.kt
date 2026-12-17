@@ -20,14 +20,17 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import com.kitakkun.jetwhale.host.ui.JwTheme
+import com.kitakkun.jetwhale.host.ui.JwTooltipDefaults
 import com.kitakkun.jetwhale.plugins.customviews.protocol.TopicReply
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -326,6 +329,30 @@ class ComponentRendererTest {
         )
 
         assertFalse(onNodeWithText("Apply").isTextCut())
+    }
+
+    @Test
+    fun `a cell cut short shows its whole value in a tooltip on hover, and a cell that fits shows none`() = runComposeUiTest {
+        val longId = "A-1040-0001-XYZ"
+        show(
+            json(
+                """
+                {"id": "v", "local": {"rows": [{"id": "$longId", "n": "7"}]},
+                 "root": {"type": "Table", "rows": "${'$'}local.rows", "columns": [{"title": "Id", "value": "${'$'}.id", "width": 0.05}, {"title": "N", "value": "${'$'}.n"}]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+        assertTrue(onNodeWithText(longId).isTextCut())
+
+        onNodeWithText(longId).performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(JwTooltipDefaults.SHOW_DELAY_MILLIS * 2)
+        assertEquals(2, onAllNodesWithText(longId).fetchSemanticsNodes().size)
+
+        onNodeWithText("7").performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(JwTooltipDefaults.SHOW_DELAY_MILLIS * 2)
+        assertEquals(1, onAllNodesWithText(longId).fetchSemanticsNodes().size)
+        assertEquals(1, onAllNodesWithText("7").fetchSemanticsNodes().size)
     }
 
     private fun SemanticsNodeInteraction.isTextCut(): Boolean {

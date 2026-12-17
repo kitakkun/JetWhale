@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kitakkun.jetwhale.host.ui.JwBanner
@@ -62,7 +63,6 @@ import com.kitakkun.jetwhale.host.ui.JwSwitch
 import com.kitakkun.jetwhale.host.ui.JwTab
 import com.kitakkun.jetwhale.host.ui.JwTabRow
 import com.kitakkun.jetwhale.host.ui.JwTable
-import com.kitakkun.jetwhale.host.ui.JwTableCellText
 import com.kitakkun.jetwhale.host.ui.JwTableColumn
 import com.kitakkun.jetwhale.host.ui.JwTag
 import com.kitakkun.jetwhale.host.ui.JwText
@@ -70,6 +70,7 @@ import com.kitakkun.jetwhale.host.ui.JwTextField
 import com.kitakkun.jetwhale.host.ui.JwTheme
 import com.kitakkun.jetwhale.host.ui.JwTone
 import com.kitakkun.jetwhale.host.ui.JwToolbar
+import com.kitakkun.jetwhale.host.ui.JwTooltip
 import com.kitakkun.jetwhale.host.ui.JwTreeRow
 import com.kitakkun.jetwhale.host.ui.rememberJwSplitPaneState
 import kotlinx.serialization.json.JsonArray
@@ -196,7 +197,12 @@ internal class ComponentRenderer(
                 ) { row ->
                     val cell = props.scope.withItem(row).resolve(column["value"])
                     ReportWhenMissing(props.scope, "${props.at}/columns/$index/value", "value", cell)
-                    JwTableCellText(text = formatter.format(cell.foundValue(), (column["format"] as? JsonPrimitive)?.contentOrNull))
+                    val text = formatter.format(cell.foundValue(), (column["format"] as? JsonPrimitive)?.contentOrNull)
+                    var isTextCut by remember { mutableStateOf(false) }
+                    // JwTableCellText does not report whether it cut the text; this draws what it draws in an Ellipsis column, the only overflow a view's columns use.
+                    JwTooltip(text = text.takeIf { isTextCut }) {
+                        JwText(text = text, maxLines = 1, overflow = TextOverflow.Ellipsis, onTextLayout = { isTextCut = it.hasVisualOverflow })
+                    }
                 }
             },
             modifier = props.rootModifier,
