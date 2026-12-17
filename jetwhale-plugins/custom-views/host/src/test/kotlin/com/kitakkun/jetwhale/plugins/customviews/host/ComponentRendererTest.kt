@@ -11,6 +11,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -250,6 +252,37 @@ class ComponentRendererTest {
         waitForIdle()
 
         onNodeWithText("only").assertExists()
+    }
+
+    @Test
+    fun `a hint shows while nothing is selected, and a button is enabled only while the selected row's status equals a literal`() = runComposeUiTest {
+        val runtime = show(
+            json(
+                """
+                {"id": "v", "local": {"orders": [{"id": "A-1", "status": "PLACED"}, {"id": "A-2", "status": "SHIPPED"}], "selected": null},
+                 "root": {"type": "Column", "children": [
+                   {"type": "Table", "rows": "${'$'}local.orders", "columns": [{"title": "Id", "value": "${'$'}.id"}], "onSelect": {"set": "selected", "value": "${'$'}."}},
+                   {"type": "Text", "text": "Pick an order", "visible": {"not": "${'$'}local.selected"}},
+                   {"type": "Button", "label": "Cancel order", "enabled": {"equals": ["${'$'}local.selected.status", "PLACED"]}, "onClick": {"set": "selected", "value": null}},
+                   {"type": "Button", "label": "Copy id", "enabled": "${'$'}local.selected.id", "onClick": {"set": "selected", "value": null}}
+                 ]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+        onNodeWithText("Pick an order").assertExists()
+        onNodeWithText("Cancel order").assertIsNotEnabled()
+        onNodeWithText("Copy id").assertIsNotEnabled()
+
+        onNode(hasText("A-1") and hasClickAction()).performClick()
+        waitForIdle()
+        onNodeWithText("Pick an order").assertDoesNotExist()
+        onNodeWithText("Cancel order").assertIsEnabled()
+
+        onNode(hasText("A-2") and hasClickAction()).performClick()
+        waitForIdle()
+        onNodeWithText("Cancel order").assertIsNotEnabled()
+        assertEquals(emptyList(), runtime.problems.toList())
     }
 
     private fun ComposeUiTest.show(view: JsonObject, components: Map<String, JsonObject>): ViewRuntime = show(view, mutableStateOf(components))

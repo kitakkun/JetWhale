@@ -157,7 +157,7 @@ internal class ReadStateCommand(private val browser: CustomViewsBrowser) : JetWh
 internal class ListComponentsCommand(private val browser: CustomViewsBrowser) : JetWhaleMcpCommand() {
     override val name = "$TOOL_PREFIX.listComponents"
     override val description =
-        "Lists every component a view can use here, with its props as JSON Schema: the built-ins and the JSON-defined components saved for this app. A prop marked x-binding also takes a path, x-action takes an action, x-component takes a component, and x-perItem is evaluated per item of a repeating component, where \$. is the item. Read the rules field for paths and actions before writing a view."
+        "Lists every component a view can use here, with its props as JSON Schema: the built-ins and the JSON-defined components saved for this app. A prop marked x-binding also takes a path, x-condition also takes a {\"not\"} or {\"equals\"} condition, x-action takes an action, x-component takes a component, and x-perItem is evaluated per item of a repeating component, where \$. is the item. Read the rules field for paths, conditions and actions before writing a view."
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): String = buildJsonObject {
         put("rules", VIEW_RULES)
@@ -191,7 +191,8 @@ internal class ListComponentsCommand(private val browser: CustomViewsBrowser) : 
 
 private val VIEW_RULES = """
 A view is {"id", "title"?, "data"?, "local"?, "root"}. data names what the view reads: {"request": topic, "payload"?: {…}, "refreshOn"?: [event topics]} sends a request when the view opens, again for each refreshOn event, and again when a ${"$"}local value in its payload changes; {"event": topic} is the latest payload of an event the app sends; {"event": topic, "keep": n} is its last n payloads, oldest first. local declares the view's own values with their initial values; they are saved.
-A prop is a literal or a path. A path starts with ${"$"}data.<name>, ${"$"}local.<name>, ${"$"}params.<name> (inside a JSON-defined component) or ${"$"}. (the current item, in per-item props), then selects with .field and [index]. Nothing else: no operators, calls or templates. Write ${"$"}${"$"} for a literal ${"$"}. visible and enabled use truthiness: null, false, 0, "", [] and {} are false.
+A prop is a literal or a path. A path starts with ${"$"}data.<name>, ${"$"}local.<name>, ${"$"}params.<name> (inside a JSON-defined component) or ${"$"}. (the current item, in per-item props), then selects with .field and [index]. No calls or templates. Write ${"$"}${"$"} for a literal ${"$"}.
+visible and enabled take a condition, and no other prop does. A path or a literal is false when it is null, false, 0, "", [] or {}, or when the path resolves to nothing, and true otherwise. {"not": condition} is true when the condition is false. {"equals": [a, b]} is true when a and b, each a path or a literal, resolve to equal JSON. Conditions nest: {"not": {"equals": ["${"$"}local.selected.status", "PLACED"]}}. There are no other operators.
 An action is {"send": topic, "payload"?: {…paths resolved when it runs}, "replyInto"?: local} or {"set": local, "value": literal or path}, or a list of them run in order. Inputs (TextField, Checkbox, Switch, Dropdown, SegmentedButtons) write to the ${"$"}local path in their value prop.
 A JSON-defined component is {"component": Name, "description"?, "params"?: {name: {"type": string|number|boolean|object|array|any|action, "required"?: bool}}, "local"?, "root"}; it sees only its ${"$"}params and its own ${"$"}local.
 """.trimIndent()

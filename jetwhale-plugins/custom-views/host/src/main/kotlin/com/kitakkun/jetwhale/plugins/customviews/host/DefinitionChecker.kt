@@ -203,6 +203,7 @@ internal class DefinitionChecker(
             is PropType.Text -> if (value !is JsonPrimitive || !value.isString) addError(at, "${prop.name} is a string or a path")
             is PropType.Number -> if ((value as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.doubleOrNull == null) addError(at, "${prop.name} is a number or a path")
             is PropType.Bool -> if ((value as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.booleanOrNull == null) addError(at, "${prop.name} is true, false or a path")
+            is PropType.Condition -> checkCondition(value, at, scope)
             is PropType.Value -> Unit
             is PropType.LocalTarget -> addError(at, "${prop.name} is a \$local.<name> path the input writes to")
             is PropType.Action -> checkAction(value, at, scope)
@@ -212,6 +213,26 @@ internal class DefinitionChecker(
             is PropType.ChoiceOrPath -> checkChoice(value, type.values, at, prop.name)
             is PropType.ObjectList -> checkObjectList(value, type.fields, at, scope, itemScope, prop.name)
             is PropType.Object -> checkFields(value, type.fields, at, scope, itemScope)
+        }
+    }
+
+    private fun Problems.checkCondition(value: JsonElement, at: String, scope: Scope) {
+        val parsed = value.toPropValue()
+        val operation = (value as? JsonObject)?.entries?.singleOrNull()
+        when {
+            parsed !is PropValue.Literal -> checkPath(parsed, at, scope)
+
+            (value as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.booleanOrNull != null -> Unit
+
+            operation?.key == "not" -> checkCondition(operation.value, "$at/not", scope)
+
+            operation?.key == "equals" -> {
+                val sides = operation.value as? JsonArray
+                if (sides == null || sides.size != 2) return addError("$at/equals", "equals compares two values: [a, b], each a path or a literal")
+                sides.forEachIndexed { index, side -> checkPath(side.toPropValue(), "$at/equals/$index", scope) }
+            }
+
+            else -> addError(at, "a condition is true, false, a path, {\"not\": condition} or {\"equals\": [a, b]}")
         }
     }
 
@@ -477,7 +498,7 @@ internal fun jsonComponentSpec(component: JsonObject): ComponentSpec {
                 else -> PropType.Value
             }
             PropSpec(name, type, required = parsed.required, description = parsed.description ?: "The ${parsed.type} parameter '$name'.", perItem = false)
-        } + PropSpec("visible", PropType.Bool, required = false, description = "Shown only while true; see truthiness.", perItem = false),
+        } + PropSpec("visible", PropType.Condition, required = false, description = "Shown only while this condition holds.", perItem = false),
         itemsPropName = null,
         fillsSpace = false,
     )

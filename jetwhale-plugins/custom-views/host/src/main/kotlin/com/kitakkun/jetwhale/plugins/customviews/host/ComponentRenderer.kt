@@ -94,7 +94,7 @@ internal class ComponentRenderer(
     fun Node(node: JsonElement?, scope: EvaluationScope, at: String, modifier: Modifier = Modifier) {
         val nodeObject = node as? JsonObject
         val type = (nodeObject?.get("type") as? JsonPrimitive)?.contentOrNull
-        if (nodeObject?.get("visible")?.let { scope.resolve(it).isTruthyValue() } == false) return
+        if (nodeObject?.get("visible")?.let(scope::isConditionMet) == false) return
         Box(modifier) {
             if (nodeObject == null || type == null) {
                 InlineProblem(scope, at, "a component is an object with a type")
@@ -108,7 +108,7 @@ internal class ComponentRenderer(
     private fun VisibleNode(type: String, props: NodeProps) {
         val spec = BUILT_IN_COMPONENTS_BY_NAME[type] ?: jsonComponents[type]?.let(::jsonComponentSpec)
         props.node.keys
-            .filter { name -> name != "type" && name != "visible" && spec?.prop(name)?.let { it.perItem || it.type == PropType.Action } != true }
+            .filter { name -> name != "type" && name != "visible" && spec?.prop(name)?.let { it.perItem || it.type == PropType.Action || it.type == PropType.Condition } != true }
             .forEach { name -> ReportWhenMissing(props.scope, "${props.at}/$name", name, props.resolve(name)) }
         when (type) {
             in LAYOUT_TYPES -> LayoutNode(type, props)
@@ -308,7 +308,7 @@ internal class ComponentRenderer(
 
     @Composable
     private fun InputNode(type: String, props: NodeProps) {
-        val enabled = props.isTrue("enabled", default = true)
+        val enabled = props.node["enabled"]?.let(props.scope::isConditionMet) ?: true
         when (type) {
             "Button" -> JwButton(text = props.text("label").orEmpty(), onClick = { props.runAction("onClick") }, style = buttonStyleOf(props.choice("style")), tone = props.tone("tone", JwTone.Accent), enabled = enabled)
 

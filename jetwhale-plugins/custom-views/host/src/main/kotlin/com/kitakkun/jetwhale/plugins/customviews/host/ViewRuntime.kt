@@ -114,6 +114,40 @@ internal class EvaluationScope(
         is JsonArray -> JsonArray(element.map(::resolveDeep))
         is JsonPrimitive -> (resolve(element) as? ResolvedValue.Found)?.value ?: JsonNull
     }
+
+    /**
+     * Whether [condition], the value of a `visible` or `enabled` prop, holds: `{"not": condition}`
+     * when the condition does not, `{"equals": [a, b]}` when both sides resolve to equal JSON, and a
+     * path or a literal when it is truthy. A path that resolves to nothing is false.
+     */
+    fun isConditionMet(condition: JsonElement): Boolean {
+        val operation = (condition as? JsonObject)?.entries?.singleOrNull()
+        return when (operation?.key) {
+            "not" -> !isConditionMet(operation.value)
+
+            "equals" -> {
+                val (left, right) = (operation.value as? JsonArray)?.takeIf { it.size == 2 }?.map { (resolve(it) as? ResolvedValue.Found)?.value } ?: return false
+                left != null && right != null && left.equalsJson(right)
+            }
+
+            else -> (resolve(condition) as? ResolvedValue.Found)?.value.isTruthy()
+        }
+    }
+}
+
+/** JSON equality: numbers are equal by value, so 1 equals 1.0, and objects whatever the order of their keys. */
+private fun JsonElement.equalsJson(other: JsonElement): Boolean = when {
+    this is JsonObject && other is JsonObject -> keys == other.keys && all { (key, value) -> value.equalsJson(other.getValue(key)) }
+
+    this is JsonArray && other is JsonArray -> size == other.size && zip(other).all { (a, b) -> a.equalsJson(b) }
+
+    this is JsonPrimitive && other is JsonPrimitive && !isString && !other.isString -> {
+        val number = content.toBigDecimalOrNull()
+        val otherNumber = other.content.toBigDecimalOrNull()
+        if (number != null && otherNumber != null) number.compareTo(otherNumber) == 0 else this == other
+    }
+
+    else -> this == other
 }
 
 private fun DataValue.toResolvedValue(): ResolvedValue = when (this) {

@@ -15,6 +15,9 @@ internal sealed interface PropType {
 
     data object Bool : PropType
 
+    /** A `visible` or `enabled` value: true, false, a path read by truthiness, `{"not": …}` or `{"equals": [a, b]}`. */
+    data object Condition : PropType
+
     /** Any JSON value. */
     data object Value : PropType
 
@@ -68,7 +71,7 @@ internal data class ComponentSpec(
     fun prop(name: String): PropSpec? = props.firstOrNull { it.name == name }
 }
 
-/** The JSON Schema of a component's props, with `x-binding`, `x-action` and `x-perItem` marking what is not plain JSON. */
+/** The JSON Schema of a component's props, with `x-binding`, `x-condition`, `x-action` and `x-perItem` marking what is not plain JSON. */
 internal fun ComponentSpec.propsSchema(): JsonObject = buildJsonObject {
     put("type", "object")
     putJsonObject("properties") {
@@ -88,6 +91,11 @@ private fun PropSpec.schema(): JsonObject = buildJsonObject {
         is PropType.Number -> put("type", "number")
 
         is PropType.Bool -> put("type", "boolean")
+
+        is PropType.Condition -> {
+            put("type", "boolean")
+            put("x-condition", true)
+        }
 
         is PropType.Value -> Unit
 
@@ -136,6 +144,6 @@ private fun fieldsSchema(fields: List<PropSpec>): JsonObject = buildJsonObject {
 /** Whether a prop of this type can be a path. */
 internal val PropType.acceptsPath: Boolean
     get() = when (this) {
-        is PropType.Text, is PropType.Number, is PropType.Bool, is PropType.Value, is PropType.LocalTarget, is PropType.ChoiceOrPath -> true
+        is PropType.Text, is PropType.Number, is PropType.Bool, is PropType.Condition, is PropType.Value, is PropType.LocalTarget, is PropType.ChoiceOrPath -> true
         is PropType.Action, is PropType.Child, is PropType.Children, is PropType.Choice, is PropType.ObjectList, is PropType.Object -> false
     }
