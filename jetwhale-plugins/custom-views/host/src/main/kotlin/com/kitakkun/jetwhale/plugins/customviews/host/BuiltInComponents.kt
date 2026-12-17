@@ -6,6 +6,9 @@ internal val VALUE_FORMATS = listOf("text", "json", "datetime", "duration", "byt
 internal val GAP_NAMES = listOf("none", "small", "medium", "large")
 internal val ICON_NAMES = listOf("ChevronDown", "ChevronRight", "Close", "Search", "MoreHorizontal", "Copy", "Check")
 
+/** The `visible` prop that every component takes, built-in or JSON-defined. */
+internal val VISIBLE_PROP_SPEC = PropSpec("visible", PropType.Condition, required = false, description = "Shown only while this condition holds.", perItem = false)
+
 /** The components every host has, each wrapping a `jetwhale-host-ui` component. */
 internal val BUILT_IN_COMPONENTS: List<ComponentSpec> = listOf(
     component("Column", "Lays its children out top to bottom.", itemsPropName = null, fillsSpace = false) {
@@ -128,44 +131,44 @@ internal val BUILT_IN_COMPONENTS: List<ComponentSpec> = listOf(
         required("onClick", PropType.Action, "Runs when it is clicked.")
         optional("style", PropType.Choice(listOf("primary", "secondary", "text")), "secondary by default.")
         optional("tone", PropType.ChoiceOrPath(TONE_NAMES), "accent by default.")
-        optional("enabled", PropType.Bool, "Clickable only while true; true by default.")
+        optional("enabled", PropType.Condition, "Clickable only while this condition holds; true by default.")
     },
     component("IconButton", "A small button with an icon and a tooltip.", itemsPropName = null, fillsSpace = false) {
         required("icon", PropType.Choice(ICON_NAMES), "The icon.")
         required("tooltip", PropType.Text, "What the button does; also its accessible name.")
         required("onClick", PropType.Action, "Runs when it is clicked.")
-        optional("enabled", PropType.Bool, "Clickable only while true; true by default.")
+        optional("enabled", PropType.Condition, "Clickable only while this condition holds; true by default.")
     },
     component("TextField", "A one-line text input.", itemsPropName = null, fillsSpace = false) {
         required("value", PropType.LocalTarget, "The local value it shows and writes as the user types.")
         optional("label", PropType.Text, "A label above it.")
         optional("placeholder", PropType.Text, "Shown while it is empty.")
-        optional("enabled", PropType.Bool, "Editable only while true; true by default.")
+        optional("enabled", PropType.Condition, "Editable only while this condition holds; true by default.")
         optional("onChange", PropType.Action, "Runs after the value changes.")
     },
     component("Checkbox", "A labeled checkbox.", itemsPropName = null, fillsSpace = false) {
         required("value", PropType.LocalTarget, "The local boolean it shows and writes.")
         required("label", PropType.Text, "The label.")
-        optional("enabled", PropType.Bool, "Clickable only while true; true by default.")
+        optional("enabled", PropType.Condition, "Clickable only while this condition holds; true by default.")
         optional("onChange", PropType.Action, "Runs after the value changes.")
     },
     component("Switch", "A labeled on/off switch.", itemsPropName = null, fillsSpace = false) {
         required("value", PropType.LocalTarget, "The local boolean it shows and writes.")
         required("label", PropType.Text, "The label.")
-        optional("enabled", PropType.Bool, "Clickable only while true; true by default.")
+        optional("enabled", PropType.Condition, "Clickable only while this condition holds; true by default.")
         optional("onChange", PropType.Action, "Runs after the value changes.")
     },
     component("Dropdown", "A button that opens a list of options.", itemsPropName = null, fillsSpace = false) {
         required("value", PropType.LocalTarget, "The local value of the chosen option.")
         required("options", PropType.Value, "An array of strings, or of objects with label and value.")
         optional("label", PropType.Text, "Shown when no option is chosen.")
-        optional("enabled", PropType.Bool, "Clickable only while true; true by default.")
+        optional("enabled", PropType.Condition, "Clickable only while this condition holds; true by default.")
         optional("onChange", PropType.Action, "Runs after the value changes.")
     },
     component("SegmentedButtons", "A row of options, one chosen.", itemsPropName = null, fillsSpace = false) {
         required("value", PropType.LocalTarget, "The local value of the chosen option.")
         required("options", PropType.Value, "An array of strings, or of objects with label and value.")
-        optional("enabled", PropType.Bool, "Clickable only while true; true by default.")
+        optional("enabled", PropType.Condition, "Clickable only while this condition holds; true by default.")
         optional("onChange", PropType.Action, "Runs after the value changes.")
     },
 )
@@ -175,7 +178,7 @@ internal val BUILT_IN_COMPONENTS_BY_NAME: Map<String, ComponentSpec> = BUILT_IN_
 private fun component(name: String, description: String, itemsPropName: String?, fillsSpace: Boolean, declareProps: PropSpecListBuilder.() -> Unit): ComponentSpec = ComponentSpec(
     name = name,
     description = description,
-    props = PropSpecListBuilder().apply(declareProps).props + PropSpec("visible", PropType.Bool, required = false, description = "Shown only while true; see truthiness.", perItem = false),
+    props = PropSpecListBuilder().apply(declareProps).props + VISIBLE_PROP_SPEC,
     itemsPropName = itemsPropName,
     fillsSpace = fillsSpace,
 )

@@ -5,11 +5,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kitakkun.jetwhale.host.ui.JwBanner
@@ -60,7 +63,6 @@ import com.kitakkun.jetwhale.host.ui.JwSwitch
 import com.kitakkun.jetwhale.host.ui.JwTab
 import com.kitakkun.jetwhale.host.ui.JwTabRow
 import com.kitakkun.jetwhale.host.ui.JwTable
-import com.kitakkun.jetwhale.host.ui.JwTableCellText
 import com.kitakkun.jetwhale.host.ui.JwTableColumn
 import com.kitakkun.jetwhale.host.ui.JwTag
 import com.kitakkun.jetwhale.host.ui.JwText
@@ -68,6 +70,7 @@ import com.kitakkun.jetwhale.host.ui.JwTextField
 import com.kitakkun.jetwhale.host.ui.JwTheme
 import com.kitakkun.jetwhale.host.ui.JwTone
 import com.kitakkun.jetwhale.host.ui.JwToolbar
+import com.kitakkun.jetwhale.host.ui.JwTooltip
 import com.kitakkun.jetwhale.host.ui.JwTreeRow
 import com.kitakkun.jetwhale.host.ui.rememberJwSplitPaneState
 import kotlinx.serialization.json.JsonArray
@@ -94,7 +97,7 @@ internal class ComponentRenderer(
     fun Node(node: JsonElement?, scope: EvaluationScope, at: String, modifier: Modifier = Modifier) {
         val nodeObject = node as? JsonObject
         val type = (nodeObject?.get("type") as? JsonPrimitive)?.contentOrNull
-        if (nodeObject?.get("visible")?.let { scope.resolve(it).isTruthyValue() } == false) return
+        if (nodeObject?.get("visible")?.let(scope::isConditionMet) == false) return
         Box(modifier) {
             if (nodeObject == null || type == null) {
                 InlineProblem(scope, at, "a component is an object with a type")
@@ -108,7 +111,11 @@ internal class ComponentRenderer(
     private fun VisibleNode(type: String, props: NodeProps) {
         val spec = BUILT_IN_COMPONENTS_BY_NAME[type] ?: jsonComponents[type]?.let(::jsonComponentSpec)
         props.node.keys
-            .filter { name -> name != "type" && name != "visible" && spec?.prop(name)?.let { it.perItem || it.type == PropType.Action } != true }
+            .filter { name ->
+                val prop = spec?.prop(name)
+                val isResolvedWhereUsed = prop != null && (prop.perItem || prop.type == PropType.Action || prop.type == PropType.Condition)
+                name != "type" && name != "visible" && !isResolvedWhereUsed
+            }
             .forEach { name -> ReportWhenMissing(props.scope, "${props.at}/$name", name, props.resolve(name)) }
         when (type) {
             in LAYOUT_TYPES -> LayoutNode(type, props)
@@ -194,7 +201,13 @@ internal class ComponentRenderer(
                 ) { row ->
                     val cell = props.scope.withItem(row).resolve(column["value"])
                     ReportWhenMissing(props.scope, "${props.at}/columns/$index/value", "value", cell)
-                    JwTableCellText(text = formatter.format(cell.foundValue(), (column["format"] as? JsonPrimitive)?.contentOrNull))
+                    val text = formatter.formatOnOneLine(cell.foundValue(), (column["format"] as? JsonPrimitive)?.contentOrNull)
+                    var isTextCut by remember { mutableStateOf(false) }
+                    // JwTableCellText does not report whether it cut the text, so this draws the same
+                    // one-line, Ellipsis-cut text itself to learn that. A view's columns use no other overflow.
+                    JwTooltip(text = text.takeIf { isTextCut }) {
+                        JwText(text = text, maxLines = 1, overflow = TextOverflow.Ellipsis, onTextLayout = { isTextCut = it.hasVisualOverflow })
+                    }
                 }
             },
             modifier = props.rootModifier,
@@ -308,7 +321,7 @@ internal class ComponentRenderer(
 
     @Composable
     private fun InputNode(type: String, props: NodeProps) {
-        val enabled = props.isTrue("enabled", default = true)
+        val enabled = props.node["enabled"]?.let(props.scope::isConditionMet) ?: true
         when (type) {
             "Button" -> JwButton(text = props.text("label").orEmpty(), onClick = { props.runAction("onClick") }, style = buttonStyleOf(props.choice("style")), tone = props.tone("tone", JwTone.Accent), enabled = enabled)
 
@@ -425,11 +438,27 @@ internal class ComponentRenderer(
         }
     }
 
+    /**
+     * Lays out a Row's or a Toolbar's children at their natural width, so that a component that
+     * fills whatever width it gets, such as a Dropdown, leaves room for the ones after it and for
+     * the toolbar's title. A child that fills space or stretches across the row takes a share of
+     * what is left instead, and so does one holding a lazy list or a split pane, anywhere inside
+     * it: neither has a natural width, and measuring theirs throws.
+     */
     @Composable
     private fun RowScope.Children(props: NodeProps, name: String) {
         (props.node[name] as? JsonArray).orEmpty().forEachIndexed { index, child ->
-            Node(child, props.scope, "${props.at}/$name/$index", if (fillsSpace(child) || stretchesAcrossRow(child, expandingComponentNames = emptySet())) Modifier.weight(1f) else Modifier)
+            val takesShareOfWidth = fillsSpace(child) || stretchesAcrossRow(child, expandingComponentNames = emptySet()) || containsComponentWithoutNaturalWidth(child, expandingComponentNames = emptySet())
+            Node(child, props.scope, "${props.at}/$name/$index", if (takesShareOfWidth) Modifier.weight(1f) else Modifier.width(IntrinsicSize.Max))
         }
+    }
+
+    private fun containsComponentWithoutNaturalWidth(node: JsonElement?, expandingComponentNames: Set<String>): Boolean {
+        val nodeObject = node as? JsonObject ?: return false
+        val type = (nodeObject["type"] as? JsonPrimitive)?.contentOrNull ?: return false
+        if (type in WITHOUT_NATURAL_WIDTH_TYPES) return true
+        val component = jsonComponents[type] ?: return childNodesOf(nodeObject, BUILT_IN_COMPONENTS_BY_NAME::get).any { containsComponentWithoutNaturalWidth(it, expandingComponentNames) }
+        return type !in expandingComponentNames && containsComponentWithoutNaturalWidth(component["root"], expandingComponentNames + type)
     }
 
     /** A text field takes the row's spare width rather than all of it, so the controls beside it stay in view. */
@@ -515,6 +544,7 @@ internal class ComponentRenderer(
         val CONTAINER_TYPES = setOf("Column", "Row", "Panel")
         val LAYOUT_TYPES = setOf("Column", "Row", "SplitPane", "Tabs", "Panel", "Toolbar", "Divider")
         val COLLECTION_TYPES = setOf("KeyValueList", "Table", "Tree", "List", "CodeBlock")
+        val WITHOUT_NATURAL_WIDTH_TYPES = setOf("Table", "Tree", "List", "SplitPane")
         val INDICATOR_TYPES = setOf("Text", "SectionHeader", "Tag", "StatusDot", "CountBadge", "Banner", "EmptyState", "ProgressIndicator")
         val INPUT_TYPES = setOf("Button", "IconButton", "TextField", "Checkbox", "Switch", "Dropdown", "SegmentedButtons")
         val LocalExpandingComponentNames = compositionLocalOf<Set<String>> { emptySet() }

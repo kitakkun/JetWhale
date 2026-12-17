@@ -239,6 +239,68 @@ class DefinitionCheckerTest {
     }
 
     @Test
+    fun `visible and enabled take not and equals conditions, nested, and the paths in them are checked like any other`() {
+        val result = checker.checkView(
+            json(
+                """
+                {"id": "v", "data": {"users": {"request": "users/list"}}, "local": {"selected": null},
+                 "root": {"type": "Column", "children": [
+                   {"type": "Text", "text": "Pick a user", "visible": {"not": "${'$'}local.selected"}},
+                   {"type": "Button", "label": "a", "onClick": {"set": "selected", "value": null}, "enabled": {"not": {"equals": ["${'$'}local.selected.name", "Ada"]}}},
+                   {"type": "Button", "label": "b", "onClick": {"set": "selected", "value": null}, "enabled": {"equals": ["${'$'}data.users.items", [{"id": "u1", "name": "Ada"}]]}},
+                   {"type": "Text", "text": "c", "visible": {"not": "${'$'}local.selcted"}},
+                   {"type": "Text", "text": "d", "visible": {"not": {"equals": [1, "${'$'}data.users.itemz"]}}}
+                 ]}}
+                """,
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                CheckProblem("/root/children/3/visible/not", "'\$local.selcted': 'selcted' is not declared; declared local values: selected"),
+                CheckProblem("/root/children/4/visible/not/equals/1", "'\$data.users.itemz': there is no field 'itemz'; did you mean 'items'?"),
+            ),
+            result.errors,
+        )
+    }
+
+    @Test
+    fun `a condition is a path, a boolean, not or equals of two values, and only visible and enabled take one`() {
+        val result = checker.checkView(
+            json(
+                """
+                {"id": "v", "local": {"a": true, "b": false},
+                 "root": {"type": "Column", "children": [
+                   {"type": "Text", "text": "a", "visible": {"and": ["${'$'}local.a", "${'$'}local.b"]}},
+                   {"type": "Text", "text": "b", "visible": {"not": "${'$'}local.a", "equals": ["${'$'}local.a", true]}},
+                   {"type": "Text", "text": "c", "visible": {"equals": ["${'$'}local.a"]}},
+                   {"type": "Text", "text": "d", "visible": {"not": "yes"}},
+                   {"type": "Text", "text": {"not": "${'$'}local.a"}}
+                 ]}}
+                """,
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                "/root/children/0/visible/and",
+                "/root/children/1/visible",
+                "/root/children/2/visible/equals",
+                "/root/children/3/visible/not",
+                "/root/children/4/text",
+            ),
+            result.errors.map(CheckProblem::at),
+        )
+    }
+
+    @Test
+    fun `a misspelled condition operator is reported at its key with the operator it is closest to`() {
+        val result = checker.checkView(json("""{"id": "v", "local": {"a": true}, "root": {"type": "Text", "text": "a", "visible": {"equal": ["${'$'}local.a", true]}}}"""))
+
+        assertEquals(listOf(CheckProblem("/root/visible/equal", "'equal' is not a condition operator; did you mean 'equals'?")), result.errors)
+    }
+
+    @Test
     fun `a component cannot take the name of a built-in`() {
         val result = checker.checkComponent(json("""{"component": "Table", "root": {"type": "Divider"}}"""))
 

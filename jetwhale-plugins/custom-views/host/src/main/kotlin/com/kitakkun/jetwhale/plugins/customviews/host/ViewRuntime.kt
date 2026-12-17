@@ -114,6 +114,53 @@ internal class EvaluationScope(
         is JsonArray -> JsonArray(element.map(::resolveDeep))
         is JsonPrimitive -> (resolve(element) as? ResolvedValue.Found)?.value ?: JsonNull
     }
+
+    /**
+     * Whether [condition], the value of a `visible` or `enabled` prop, holds: `{"not": condition}`
+     * when the condition does not, `{"equals": [a, b]}` when both sides resolve to equal JSON, and a
+     * path or a literal when it is truthy. A path that resolves to nothing is false.
+     *
+     * A condition that reads data still loading or failed, or compares a side that resolves to
+     * nothing, is unknown, and an unknown condition does not hold, under `not` either: a view keeps
+     * a control disabled until it knows what the control would act on.
+     */
+    fun isConditionMet(condition: JsonElement): Boolean = conditionValue(condition) == true
+
+    /** [condition]'s value, or null when it is unknown. */
+    private fun conditionValue(condition: JsonElement): Boolean? {
+        val operation = (condition as? JsonObject)?.entries?.singleOrNull()
+        return when (operation?.key) {
+            "not" -> conditionValue(operation.value)?.not()
+
+            "equals" -> {
+                val sides = (operation.value as? JsonArray)?.takeIf { it.size == 2 } ?: return null
+                val left = (resolve(sides[0]) as? ResolvedValue.Found)?.value ?: return null
+                val right = (resolve(sides[1]) as? ResolvedValue.Found)?.value ?: return null
+                left.equalsJson(right)
+            }
+
+            else -> when (val resolved = resolve(condition)) {
+                is ResolvedValue.Found -> resolved.value.isTruthy()
+                is ResolvedValue.Missing -> false
+                is ResolvedValue.Loading, is ResolvedValue.Failed -> null
+            }
+        }
+    }
+}
+
+/** JSON equality: numbers are equal by value, so 1 equals 1.0, and objects whatever the order of their keys. */
+private fun JsonElement.equalsJson(other: JsonElement): Boolean = when {
+    this is JsonObject && other is JsonObject -> keys == other.keys && all { (key, value) -> value.equalsJson(other.getValue(key)) }
+
+    this is JsonArray && other is JsonArray -> size == other.size && zip(other).all { (a, b) -> a.equalsJson(b) }
+
+    this is JsonPrimitive && other is JsonPrimitive && !isString && !other.isString -> {
+        val number = content.toBigDecimalOrNull()
+        val otherNumber = other.content.toBigDecimalOrNull()
+        if (number != null && otherNumber != null) number.compareTo(otherNumber) == 0 else this == other
+    }
+
+    else -> this == other
 }
 
 private fun DataValue.toResolvedValue(): ResolvedValue = when (this) {

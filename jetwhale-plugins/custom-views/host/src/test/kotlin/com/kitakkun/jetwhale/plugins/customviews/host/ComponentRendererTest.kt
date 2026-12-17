@@ -7,19 +7,30 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import com.kitakkun.jetwhale.host.ui.JwTheme
+import com.kitakkun.jetwhale.host.ui.JwTooltipDefaults
 import com.kitakkun.jetwhale.plugins.customviews.protocol.TopicReply
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -27,6 +38,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -250,6 +262,144 @@ class ComponentRendererTest {
         waitForIdle()
 
         onNodeWithText("only").assertExists()
+    }
+
+    @Test
+    fun `a hint shows while nothing is selected, and a button is enabled only while the selected row's status equals a literal`() = runComposeUiTest {
+        val runtime = show(
+            json(
+                """
+                {"id": "v", "local": {"orders": [{"id": "A-1", "status": "PLACED"}, {"id": "A-2", "status": "SHIPPED"}], "selected": null},
+                 "root": {"type": "Column", "children": [
+                   {"type": "Table", "rows": "${'$'}local.orders", "columns": [{"title": "Id", "value": "${'$'}.id"}], "onSelect": {"set": "selected", "value": "${'$'}."}},
+                   {"type": "Text", "text": "Pick an order", "visible": {"not": "${'$'}local.selected"}},
+                   {"type": "Button", "label": "Cancel order", "enabled": {"equals": ["${'$'}local.selected.status", "PLACED"]}, "onClick": {"set": "selected", "value": null}},
+                   {"type": "Button", "label": "Copy id", "enabled": "${'$'}local.selected.id", "onClick": {"set": "selected", "value": null}}
+                 ]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+        onNodeWithText("Pick an order").assertExists()
+        onNodeWithText("Cancel order").assertIsNotEnabled()
+        onNodeWithText("Copy id").assertIsNotEnabled()
+
+        onNode(hasText("A-1") and hasClickAction()).performClick()
+        waitForIdle()
+        onNodeWithText("Pick an order").assertDoesNotExist()
+        onNodeWithText("Cancel order").assertIsEnabled()
+
+        onNode(hasText("A-2") and hasClickAction()).performClick()
+        waitForIdle()
+        onNodeWithText("Cancel order").assertIsNotEnabled()
+        assertEquals(emptyList(), runtime.problems.toList())
+    }
+
+    @Test
+    fun `a toolbar's title stays whole beside controls that would take every width they get`() = runComposeUiTest {
+        val controls = listOf(
+            """{"type": "Dropdown", "value": "${'$'}local.level", "options": ["debug", "info"]}""",
+            """{"type": "TextField", "value": "${'$'}local.query"}""",
+            """{"type": "Row", "children": [{"type": "TextField", "value": "${'$'}local.query"}, {"type": "Button", "label": "Go", "onClick": {"set": "query", "value": ""}}]}""",
+            """{"type": "Banner", "text": "Note"}""",
+            """{"type": "Column", "children": [{"type": "Text", "text": "Stacked"}]}""",
+            """{"type": "Toolbar", "children": [{"type": "Table", "rows": [{"id": "1"}], "columns": [{"title": "Id", "value": "${'$'}.id"}]}]}""",
+            """{"type": "Toolbar", "children": [{"type": "SplitPane", "first": {"type": "Text", "text": "Left"}, "second": {"type": "Text", "text": "Right"}}]}""",
+        )
+        val toolbars = controls.mapIndexed { index, control -> """{"type": "Toolbar", "title": "Title $index", "children": [$control]}""" }
+        show(json("""{"id": "v", "local": {"level": "info", "query": ""}, "root": {"type": "Column", "children": [${toolbars.joinToString()}]}}"""), components = emptyMap())
+
+        controls.indices.forEach { index -> assertFalse(onNodeWithText("Title $index").isTextCut(), "the title beside ${controls[index]} is cut") }
+        val dropdownWidth = onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList)).getUnclippedBoundsInRoot().width
+        assertTrue(dropdownWidth < 200.dp, "the dropdown is $dropdownWidth wide")
+    }
+
+    @Test
+    fun `a control in a row that would take every width it gets leaves room for the ones after it`() = runComposeUiTest {
+        show(
+            json(
+                """
+                {"id": "v", "local": {"level": "info"},
+                 "root": {"type": "Row", "children": [
+                   {"type": "Dropdown", "value": "${'$'}local.level", "options": ["debug", "info"]},
+                   {"type": "Button", "label": "Apply", "onClick": {"set": "level", "value": "info"}}
+                 ]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+
+        assertFalse(onNodeWithText("Apply").isTextCut())
+    }
+
+    @Test
+    fun `a cell cut short shows its whole value in a tooltip on hover, and a cell that fits shows none`() = runComposeUiTest {
+        val longId = "A-1040-0001-XYZ"
+        show(
+            json(
+                """
+                {"id": "v", "local": {"rows": [{"id": "$longId", "n": "7"}]},
+                 "root": {"type": "Table", "rows": "${'$'}local.rows", "columns": [{"title": "Id", "value": "${'$'}.id", "width": 0.05}, {"title": "N", "value": "${'$'}.n"}]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+        assertTrue(onNodeWithText(longId).isTextCut())
+
+        onNodeWithText(longId).performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(JwTooltipDefaults.SHOW_DELAY_MILLIS * 2)
+        assertEquals(2, onAllNodesWithText(longId).fetchSemanticsNodes().size)
+
+        onNodeWithText("7").performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(JwTooltipDefaults.SHOW_DELAY_MILLIS * 2)
+        assertEquals(1, onAllNodesWithText(longId).fetchSemanticsNodes().size)
+        assertEquals(1, onAllNodesWithText("7").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `a json cell shows its value on one line, and its tooltip shows all of it`() = runComposeUiTest {
+        val compactJson = """{"sku":"A-1040","qty":2,"tags":["gift","express"]}"""
+        show(
+            json(
+                """
+                {"id": "v", "local": {"rows": [{"item": $compactJson}]},
+                 "root": {"type": "Table", "rows": "${'$'}local.rows", "columns": [{"title": "Item", "value": "${'$'}.item", "format": "json", "width": 0.05}, {"title": "Note", "value": "fits"}]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+        assertTrue(onNodeWithText(compactJson).isTextCut())
+
+        onNodeWithText(compactJson).performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(JwTooltipDefaults.SHOW_DELAY_MILLIS * 2)
+
+        assertEquals(2, onAllNodesWithText(compactJson).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `a cell of text with line breaks shows all of its lines on one line, and so does its tooltip`() = runComposeUiTest {
+        show(
+            json(
+                """
+                {"id": "v", "local": {"rows": [{"note": "first line\nsecond line\r\nthird line"}]},
+                 "root": {"type": "Table", "rows": "${'$'}local.rows", "columns": [{"title": "Note", "value": "${'$'}.note", "width": 0.05}, {"title": "Other", "value": "fits"}]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+        val oneLine = "first line second line third line"
+        assertTrue(onNodeWithText(oneLine).isTextCut())
+
+        onNodeWithText(oneLine).performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(JwTooltipDefaults.SHOW_DELAY_MILLIS * 2)
+
+        assertEquals(2, onAllNodesWithText(oneLine).fetchSemanticsNodes().size)
+    }
+
+    private fun SemanticsNodeInteraction.isTextCut(): Boolean {
+        val layouts = mutableListOf<TextLayoutResult>()
+        fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        return layouts.single().hasVisualOverflow
     }
 
     private fun ComposeUiTest.show(view: JsonObject, components: Map<String, JsonObject>): ViewRuntime = show(view, mutableStateOf(components))

@@ -209,10 +209,25 @@ A prop's value is either a literal or a **path**: one string that starts with `$
 | `$.…` | the current item inside a component that repeats: a table row, a list or tree item |
 | `$params.<name>…` | a parameter, inside a JSON-defined component |
 
-Paths select with `.field` and `[index]`. Nothing else is allowed: no operators, no function
-calls, no string templates. The one rule beyond selection is **truthiness**, for props such as
-`visible` and `enabled`: `null`, `false`, `0`, `""`, `[]` and `{}` are false, and everything else
-is true. A literal string that starts with `$` is written `$$…`.
+Paths select with `.field` and `[index]`. Nothing else is allowed: no function calls, no string
+templates. A literal string that starts with `$` is written `$$…`.
+
+`visible` and `enabled` take a **condition**, and no other prop does:
+
+- `true` or `false`;
+- a path, read by **truthiness**: it is false when its value is `null`, `false`, `0`, `""`, `[]`
+  or `{}`, or when it resolves to nothing, and true otherwise;
+- `{ "not": <condition> }`, true when the condition is false;
+- `{ "equals": [<a>, <b>] }`, true when `a` and `b`, each a path or a literal, resolve to equal
+  JSON.
+
+Conditions nest: `{ "not": { "equals": ["$local.selected.status", "PLACED"] } }`. There are no
+other operators and no arithmetic.
+
+A condition is false, even under `not`, while a path in it reads `$data` that is still loading or
+failed to load, or while a side of its `equals` resolves to nothing. The nested example above is
+therefore false while nothing is selected, so a control it enables stays disabled until the view
+knows what that control would act on.
 
 Why only paths:
 
@@ -223,6 +238,12 @@ Why only paths:
   repeating component, or a field the payload schema does not have are all caught then.
 - Logic has better homes. The app computes what it sends, a component prop covers formatting
   (`"format": "datetime"`) and filtering (`Table.filter`), and anything more is a component.
+
+The two conditions are the exception, because the app cannot compute them: whether a hint shows
+or a command applies often depends on what the user selected in the view, which the app never
+sees. `not` and `equals`, only where a view decides what to show or allow, cover "nothing is
+selected" and "the selected order is still placed" without opening the door to an expression
+language.
 
 ### Actions
 
@@ -265,8 +286,9 @@ gets its accessibility semantics for free. The first set:
 | Display | `Text`, `SectionHeader`, `KeyValueList` (`JwKeyValueRow`), `Table` (`JwTable`), `Tree` (`JwTreeRow`), `List` (`JwListItem`), `CodeBlock` (`JwCodeBlock`, JSON pretty-printed), `Tag`, `StatusDot`, `CountBadge`, `Banner`, `EmptyState`, `ProgressIndicator` |
 | Input | `Button`, `IconButton`, `TextField`, `Checkbox`, `Switch`, `Dropdown`, `SegmentedButtons` |
 
-Every component takes `visible`. An input's `value` is a `$local` path, written back as the user
-types or picks. Icons are named from the host's icon set.
+Every component takes `visible`, and every input `enabled`, each a condition. An input's `value`
+is a `$local` path, written back as the user types or picks. Icons are named from the host's icon
+set.
 
 ### JSON-defined components
 
@@ -356,7 +378,7 @@ and topics are their arguments, never tools of their own.
 | Tool | Does |
 |---|---|
 | `listTopics` | The connected app's catalog: topics, kinds, descriptions, payload schemas, destructive flags. |
-| `listComponents` | Every component available here (built-in, JSON-defined, contributed) with its props as JSON Schema; binding and action props are marked. |
+| `listComponents` | Every component available here (built-in, JSON-defined, contributed) with its props as JSON Schema; binding, condition and action props are marked. |
 | `putView` | Checks and saves a view (create or replace by `id`) and shows it. Answers as in [Checking a definition](#checking-a-definition). |
 | `getView` | A view's definition, its origin (written here, sent by the app, imported), and its runtime problems. |
 | `listViews` | Every view of the namespace: id, title, origin, last change. |
@@ -440,7 +462,7 @@ commands". It does not replace:
 - **Compose Semantics:** a node tree read from the UI runtime, and overlays drawn over the app's
   screen.
 
-A rough test: if a view needs logic beyond paths and truthiness, custom drawing, more than a few
+A rough test: if a view needs logic beyond paths and the `visible`/`enabled` conditions, custom drawing, more than a few
 dozen messages a second, or anything outside the app's process, it wants a dedicated plugin, or a
 contributed component once that tier exists.
 

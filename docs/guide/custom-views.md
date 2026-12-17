@@ -130,6 +130,11 @@ A view names the data it reads, the values it keeps, and its component tree:
 - **Paths** start with `$data`, `$local`, `$params` (inside a component) or `$.` (the current row or
   item), and select with `.field` and `[index]`. There are no expressions: the app computes what it
   sends, and props such as `format` and `filter` cover the rest.
+- **Conditions** decide `visible` and `enabled`, and nothing else. A path counts as false when it is
+  `null`, `false`, `0`, empty or missing. `{"not": …}` turns a condition around, and
+  `{"equals": [a, b]}` compares two paths or literals, so
+  `"enabled": {"equals": ["$local.selected.status", "PLACED"]}` offers a command only for a placed
+  order. The two nest, and there are no other operators.
 - **Actions** send a request or an event, or set a local value. `$local` values are saved, so a
   filter or a selection survives a restart.
 - **Components** are the built-ins, which use the host's own controls, and components written in
@@ -156,7 +161,7 @@ tools. Each takes the `sessionId` of the app's session.
 | Tool | What it does |
 |------|--------------|
 | `com.kitakkun.jetwhale.customviews.listTopics` | The requests the app answers and the events it receives and sends, with descriptions and payload schemas |
-| `com.kitakkun.jetwhale.customviews.listComponents` | Every component with its props as JSON Schema, and the rules for paths and actions |
+| `com.kitakkun.jetwhale.customviews.listComponents` | Every component with its props as JSON Schema, and the rules for paths, conditions and actions |
 | `com.kitakkun.jetwhale.customviews.putView` | Checks a view and saves and shows it, or lists every problem with its JSON Pointer and saves nothing |
 | `com.kitakkun.jetwhale.customviews.getView` | A view's definition, origin, check problems and the problems found while showing it |
 | `com.kitakkun.jetwhale.customviews.listViews` | Every saved view with its origin and error count |
@@ -171,7 +176,7 @@ work on it as they do on any plugin.
 
 ## Limits
 
-- **Not for every plugin.** A view that needs logic beyond paths, custom drawing, more than a few
+- **Not for every plugin.** A view that needs logic beyond paths and conditions, custom drawing, more than a few
   dozen messages a second, or anything outside the app's process, wants a dedicated plugin, as the
   Network Inspector, the Device Mirror and the Compose Semantics Inspector are.
 - **Kept payloads are bounded.** The host keeps up to 1,000 topics and 32 MB per session, and a

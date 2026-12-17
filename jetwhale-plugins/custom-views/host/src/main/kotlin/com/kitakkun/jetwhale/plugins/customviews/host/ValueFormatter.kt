@@ -26,6 +26,9 @@ internal class ValueFormatter(private val zoneId: ZoneId) {
         else -> value.toDisplayText()
     }
 
+    /** As [format], but on one line, for a place that shows a single line: `json` written compactly, and other text with its line breaks turned into spaces. */
+    fun formatOnOneLine(value: JsonElement?, format: String?): String = if (format == "json") value?.toString().orEmpty() else format(value, format).replace(lineBreak, " ")
+
     /** Objects and arrays as indented JSON; anything else as text. */
     fun formatBlock(value: JsonElement?): String = if (value is JsonObject || value is JsonArray) prettyJson.encodeToString(value) else value.toDisplayText()
 
@@ -46,6 +49,7 @@ internal class ValueFormatter(private val zoneId: ZoneId) {
 
     private companion object {
         val prettyJson = Json { prettyPrint = true }
+        val lineBreak = Regex("\r\n|\r|\n")
     }
 }
 
