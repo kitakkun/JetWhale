@@ -92,6 +92,12 @@ internal fun DeviceToolbar(
                 onShowAll = onShowGrid,
                 modifier = Modifier.widthIn(max = PICKER_MAX_WIDTH).jwAiOperatingRingWhileOperated(MirrorUiTarget.DevicePicker, shape = JwShapes.small),
             )
+            val deviceId = pane.device.id
+            if (pane.videoPaused) {
+                JwIconButton(tooltip = "Resume video", onClick = { actions.resumeVideo(deviceId) }) { JwIcon(imageVector = ResumeVideoIcon, contentDescription = null) }
+            } else {
+                JwIconButton(tooltip = "Pause video", onClick = { actions.pauseVideo(deviceId) }) { JwIcon(imageVector = PauseVideoIcon, contentDescription = null) }
+            }
             ButtonGroup(pane.capabilities.buttons.filter(NAVIGATION_AND_POWER_BUTTONS::contains), actions)
             VolumeGroup(pane.device.kind, pane.capabilities, actions)
             ScreenPowerButton(pane.screenPower, actions)

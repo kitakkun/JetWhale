@@ -121,13 +121,14 @@ for the tools again.
 
 The device's name at the top left opens the device picker: every device, Android and iOS in two
 groups, with its kind, its OS version (iOS only) and a dot for what the mirror last saw — showing its
-screen, screen off, unavailable, or (hollow) not watched yet. A device appears once it is booted or
-connected.
+screen, screen off, unavailable, paused, or (hollow) not watched yet. A device appears once it is
+booted or connected.
 
 The picker's first entry, **All devices**, opens the grid: every device as a tile, at its own shape,
 with a screenshot refreshed every 1.5 seconds and how long ago it was taken. Only tiles on screen are
 captured, two at a time at most, and nothing streams meanwhile. Click a tile, or press Enter on it,
-to open that device; hovering one offers **Open** and **Screenshot**.
+to open that device; hovering one offers **Open**, **Screenshot** and **Pause** (see
+[Pausing the video](#pausing-the-video)).
 
 ![The device grid: a Pixel 9 emulator and an iPhone 16 simulator showing their screens, and a Pixel 7 whose screen is off](../images/device-mirror/grid-light.webp){.light-only width=688}
 ![The device grid: a Pixel 9 emulator and an iPhone 16 simulator showing their screens, and a Pixel 7 whose screen is off](../images/device-mirror/grid-dark.webp){.dark-only width=688}
@@ -156,6 +157,20 @@ and Power; an iPhone that takes input has Home, Power, Volume up and Volume down
 **Screen off** and **Wake** turn the screen off and on, and Wake lifts a lock screen that has no
 PIN, pattern or password. **Stats** under the screen shows frames received and shown per second, the
 longest gap between frames, and how long decoding, copying and drawing take.
+
+### Pausing the video
+
+**Pause video**, the button next to the device picker, stops the device's live video; in the grid,
+the pause button that hovering a tile offers stops that tile's screenshots. The mirror closes the
+stream behind it — the screen recording and its decoding, the emulator's screen stream, or the
+simulator's runner video — which frees the CPU and network it used. The view keeps its last
+picture, dimmed and marked **Paused**, and a click or a drag on it does nothing, since it no longer
+shows where a tap would land. The toolbar's buttons and the text field still reach the device, and
+a recording keeps running. **Resume video**, in the same place, starts the stream again.
+
+Each device pauses on its own, and a device paused in the grid is paused in the single view too,
+and the other way round. A pause lasts until you resume the device or quit the host. The MCP tools
+work on a paused device as on any other: a screenshot or a recording captures the screen itself.
 
 ### Android XR
 

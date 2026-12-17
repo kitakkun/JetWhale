@@ -202,6 +202,22 @@ internal val CapturesIcon: ImageVector = outlineIcon("Captures") {
     lineTo(17f, 18f)
 }
 
+/** Two bars: pause the video. */
+internal val PauseVideoIcon: ImageVector = outlineIcon("PauseVideo") {
+    moveTo(9f, 5f)
+    lineTo(9f, 19f)
+    moveTo(15f, 5f)
+    lineTo(15f, 19f)
+}
+
+/** A triangle pointing right: play the video again. */
+internal val ResumeVideoIcon: ImageVector = outlineIcon("ResumeVideo") {
+    moveTo(8f, 5f)
+    lineTo(19f, 12f)
+    lineTo(8f, 19f)
+    close()
+}
+
 /** Corners pointing outward: show this device on its own, at full size. */
 internal val OpenFullIcon: ImageVector = outlineIcon("OpenFull") {
     moveTo(4f, 9f)

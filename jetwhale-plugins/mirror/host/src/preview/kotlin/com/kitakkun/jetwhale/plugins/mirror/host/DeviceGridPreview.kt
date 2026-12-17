@@ -35,8 +35,36 @@ private fun DeviceGridPreview() {
             thumbnailOf = { id -> DeviceThumbnail(image = null, updatedAtMillis = null, state = gridStates.getValue(id)) },
             poll = { _, _ -> awaitCancellation() },
             livenessOf = { DeviceLiveness.Unknown },
+            videoPausedDeviceIds = emptySet(),
             onOpen = {},
             onScreenshot = {},
+            onPauseVideo = {},
+            onResumeVideo = {},
+            onScreenshotAll = {},
+            clock = Clock.System,
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun DeviceGridVideoPausedPreview() {
+    JwTheme(darkTheme = false) {
+        DeviceGrid(
+            devices = gridDevices,
+            selectedId = null,
+            missingTools = emptyList(),
+            notices = PreviewNotices(notice = null),
+            recording = previewGridRecording,
+            recordingActions = PreviewGridRecordingActions,
+            thumbnailOf = { id -> DeviceThumbnail(image = null, updatedAtMillis = null, state = gridStates.getValue(id)) },
+            poll = { _, _ -> awaitCancellation() },
+            livenessOf = { id -> if (id == "emulator-5554") DeviceLiveness.Paused else DeviceLiveness.Unknown },
+            videoPausedDeviceIds = setOf("emulator-5554"),
+            onOpen = {},
+            onScreenshot = {},
+            onPauseVideo = {},
+            onResumeVideo = {},
             onScreenshotAll = {},
             clock = Clock.System,
         )
@@ -57,8 +85,11 @@ private fun DeviceGridEmptyPreview() {
             thumbnailOf = { DeviceThumbnail(image = null, updatedAtMillis = null, state = ThumbnailState.Loading) },
             poll = { _, _ -> awaitCancellation() },
             livenessOf = { DeviceLiveness.Unknown },
+            videoPausedDeviceIds = emptySet(),
             onOpen = {},
             onScreenshot = {},
+            onPauseVideo = {},
+            onResumeVideo = {},
             onScreenshotAll = {},
             clock = Clock.System,
         )

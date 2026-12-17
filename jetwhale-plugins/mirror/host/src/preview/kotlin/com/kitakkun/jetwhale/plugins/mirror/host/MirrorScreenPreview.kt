@@ -109,6 +109,10 @@ private object NoActions : MirrorActions {
 
     override fun retryLiveVideo() = Unit
 
+    override fun pauseVideo(deviceId: String) = Unit
+
+    override fun resumeVideo(deviceId: String) = Unit
+
     override val developmentTeam: String? get() = null
 
     override fun updateDevelopmentTeam(team: String?) = Unit
@@ -129,10 +133,38 @@ private fun MirrorScreenStreamingPreview() {
             screenPower = ScreenPower(awake = true, locked = false),
             xrPassthrough = null,
             recordingSinceMillis = null,
+            videoPaused = false,
             surface = rememberPreviewSurface(),
             actions = NoActions,
             showCaptures = false,
             livenessOf = { DeviceLiveness.Live },
+            onToggleCaptures = {},
+            onShowGrid = {},
+            capturesPanel = {},
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun MirrorScreenVideoPausedPreview() {
+    JwTheme(darkTheme = false) {
+        MirrorScreen(
+            devices = previewDevices,
+            capabilities = androidCapabilities,
+            hasXrViewControls = false,
+            missingTools = emptyList(),
+            selectedId = "emulator-5554",
+            state = MirrorState.Idle,
+            notices = PreviewNotices(notice = null),
+            screenPower = ScreenPower(awake = true, locked = false),
+            xrPassthrough = null,
+            recordingSinceMillis = null,
+            videoPaused = true,
+            surface = rememberPreviewSurface(),
+            actions = NoActions,
+            showCaptures = false,
+            livenessOf = { DeviceLiveness.Paused },
             onToggleCaptures = {},
             onShowGrid = {},
             capturesPanel = {},
@@ -155,6 +187,7 @@ private fun MirrorScreenScreenOffPreview() {
             screenPower = ScreenPower(awake = false, locked = true),
             xrPassthrough = null,
             recordingSinceMillis = null,
+            videoPaused = false,
             surface = rememberPreviewSurface(),
             actions = NoActions,
             showCaptures = false,
@@ -181,6 +214,7 @@ private fun MirrorScreenNoFramesPreview() {
             screenPower = null,
             xrPassthrough = null,
             recordingSinceMillis = null,
+            videoPaused = false,
             surface = remember(::MirrorSurface),
             actions = NoActions,
             showCaptures = false,
@@ -207,6 +241,7 @@ private fun MirrorScreenEmptyPreview() {
             screenPower = null,
             xrPassthrough = null,
             recordingSinceMillis = null,
+            videoPaused = false,
             surface = remember(::MirrorSurface),
             actions = NoActions,
             showCaptures = false,
@@ -233,6 +268,7 @@ private fun MirrorScreenWithCapturesPreview() {
             screenPower = ScreenPower(awake = true, locked = false),
             xrPassthrough = null,
             recordingSinceMillis = 0L,
+            videoPaused = false,
             surface = rememberPreviewSurface(),
             actions = NoActions,
             showCaptures = true,
@@ -366,6 +402,7 @@ private fun previewPane(device: DeviceListing, capabilities: DeviceCapabilities,
     screenPower = ScreenPower(awake = true, locked = false).takeIf { capabilities.screenPower },
     xrPassthrough = true.takeIf { device.kind == DeviceKind.AndroidXrEmulator },
     recordingSinceMillis = recordingSinceMillis,
+    videoPaused = false,
 )
 
 @Preview

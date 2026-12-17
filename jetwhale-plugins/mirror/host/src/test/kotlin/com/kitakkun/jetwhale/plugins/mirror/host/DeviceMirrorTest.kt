@@ -21,6 +21,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Clock
 
 class DeviceMirrorTest {
     private val root: File = Files.createTempDirectory("mirror-recordings").toFile()
@@ -211,6 +212,17 @@ class DeviceMirrorTest {
         mirror.stopRecording(deviceId = null)
 
         assertEquals(1, root.walk().count { it.isFile && it.extension == CaptureKind.Recording.extension })
+    }
+
+    @Test
+    fun `a device whose video is paused shows as paused in the single view and the grid, and no other does`() {
+        DeviceThumbnails(refreshIntervalMillis = 1_000L, maxConcurrentCaptures = 1, decodeDispatcher = Dispatchers.Unconfined, clock = Clock.System).use { thumbnails ->
+            mirror.pauseVideo("emulator-5554")
+
+            assertEquals(DeviceLiveness.Paused, livenessOf("emulator-5554", mirror, thumbnails, selectedIsStreaming = true))
+            assertEquals(DeviceLiveness.Paused, livenessOf("emulator-5554", mirror, thumbnails, selectedIsStreaming = false))
+            assertEquals(DeviceLiveness.Unknown, livenessOf("emulator-5556", mirror, thumbnails, selectedIsStreaming = false))
+        }
     }
 }
 

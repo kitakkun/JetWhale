@@ -112,8 +112,9 @@ private val TILE_METRICS = TileMetrics(
 /**
  * Every device as a tile with a recent screenshot, sized so all of them fit the pane when they can.
  * Tiles are view-only: opening one shows it in the single view, where it can be driven. Only tiles
- * on screen capture, through [poll], which a tile runs for as long as it is shown. A tile says how
- * long ago its screenshot was taken, measured against [clock].
+ * on screen capture, through [poll], which a tile runs for as long as it is shown and its device is
+ * not among [videoPausedDeviceIds]. A tile says how long ago its screenshot was taken, measured
+ * against [clock].
  */
 @Composable
 internal fun DeviceGrid(
@@ -124,11 +125,14 @@ internal fun DeviceGrid(
     recording: GridRecordingState,
     recordingActions: GridRecordingActions,
     clock: Clock,
+    videoPausedDeviceIds: Set<String>,
     thumbnailOf: (String) -> DeviceThumbnail,
     poll: suspend (deviceId: String, heightPx: Int) -> Unit,
     livenessOf: (String) -> DeviceLiveness,
     onOpen: (String) -> Unit,
     onScreenshot: (String) -> Unit,
+    onPauseVideo: (String) -> Unit,
+    onResumeVideo: (String) -> Unit,
     onScreenshotAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -149,7 +153,20 @@ internal fun DeviceGrid(
             if (devices.isEmpty()) {
                 NoDevices()
             } else {
-                TileGroup(devices, selectedId, recording.recordingDeviceIds, clock, thumbnailOf, poll, livenessOf, onOpen, onScreenshot)
+                TileGroup(
+                    devices = devices,
+                    selectedId = selectedId,
+                    recordingDeviceIds = recording.recordingDeviceIds,
+                    videoPausedDeviceIds = videoPausedDeviceIds,
+                    clock = clock,
+                    thumbnailOf = thumbnailOf,
+                    poll = poll,
+                    livenessOf = livenessOf,
+                    onOpen = onOpen,
+                    onScreenshot = onScreenshot,
+                    onPauseVideo = onPauseVideo,
+                    onResumeVideo = onResumeVideo,
+                )
             }
             MirrorNoticeHost(notices, Modifier.align(Alignment.BottomCenter).padding(JwSpacing.large))
         }
@@ -161,12 +178,15 @@ private fun TileGroup(
     devices: List<DeviceListing>,
     selectedId: String?,
     recordingDeviceIds: Set<String>,
+    videoPausedDeviceIds: Set<String>,
     clock: Clock,
     thumbnailOf: (String) -> DeviceThumbnail,
     poll: suspend (deviceId: String, heightPx: Int) -> Unit,
     livenessOf: (String) -> DeviceLiveness,
     onOpen: (String) -> Unit,
     onScreenshot: (String) -> Unit,
+    onPauseVideo: (String) -> Unit,
+    onResumeVideo: (String) -> Unit,
 ) {
     val nowMillis by produceState(clock.now().toEpochMilliseconds(), clock) {
         while (true) {
@@ -195,12 +215,15 @@ private fun TileGroup(
                             liveness = livenessOf(device.id),
                             selected = device.id == selectedId,
                             recording = device.id in recordingDeviceIds,
+                            videoPaused = device.id in videoPausedDeviceIds,
                             screenWidth = screenHeight * aspectRatios[index],
                             screenHeight = screenHeight,
                             nowMillis = nowMillis,
                             poll = poll,
                             onOpen = { onOpen(device.id) },
                             onScreenshot = { onScreenshot(device.id) },
+                            onPauseVideo = { onPauseVideo(device.id) },
+                            onResumeVideo = { onResumeVideo(device.id) },
                         )
                     }
                 }
@@ -219,16 +242,21 @@ private fun DeviceTile(
     liveness: DeviceLiveness,
     selected: Boolean,
     recording: Boolean,
+    videoPaused: Boolean,
     screenWidth: Dp,
     screenHeight: Dp,
     nowMillis: Long,
     poll: suspend (deviceId: String, heightPx: Int) -> Unit,
     onOpen: () -> Unit,
     onScreenshot: () -> Unit,
+    onPauseVideo: () -> Unit,
+    onResumeVideo: () -> Unit,
 ) {
     val heightPx = with(LocalDensity.current) { screenHeight.roundToPx() }
     val currentPoll by rememberUpdatedState(poll)
-    LaunchedEffect(device.id, heightPx) { currentPoll(device.id, heightPx) }
+    LaunchedEffect(device.id, heightPx, videoPaused) {
+        if (!videoPaused) currentPoll(device.id, heightPx)
+    }
     val interaction = remember(calculation = ::MutableInteractionSource)
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
@@ -244,10 +272,18 @@ private fun DeviceTile(
             .padding(TILE_PADDING),
     ) {
         Box(Modifier.size(screenWidth, screenHeight)) {
-            TileScreen(device, thumbnail, selected, cornerRadius = screenWidth * SCREEN_CORNER_FRACTION)
+            TileScreen(device, thumbnail, selected, videoPaused, cornerRadius = screenWidth * SCREEN_CORNER_FRACTION)
             if (recording) RecordingBadge(Modifier.align(Alignment.TopStart).padding(JwSpacing.small))
             if (hovered || focused) {
-                TileActions(device, Modifier.align(Alignment.TopEnd).padding(JwSpacing.small), onOpen, onScreenshot)
+                TileActions(
+                    device = device,
+                    videoPaused = videoPaused,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(JwSpacing.small),
+                    onOpen = onOpen,
+                    onScreenshot = onScreenshot,
+                    onPauseVideo = onPauseVideo,
+                    onResumeVideo = onResumeVideo,
+                )
             }
         }
         TileCaption(device, thumbnail, liveness, nowMillis)
@@ -255,7 +291,7 @@ private fun DeviceTile(
 }
 
 @Composable
-private fun TileScreen(device: DeviceListing, thumbnail: DeviceThumbnail, selected: Boolean, cornerRadius: Dp) {
+private fun TileScreen(device: DeviceListing, thumbnail: DeviceThumbnail, selected: Boolean, videoPaused: Boolean, cornerRadius: Dp) {
     val screenShape = RoundedCornerShape(cornerRadius)
     val outline = if (selected) BorderStroke(SELECTED_OUTLINE_WIDTH, JwTheme.colors.accent) else BorderStroke(JwMetrics.borderWidth, JwTheme.colors.border)
     Box(
@@ -271,14 +307,18 @@ private fun TileScreen(device: DeviceListing, thumbnail: DeviceThumbnail, select
                 bitmap = image,
                 contentDescription = "Screen of ${device.name}",
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().alpha(if (thumbnail.state == ThumbnailState.Live) 1f else STALE_ALPHA),
+                modifier = Modifier.fillMaxSize().alpha(if (thumbnail.state == ThumbnailState.Live && !videoPaused) 1f else STALE_ALPHA),
             )
         }
-        when (thumbnail.state) {
-            is ThumbnailState.Live -> Unit
-            is ThumbnailState.Loading -> if (thumbnail.image == null) JwText(text = "Capturing…", color = JwTheme.colors.textSecondary)
-            is ThumbnailState.ScreenOff -> JwTag(text = "Screen off")
-            is ThumbnailState.Failed -> JwTag(text = "Unavailable", tone = JwTone.Error)
+        if (videoPaused) {
+            JwTag(text = "Paused")
+        } else {
+            when (thumbnail.state) {
+                is ThumbnailState.Live -> Unit
+                is ThumbnailState.Loading -> if (thumbnail.image == null) JwText(text = "Capturing…", color = JwTheme.colors.textSecondary)
+                is ThumbnailState.ScreenOff -> JwTag(text = "Screen off")
+                is ThumbnailState.Failed -> JwTag(text = "Unavailable", tone = JwTone.Error)
+            }
         }
     }
 }
@@ -306,7 +346,15 @@ private val SELECTED_OUTLINE_WIDTH = 2.dp
 private const val STALE_ALPHA = 0.4f
 
 @Composable
-private fun TileActions(device: DeviceListing, modifier: Modifier, onOpen: () -> Unit, onScreenshot: () -> Unit) {
+private fun TileActions(
+    device: DeviceListing,
+    videoPaused: Boolean,
+    modifier: Modifier,
+    onOpen: () -> Unit,
+    onScreenshot: () -> Unit,
+    onPauseVideo: () -> Unit,
+    onResumeVideo: () -> Unit,
+) {
     JwSurface(
         color = JwTheme.colors.elevatedBackground,
         shape = JwShapes.medium,
@@ -316,6 +364,11 @@ private fun TileActions(device: DeviceListing, modifier: Modifier, onOpen: () ->
         Row(Modifier.padding(JwSpacing.tiny)) {
             JwIconButton(tooltip = "Open ${device.name}", onClick = onOpen) { JwIcon(imageVector = OpenFullIcon, contentDescription = null) }
             JwIconButton(tooltip = "Screenshot of ${device.name}", onClick = onScreenshot) { JwIcon(imageVector = ScreenshotIcon, contentDescription = null) }
+            if (videoPaused) {
+                JwIconButton(tooltip = "Resume the video of ${device.name}", onClick = onResumeVideo) { JwIcon(imageVector = ResumeVideoIcon, contentDescription = null) }
+            } else {
+                JwIconButton(tooltip = "Pause the video of ${device.name}", onClick = onPauseVideo) { JwIcon(imageVector = PauseVideoIcon, contentDescription = null) }
+            }
         }
     }
 }
@@ -397,6 +450,9 @@ internal fun DeviceGridRoot(mirror: DeviceMirror, thumbnails: DeviceThumbnails, 
         thumbnailOf = thumbnails::thumbnailOf,
         poll = { deviceId, heightPx -> thumbnails.keepFresh(heightPx) { mirror.devices.firstOrNull { it.id == deviceId } } },
         livenessOf = { id -> livenessOf(id, mirror, thumbnails, selectedIsStreaming = false) },
+        videoPausedDeviceIds = mirror.videoPausedDeviceIds,
+        onPauseVideo = mirror::pauseVideo,
+        onResumeVideo = mirror::resumeVideo,
         onOpen = { deviceId ->
             mirror.select(deviceId)
             onShowSingle()

@@ -168,6 +168,7 @@ private fun SingleMirrorRoot(
         screenPower = mirror.screenPower,
         xrPassthrough = mirror.xrPassthrough,
         recordingSinceMillis = mirror.selectedId?.let(mirror.recordingsStartedAtMillis::get),
+        videoPaused = mirror.selectedId in mirror.videoPausedDeviceIds,
         surface = mirror.surface,
         actions = mirror,
         showCaptures = showCaptures,
@@ -189,11 +190,13 @@ private fun SingleMirrorRoot(
 }
 
 /**
- * While the selected device [selectedIsStreaming], its liveness comes from its stream; every other device's,
- * and every device's while the grid is shown, from the grid's last look at it, which is nothing
- * until the grid has been shown.
+ * A device whose video is paused is paused wherever it is shown. Otherwise, while the selected
+ * device [selectedIsStreaming], its liveness comes from its stream; every other device's, and every
+ * device's while the grid is shown, from the grid's last look at it, which is nothing until the grid
+ * has been shown.
  */
 internal fun livenessOf(deviceId: String, mirror: DeviceMirror, thumbnails: DeviceThumbnails, selectedIsStreaming: Boolean): DeviceLiveness {
+    if (deviceId in mirror.videoPausedDeviceIds) return DeviceLiveness.Paused
     if (!selectedIsStreaming || deviceId != mirror.selectedId) {
         return when (thumbnails.thumbnailOf(deviceId).state) {
             is ThumbnailState.Live -> DeviceLiveness.Live
@@ -221,6 +224,7 @@ internal fun MirrorScreen(
     screenPower: ScreenPower?,
     xrPassthrough: Boolean?,
     recordingSinceMillis: Long?,
+    videoPaused: Boolean,
     surface: MirrorSurface,
     actions: MirrorActions,
     showCaptures: Boolean,
@@ -241,7 +245,7 @@ internal fun MirrorScreen(
         } else {
             val ownScreenPower = screenPower.takeIf { surface.deviceId == device.id }
             val ownXrPassthrough = xrPassthrough.takeIf { surface.deviceId == device.id }
-            val pane = DevicePaneState(devices, device, capabilities, hasXrViewControls, state, ownScreenPower, ownXrPassthrough, recordingSinceMillis)
+            val pane = DevicePaneState(devices, device, capabilities, hasXrViewControls, state, ownScreenPower, ownXrPassthrough, recordingSinceMillis, videoPaused)
             DevicePane(pane, surface, actions, notices, showCaptures, livenessOf, onToggleCaptures, onShowGrid, capturesPanel)
         }
     }
@@ -254,6 +258,7 @@ internal fun MirrorScreen(
  *   passthrough from here, which takes a controller that drives it: an XR emulator that takes input.
  * @property xrPassthrough whether an XR emulator shows the room through its scene; null for any other device, and until it is read.
  * @property recordingSinceMillis when the selected device's recording started; null while it is not recording.
+ * @property videoPaused whether the device's video is paused: the view keeps its last frame and takes no input.
  */
 internal class DevicePaneState(
     val devices: List<DeviceListing>,
@@ -264,6 +269,7 @@ internal class DevicePaneState(
     val screenPower: ScreenPower?,
     val xrPassthrough: Boolean?,
     val recordingSinceMillis: Long?,
+    val videoPaused: Boolean,
 )
 
 @Composable
@@ -311,7 +317,7 @@ private fun LiveView(pane: DevicePaneState, surface: MirrorSurface, actions: Mir
             MirrorVideo(
                 surface = surface,
                 deviceId = pane.device.id,
-                interactive = pane.capabilities.inputRefusal == null,
+                interactive = pane.capabilities.inputRefusal == null && !pane.videoPaused,
                 onTap = actions::tap,
                 onSwipe = actions::swipe,
                 onLookAround = if (lookingAround) actions::turnXrViewWithDrag else null,
@@ -319,7 +325,8 @@ private fun LiveView(pane: DevicePaneState, surface: MirrorSurface, actions: Mir
             )
             val switching = surface.deviceId != pane.device.id
             when {
-                surface.showingKeptFrame || (switching && surface.hasKeptFrame(pane.device.id)) -> ReconnectingScrim()
+                pane.videoPaused -> NotLiveScrim(label = "Paused")
+                surface.showingKeptFrame || (switching && surface.hasKeptFrame(pane.device.id)) -> NotLiveScrim(label = "Reconnecting…")
                 switching -> JwEmptyState(title = "Connecting to ${pane.device.name}…")
                 else -> StateOverlay(pane.device, pane.state)
             }
@@ -358,15 +365,16 @@ private fun StateOverlay(device: DeviceListing, state: MirrorState) {
     }
 }
 
+/** Dims a frame that is not live, with [label] saying why. */
 @Composable
-private fun ReconnectingScrim() {
-    Box(Modifier.fillMaxSize().background(JwTheme.colors.panelBackground.copy(alpha = RECONNECTING_SCRIM_ALPHA)), contentAlignment = Alignment.Center) {
-        JwTag(text = "Reconnecting…")
+private fun NotLiveScrim(label: String) {
+    Box(Modifier.fillMaxSize().background(JwTheme.colors.panelBackground.copy(alpha = NOT_LIVE_SCRIM_ALPHA)), contentAlignment = Alignment.Center) {
+        JwTag(text = label)
     }
 }
 
 /** Dim enough to read as not live, light enough to recognize the screen. */
-private const val RECONNECTING_SCRIM_ALPHA = 0.5f
+private const val NOT_LIVE_SCRIM_ALPHA = 0.5f
 
 @Composable
 private fun ScreenOffOverlay(onWake: () -> Unit) {
