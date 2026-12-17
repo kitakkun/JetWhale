@@ -1,0 +1,290 @@
+package com.kitakkun.jetwhale.plugins.customviews.host
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import com.kitakkun.jetwhale.host.ui.JwTheme
+import com.kitakkun.jetwhale.plugins.customviews.protocol.TopicReply
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.time.ZoneOffset
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalTestApi::class)
+class ComponentRendererTest {
+    private val client = FakeTopicClient(
+        shopCatalog,
+        replies = mapOf(
+            "users/list" to TopicReply(json("""{"items": [{"id": "u1", "name": "Ada"}, {"id": "u2", "name": "Alan"}]}"""), error = null),
+            "user/resetPassword" to TopicReply(JsonObject(emptyMap()), error = null),
+        ),
+    )
+
+    @Test
+    fun `a table shows the reply's rows, filters them as the user types, and a row click sets a local value`() = runComposeUiTest {
+        val runtime = show(usersView, components = emptyMap())
+
+        onNodeWithText("Alan").assertExists()
+        onNode(hasSetTextAction()).performTextInput("ad")
+        waitForIdle()
+        onNodeWithText("Alan").assertDoesNotExist()
+
+        onNodeWithText("Reset password").assertDoesNotExist()
+        onNode(hasText("Ada") and hasClickAction()).performClick()
+        waitForIdle()
+
+        assertEquals(json("""{"id": "u1", "name": "Ada"}"""), runtime.localValues["selected"])
+        onNodeWithText("Reset password").assertExists()
+    }
+
+    @Test
+    fun `a destructive request waits for the user's confirmation, then goes out with its payload resolved`() = runComposeUiTest {
+        val runtime = show(usersView, components = emptyMap())
+        onNode(hasText("Ada") and hasClickAction()).performClick()
+        waitForIdle()
+
+        onNodeWithText("Reset password").performClick()
+        waitForIdle()
+        assertEquals("user/resetPassword", runtime.confirmation?.topic)
+        assertEquals(listOf("users/list"), client.requests.map { it.first })
+
+        runtime.answerConfirmation(send = true)
+        waitForIdle()
+
+        assertEquals(Triple("user/resetPassword", json("""{"userId": "u1"}""") as JsonElement, true), client.requests.last())
+    }
+
+    @Test
+    fun `a path that resolves to nothing shows in place and is reported, while its neighbors draw`() = runComposeUiTest {
+        val runtime = show(
+            json(
+                """
+                {"id": "v", "local": {"user": {"name": "Ada"}},
+                 "root": {"type": "Column", "children": [
+                   {"type": "Text", "text": "${'$'}local.user.nmae"},
+                   {"type": "Text", "text": "${'$'}local.user.name"}
+                 ]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+
+        onNodeWithText("Ada").assertExists()
+        onNodeWithText("text: '\$local.user.nmae' resolves to nothing").assertExists()
+        assertEquals(listOf(CheckProblem("/root/children/0/text", "text: '\$local.user.nmae' resolves to nothing")), runtime.problems.toList())
+    }
+
+    @Test
+    fun `a component's action parameter runs the action its user wrote, in the user's scope`() = runComposeUiTest {
+        val confirmComponent = json(
+            """
+            {"component": "Confirm", "params": {"label": {"type": "string"}, "onYes": {"type": "action"}}, "local": {"asked": false},
+             "root": {"type": "Column", "children": [
+               {"type": "Button", "label": "${'$'}params.label", "onClick": [{"set": "asked", "value": true}, "${'$'}params.onYes"]},
+               {"type": "Text", "text": "asked", "visible": "${'$'}local.asked"}
+             ]}}
+            """,
+        )
+        val runtime = show(
+            json("""{"id": "v", "local": {"done": false}, "root": {"type": "Confirm", "label": "Finish", "onYes": {"set": "done", "value": true}}}"""),
+            components = mapOf("Confirm" to confirmComponent),
+        )
+
+        onNodeWithText("Finish").performClick()
+        waitForIdle()
+
+        assertEquals(JsonPrimitive(true), runtime.localValues["done"])
+        onNodeWithText("asked").assertExists()
+    }
+
+    @Test
+    fun `a component whose root is itself shows a problem instead of drawing itself without end`() = runComposeUiTest {
+        val runtime = show(
+            json("""{"id": "v", "root": {"type": "Loop"}}"""),
+            components = mapOf("Loop" to json("""{"component": "Loop", "root": {"type": "Loop"}}""")),
+        )
+
+        onNodeWithText("'Loop' contains itself").assertExists()
+        assertEquals(listOf(CheckProblem("/root → Loop/root/type", "'Loop' contains itself")), runtime.problems.toList())
+    }
+
+    @Test
+    fun `a list's per-item text and a button's action parameter are not reported as missing`() = runComposeUiTest {
+        val confirmComponent = json(
+            """
+            {"component": "Confirm", "params": {"onYes": {"type": "action"}},
+             "root": {"type": "Button", "label": "Yes", "onClick": "${'$'}params.onYes"}}
+            """,
+        )
+        val runtime = show(
+            json(
+                """
+                {"id": "v", "local": {"users": [{"name": "Ada"}], "done": false},
+                 "root": {"type": "Column", "children": [
+                   {"type": "List", "items": "${'$'}local.users", "text": "${'$'}.name"},
+                   {"type": "Confirm", "onYes": {"set": "done", "value": true}}
+                 ]}}
+                """,
+            ),
+            components = mapOf("Confirm" to confirmComponent),
+        )
+
+        onNodeWithText("Ada").assertExists()
+        onNodeWithText("Yes").assertExists()
+        assertEquals(emptyList(), runtime.problems.toList())
+    }
+
+    @Test
+    fun `a hidden component reports nothing about the values it would show`() = runComposeUiTest {
+        val runtime = show(
+            json(
+                """
+                {"id": "v", "local": {"selected": null},
+                 "root": {"type": "Column", "children": [
+                   {"type": "Text", "text": "Shown"},
+                   {"type": "Text", "text": "${'$'}local.selected.name", "visible": "${'$'}local.selected"}
+                 ]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+
+        onNodeWithText("Shown").assertExists()
+        assertEquals(emptyList(), runtime.problems.toList())
+    }
+
+    @Test
+    fun `a code block longer than its space scrolls vertically to its last line`() = runComposeUiTest {
+        val lines = (1..200).joinToString(prefix = "[", postfix = "]") { "\"line $it\"" }
+        show(
+            json(
+                """
+                {"id": "v", "local": {"lines": $lines},
+                 "root": {"type": "Column", "children": [
+                   {"type": "Text", "text": "Header"},
+                   {"type": "CodeBlock", "value": "${'$'}local.lines", "wrap": true}
+                 ]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+
+        val verticalRange = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        assertTrue(verticalRange.maxValue() > 0f, "the code block's content is taller than its space, so it scrolls")
+    }
+
+    @Test
+    fun `a table's filter searches the row fields a local value names`() = runComposeUiTest {
+        show(
+            json(
+                """
+                {"id": "v", "local": {"rows": [{"name": "Ada"}, {"name": "Alan"}], "fields": ["name"], "query": "ad"},
+                 "root": {"type": "Table", "rows": "${'$'}local.rows", "filter": {"text": "${'$'}local.query", "columns": "${'$'}local.fields"},
+                          "columns": [{"title": "Name", "value": "${'$'}.name"}]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+
+        onNodeWithText("Ada").assertExists()
+        onNodeWithText("Alan").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a column width that is not above 0 is reported, and the column takes one share of the width`() = runComposeUiTest {
+        val runtime = show(
+            json(
+                """
+                {"id": "v", "local": {"rows": [{"name": "Ada"}]},
+                 "root": {"type": "Table", "rows": "${'$'}local.rows", "columns": [{"title": "Name", "value": "${'$'}.name", "width": 0}]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+
+        onNodeWithText("Ada").assertExists()
+        assertEquals(listOf(CheckProblem("/root/columns/0/width", "width is 0, expected a number above 0")), runtime.problems.toList())
+    }
+
+    @Test
+    fun `a component replaced with a new local shows that local's initial value in an open view`() = runComposeUiTest {
+        val components = mutableStateOf(mapOf("Search" to json("""{"component": "Search", "root": {"type": "Text", "text": "no field yet"}}""")))
+        val runtime = show(json("""{"id": "v", "root": {"type": "Search"}}"""), components)
+        onNodeWithText("no field yet").assertExists()
+
+        components.value = mapOf("Search" to json("""{"component": "Search", "local": {"query": "initial"}, "root": {"type": "TextField", "value": "${'$'}local.query"}}"""))
+        waitForIdle()
+
+        onNodeWithText("initial").assertExists()
+        assertEquals(emptyList(), runtime.problems.toList())
+    }
+
+    @Test
+    fun `a component replaced with fewer tabs than the one selected shows its first tab`() = runComposeUiTest {
+        val twoTabComponentJson = """{"component": "Sections", "root": {"type": "Tabs", "tabs": [{"title": "One", "content": {"type": "Text", "text": "first"}}, {"title": "Two", "content": {"type": "Text", "text": "second"}}]}}"""
+        val components = mutableStateOf(mapOf("Sections" to json(twoTabComponentJson)))
+        show(json("""{"id": "v", "root": {"type": "Sections"}}"""), components)
+        onNodeWithText("Two").performClick()
+        onNodeWithText("second").assertExists()
+
+        components.value = mapOf("Sections" to json("""{"component": "Sections", "root": {"type": "Tabs", "tabs": [{"title": "Only", "content": {"type": "Text", "text": "only"}}]}}"""))
+        waitForIdle()
+
+        onNodeWithText("only").assertExists()
+    }
+
+    private fun ComposeUiTest.show(view: JsonObject, components: Map<String, JsonObject>): ViewRuntime = show(view, mutableStateOf(components))
+
+    private fun ComposeUiTest.show(view: JsonObject, components: State<Map<String, JsonObject>>): ViewRuntime {
+        lateinit var runtime: ViewRuntime
+        setContent {
+            val scope = rememberCoroutineScope()
+            runtime = remember {
+                val store = DefinitionStore(InMemoryPluginStorage(), namespace = "com.example.shop", clock = FixedClock(0))
+                ViewRuntime("v", view, client, KeptTopics(maxPayloadChars = 1_000, maxTopics = 10, maxTotalChars = 10_000), store, scope) { shopCatalog }.also(ViewRuntime::start)
+            }
+            JwTheme(darkTheme = false) {
+                Box(Modifier.size(800.dp, 600.dp)) {
+                    if (runtime.started) ComponentRenderer(components.value, ValueFormatter(ZoneOffset.UTC)).Node(view["root"], runtime.rootScope, "/root", Modifier.size(800.dp, 600.dp))
+                }
+            }
+        }
+        waitForIdle()
+        return runtime
+    }
+
+    private val usersView = json(
+        """
+        {"id": "users", "data": {"users": {"request": "users/list"}}, "local": {"selected": null, "query": ""},
+         "root": {"type": "Column", "children": [
+           {"type": "TextField", "value": "${'$'}local.query"},
+           {"type": "Table", "rows": "${'$'}data.users.items", "filter": {"text": "${'$'}local.query", "columns": ["name"]},
+            "columns": [{"title": "Name", "value": "${'$'}.name"}], "onSelect": {"set": "selected", "value": "${'$'}."}},
+           {"type": "Row", "visible": "${'$'}local.selected", "children": [
+             {"type": "Text", "text": "Selected: "},
+             {"type": "Text", "text": "${'$'}local.selected.name"},
+             {"type": "Button", "label": "Reset password", "onClick": {"send": "user/resetPassword", "payload": {"userId": "${'$'}local.selected.id"}}}
+           ]}
+         ]}}
+        """,
+    )
+}

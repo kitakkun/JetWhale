@@ -133,6 +133,7 @@ jobs:
           :jetwhale-host:core:model:test
           :jetwhale-host:feature:settings:test
           :jetwhale-plugins:actions:host:test
+          :jetwhale-plugins:custom-views:host:test
           :jetwhale-plugins:mirror:host:test
           :jetwhale-plugins:nav3:host:test
           :jetwhale-plugins:network:host:test
