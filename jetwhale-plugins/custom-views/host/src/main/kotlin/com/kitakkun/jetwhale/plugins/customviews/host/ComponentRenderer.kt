@@ -442,23 +442,23 @@ internal class ComponentRenderer(
      * Lays out a Row's or a Toolbar's children at their natural width, so that a component that
      * fills whatever width it gets, such as a Dropdown, leaves room for the ones after it and for
      * the toolbar's title. A child that fills space or stretches across the row takes a share of
-     * what is left instead, and so does one holding a lazy list, which has no natural width to
-     * measure.
+     * what is left instead, and so does one holding a lazy list or a split pane, anywhere inside
+     * it: neither has a natural width, and measuring theirs throws.
      */
     @Composable
     private fun RowScope.Children(props: NodeProps, name: String) {
         (props.node[name] as? JsonArray).orEmpty().forEachIndexed { index, child ->
-            val takesShareOfWidth = fillsSpace(child) || stretchesAcrossRow(child, expandingComponentNames = emptySet()) || containsLazyList(child, expandingComponentNames = emptySet())
+            val takesShareOfWidth = fillsSpace(child) || stretchesAcrossRow(child, expandingComponentNames = emptySet()) || containsComponentWithoutNaturalWidth(child, expandingComponentNames = emptySet())
             Node(child, props.scope, "${props.at}/$name/$index", if (takesShareOfWidth) Modifier.weight(1f) else Modifier.width(IntrinsicSize.Max))
         }
     }
 
-    private fun containsLazyList(node: JsonElement?, expandingComponentNames: Set<String>): Boolean {
+    private fun containsComponentWithoutNaturalWidth(node: JsonElement?, expandingComponentNames: Set<String>): Boolean {
         val nodeObject = node as? JsonObject ?: return false
         val type = (nodeObject["type"] as? JsonPrimitive)?.contentOrNull ?: return false
-        if (type in LAZY_LIST_TYPES) return true
-        val component = jsonComponents[type] ?: return childNodesOf(nodeObject, BUILT_IN_COMPONENTS_BY_NAME::get).any { containsLazyList(it, expandingComponentNames) }
-        return type !in expandingComponentNames && containsLazyList(component["root"], expandingComponentNames + type)
+        if (type in WITHOUT_NATURAL_WIDTH_TYPES) return true
+        val component = jsonComponents[type] ?: return childNodesOf(nodeObject, BUILT_IN_COMPONENTS_BY_NAME::get).any { containsComponentWithoutNaturalWidth(it, expandingComponentNames) }
+        return type !in expandingComponentNames && containsComponentWithoutNaturalWidth(component["root"], expandingComponentNames + type)
     }
 
     /** A text field takes the row's spare width rather than all of it, so the controls beside it stay in view. */
@@ -544,7 +544,7 @@ internal class ComponentRenderer(
         val CONTAINER_TYPES = setOf("Column", "Row", "Panel")
         val LAYOUT_TYPES = setOf("Column", "Row", "SplitPane", "Tabs", "Panel", "Toolbar", "Divider")
         val COLLECTION_TYPES = setOf("KeyValueList", "Table", "Tree", "List", "CodeBlock")
-        val LAZY_LIST_TYPES = setOf("Table", "Tree", "List")
+        val WITHOUT_NATURAL_WIDTH_TYPES = setOf("Table", "Tree", "List", "SplitPane")
         val INDICATOR_TYPES = setOf("Text", "SectionHeader", "Tag", "StatusDot", "CountBadge", "Banner", "EmptyState", "ProgressIndicator")
         val INPUT_TYPES = setOf("Button", "IconButton", "TextField", "Checkbox", "Switch", "Dropdown", "SegmentedButtons")
         val LocalExpandingComponentNames = compositionLocalOf<Set<String>> { emptySet() }

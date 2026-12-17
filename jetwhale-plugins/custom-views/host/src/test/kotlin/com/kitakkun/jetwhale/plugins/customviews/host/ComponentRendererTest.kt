@@ -304,6 +304,7 @@ class ComponentRendererTest {
             """{"type": "Banner", "text": "Note"}""",
             """{"type": "Column", "children": [{"type": "Text", "text": "Stacked"}]}""",
             """{"type": "Toolbar", "children": [{"type": "Table", "rows": [{"id": "1"}], "columns": [{"title": "Id", "value": "${'$'}.id"}]}]}""",
+            """{"type": "Toolbar", "children": [{"type": "SplitPane", "first": {"type": "Text", "text": "Left"}, "second": {"type": "Text", "text": "Right"}}]}""",
         )
         val toolbars = controls.mapIndexed { index, control -> """{"type": "Toolbar", "title": "Title $index", "children": [$control]}""" }
         show(json("""{"id": "v", "local": {"level": "info", "query": ""}, "root": {"type": "Column", "children": [${toolbars.joinToString()}]}}"""), components = emptyMap())
