@@ -38,11 +38,24 @@ public final class com/kitakkun/jetwhale/plugins/mirror/host/ComposableSingleton
 	public final fun getLambda$568866843$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
 }
 
+public final class com/kitakkun/jetwhale/plugins/mirror/host/ComposableSingletons$MirrorScreenKt {
+	public static final field INSTANCE Lcom/kitakkun/jetwhale/plugins/mirror/host/ComposableSingletons$MirrorScreenKt;
+	public fun <init> ()V
+	public final fun getLambda$-1779392120$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
+	public final fun getLambda$-1929481903$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
+}
+
 public final class com/kitakkun/jetwhale/plugins/mirror/host/ComposableSingletons$RecordAllControlKt {
 	public static final field INSTANCE Lcom/kitakkun/jetwhale/plugins/mirror/host/ComposableSingletons$RecordAllControlKt;
 	public fun <init> ()V
 	public final fun getLambda$-591741196$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
 	public final fun getLambda$175501270$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
+}
+
+public final class com/kitakkun/jetwhale/plugins/mirror/host/ComposableSingletons$VideoPausedTagKt {
+	public static final field INSTANCE Lcom/kitakkun/jetwhale/plugins/mirror/host/ComposableSingletons$VideoPausedTagKt;
+	public fun <init> ()V
+	public final fun getLambda$-1367035419$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
 }
 
 public final class com/kitakkun/jetwhale/plugins/mirror/host/MirrorHostPluginFactory : com/kitakkun/jetwhale/host/sdk/JetWhaleHostPluginFactory {
