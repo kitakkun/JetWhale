@@ -102,6 +102,12 @@ internal class DeviceThumbnails(
     // no global permit while it waits.
     suspend fun <T> withCapturePermit(deviceId: String, capture: suspend () -> T): T = deviceLocks.getOrPut(deviceId, ::Mutex).withLock { permits.withPermit { capture() } }
 
+    /**
+     * Shows [image] as [deviceId]'s picture until a capture replaces it, with no time taken, since it
+     * comes from elsewhere. The thumbnails own [image] from now on.
+     */
+    fun holdStillImage(deviceId: String, image: ImageBitmap) = replaceThumbnailImage(deviceId, image, updatedAtMillis = null)
+
     /** Drops the images of devices that are gone. */
     fun retainOnly(deviceIds: Set<String>) {
         val gone = synchronized(lock) {
@@ -134,7 +140,7 @@ internal class DeviceThumbnails(
                 if (image == null) {
                     ThumbnailState.Failed("the screenshot could not be read as an image")
                 } else {
-                    replaceThumbnailImage(device.id, image)
+                    replaceThumbnailImage(device.id, image, updatedAtMillis = clock.now().toEpochMilliseconds())
                     ThumbnailState.Live
                 }
             }
@@ -150,11 +156,11 @@ internal class DeviceThumbnails(
         }
     }
 
-    private fun replaceThumbnailImage(deviceId: String, image: ImageBitmap) {
+    private fun replaceThumbnailImage(deviceId: String, image: ImageBitmap, updatedAtMillis: Long?) {
         val dropped = synchronized(lock) {
             if (!accepts(deviceId)) return closeImage(image)
             val shown = thumbnails[deviceId]?.image
-            thumbnails[deviceId] = DeviceThumbnail(image = image, updatedAtMillis = clock.now().toEpochMilliseconds(), state = ThumbnailState.Live)
+            thumbnails[deviceId] = DeviceThumbnail(image = image, updatedAtMillis = updatedAtMillis, state = ThumbnailState.Live)
             if (shown != null) previous.put(deviceId, shown) else null
         }
         dropped?.let(::closeImage)

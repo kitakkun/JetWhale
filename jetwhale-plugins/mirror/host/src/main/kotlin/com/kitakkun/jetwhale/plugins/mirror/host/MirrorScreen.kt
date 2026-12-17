@@ -153,8 +153,13 @@ private fun SingleMirrorRoot(
     onToggleCaptures: () -> Unit,
     onShowGrid: () -> Unit,
 ) {
-    val device = mirror.selectedDevice
     LaunchedEffect(mirror) { mirror.mirrorSelectedDevice() }
+    val selectedId = mirror.selectedId
+    val videoPaused = selectedId in mirror.videoPausedDeviceIds
+    LaunchedEffect(selectedId, videoPaused) {
+        if (videoPaused && selectedId != null) DevicePictureCopier(mirror.surface, thumbnails).copyThumbnailToSurfaceIfMissing(selectedId)
+    }
+    val device = mirror.selectedDevice
     val captures = mirror.captures
     LaunchedEffect(captures.library, device?.listing) { captures.showDevice(device?.listing) }
     MirrorScreen(
@@ -162,13 +167,13 @@ private fun SingleMirrorRoot(
         capabilities = device?.controller?.capabilities,
         hasXrViewControls = device?.controller is XrViewController,
         missingTools = mirror.missingTools,
-        selectedId = mirror.selectedId,
+        selectedId = selectedId,
         state = mirror.state,
         notices = notices,
         screenPower = mirror.screenPower,
         xrPassthrough = mirror.xrPassthrough,
-        recordingSinceMillis = mirror.selectedId?.let(mirror.recordingsStartedAtMillis::get),
-        videoPaused = mirror.selectedId in mirror.videoPausedDeviceIds,
+        recordingSinceMillis = selectedId?.let(mirror.recordingsStartedAtMillis::get),
+        videoPaused = videoPaused,
         surface = mirror.surface,
         actions = mirror,
         showCaptures = showCaptures,

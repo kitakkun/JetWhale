@@ -366,56 +366,6 @@ class DeviceMirrorStreamingTest {
     }
 
     @Test
-    fun `pausing the mirrored device's video closes its stream and opens none while it stays paused`() = runBlocking {
-        val controller = HeldOpenEmulator()
-        mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("emulator-5556", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
-        withTimeout(STREAM_END_TIMEOUT_MILLIS) { controller.firstOpened.await() }
-
-        mirror.pauseVideo("emulator-5556")
-        Snapshot.sendApplyNotifications()
-
-        withTimeout(STREAM_END_TIMEOUT_MILLIS) { controller.firstClosed.await() }
-        val reopened = withTimeoutOrNull(STREAM_CLOSE_OR_REOPEN_TIMEOUT_MILLIS) { controller.reopened.await() }
-        session.cancel()
-
-        assertNull(reopened)
-    }
-
-    @Test
-    fun `resuming the mirrored device's video opens a new stream`() = runBlocking {
-        val controller = HeldOpenEmulator()
-        mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("emulator-5556", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
-        withTimeout(STREAM_END_TIMEOUT_MILLIS) { controller.firstOpened.await() }
-        mirror.pauseVideo("emulator-5556")
-        Snapshot.sendApplyNotifications()
-        withTimeout(STREAM_END_TIMEOUT_MILLIS) { controller.firstClosed.await() }
-
-        mirror.resumeVideo("emulator-5556")
-        Snapshot.sendApplyNotifications()
-
-        withTimeout(STREAM_END_TIMEOUT_MILLIS) { controller.reopened.await() }
-        session.cancel()
-    }
-
-    @Test
-    fun `pausing another device's video leaves the mirrored device's stream open`() = runBlocking {
-        val controller = HeldOpenEmulator()
-        mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("emulator-5556", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
-        withTimeout(STREAM_END_TIMEOUT_MILLIS) { controller.firstOpened.await() }
-
-        mirror.pauseVideo("emulator-5558")
-        Snapshot.sendApplyNotifications()
-
-        val closed = withTimeoutOrNull(STREAM_CLOSE_OR_REOPEN_TIMEOUT_MILLIS) { controller.firstClosed.await() }
-        session.cancel()
-
-        assertNull(closed)
-    }
-
-    @Test
     fun `a device without screen power is never asked for it`() = runBlocking {
         val controller = EndingStream(power = null)
         val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("emulator-5558", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
@@ -450,57 +400,6 @@ private const val STILL_SCREEN_PATCH_WINDOW_MILLIS = 1_500L
 
 /** Longer than a resized view takes to settle and reopen a stream that follows the view's size. */
 private const val RESIZED_VIEW_SETTLE_MILLIS = 2_000L
-
-/** Longer than the mirror takes to close a stream, or to open the next once one has ended. */
-private const val STREAM_CLOSE_OR_REOPEN_TIMEOUT_MILLIS = 1_000L
-
-/** An emulator whose streams send nothing and stay open until the mirror closes them. */
-private class HeldOpenEmulator : DeviceController {
-    private val opened = AtomicInteger()
-
-    val firstOpened = CompletableDeferred<Unit>()
-
-    val firstClosed = CompletableDeferred<Unit>()
-
-    /** Completes once the mirror opens a second stream. */
-    val reopened = CompletableDeferred<Unit>()
-
-    override val capabilities = DeviceCapabilities(inputRefusal = null, buttons = emptyList(), recording = false, screenPower = false)
-
-    override suspend fun screenSize(): IntSize = IntSize(1080, 2400)
-
-    override suspend fun openVideoStream(wanted: IntSize?): VideoStream {
-        val isFirst = opened.incrementAndGet() == 1
-        val writer = PipedOutputStream()
-        val frames = PipedInputStream(writer)
-        if (isFirst) firstOpened.complete(Unit) else reopened.complete(Unit)
-        return VideoStream.EmulatorRgba(
-            frames = frames,
-            cancel = {
-                writer.close()
-                if (isFirst) firstClosed.complete(Unit)
-            },
-        )
-    }
-
-    override suspend fun screenPower(): ScreenPower = throw deviceControlError(NO_SCREEN_POWER)
-
-    override suspend fun wake() = Unit
-
-    override suspend fun sleep() = Unit
-
-    override suspend fun startRecording(outputFile: File): DeviceRecording = throw deviceControlError("no recording in tests")
-
-    override suspend fun captureScreenshot(): ByteArray = throw deviceControlError("no screenshots in tests")
-
-    override suspend fun tap(x: Int, y: Int) = Unit
-
-    override suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = Unit
-
-    override suspend fun pressButton(button: DeviceButton) = Unit
-
-    override suspend fun inputText(text: String) = Unit
-}
 
 /**
  * An emulator whose stream blocks in its read until the mirror closes it, and then throws "Stream

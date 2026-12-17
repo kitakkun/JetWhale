@@ -20,7 +20,9 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.kitakkun.jetwhale.host.ui.JwColors
 import com.kitakkun.jetwhale.host.ui.JwTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import org.jetbrains.skia.ColorType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -324,6 +326,53 @@ class DeviceGridTest {
 
         onAllNodesWithText("Paused").assertCountEquals(1)
         onNodeWithText("Paused", useUnmergedTree = true).assertTextIsOnFill(neutralToneFill)
+    }
+
+    @Test
+    fun `a device paused in the single view before the grid captured it shows the single view's picture on its tile, with no poll`() = runComposeUiTest {
+        val singleViewSurface = MirrorSurface().apply {
+            switchTo("device-1")
+            startStream().writeFrame(width = 4, height = 8, colorType = ColorType.BGRA_8888) { true }
+        }
+        val thumbnails = DeviceThumbnails(refreshIntervalMillis = 1_000L, maxConcurrentCaptures = 1, decodeDispatcher = Dispatchers.Unconfined, clock = Clock.System)
+        DevicePictureCopier(singleViewSurface, thumbnails).copySurfaceFrameToThumbnailIfMissing("device-1")
+        val polling = mutableSetOf<String>()
+        setContent {
+            JwTheme(darkTheme = true) {
+                DeviceGrid(
+                    devices = devices.take(2),
+                    selectedId = null,
+                    missingTools = emptyList(),
+                    notices = IgnoredNotices,
+                    recording = NotRecording,
+                    recordingActions = IgnoredRecordingActions,
+                    clock = Clock.System,
+                    videoPausedDeviceIds = setOf("device-1"),
+                    thumbnailOf = thumbnails::thumbnailOf,
+                    poll = { id, _ ->
+                        polling += id
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            polling -= id
+                        }
+                    },
+                    livenessOf = { DeviceLiveness.Unknown },
+                    onOpen = {},
+                    onScreenshot = {},
+                    onPauseVideo = {},
+                    onResumeVideo = {},
+                    onScreenshotAll = {},
+                )
+            }
+        }
+        waitForIdle()
+
+        onNodeWithContentDescription("Screen of Device 1", useUnmergedTree = true).assertExists()
+        onNodeWithText("Video paused", useUnmergedTree = true).assertExists()
+        assertEquals(setOf("device-0"), polling.toSet())
+        thumbnails.close()
+        singleViewSurface.close()
     }
 
     @Test

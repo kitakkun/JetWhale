@@ -286,7 +286,7 @@ private fun DeviceTile(
                 )
             }
         }
-        TileCaption(device, thumbnail, liveness, nowMillis)
+        TileCaption(device, thumbnail, liveness, videoPaused, nowMillis)
     }
 }
 
@@ -374,7 +374,7 @@ private fun TileActions(
 }
 
 @Composable
-private fun TileCaption(device: DeviceListing, thumbnail: DeviceThumbnail, liveness: DeviceLiveness, nowMillis: Long) {
+private fun TileCaption(device: DeviceListing, thumbnail: DeviceThumbnail, liveness: DeviceLiveness, videoPaused: Boolean, nowMillis: Long) {
     Column(Modifier.fillMaxWidth().height(TILE_CAPTION_HEIGHT).padding(top = JwSpacing.small)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(JwSpacing.small)) {
             LivenessDot(liveness)
@@ -390,7 +390,7 @@ private fun TileCaption(device: DeviceListing, thumbnail: DeviceThumbnail, liven
         }
         val failure = thumbnail.state as? ThumbnailState.Failed
         JwText(
-            text = failure?.reason ?: freshness(thumbnail, nowMillis),
+            text = failure?.reason ?: freshness(thumbnail, nowMillis, videoPaused),
             style = JwTheme.textStyles.labelSmall,
             color = if (failure != null) JwTheme.colors.error else JwTheme.colors.textSecondary,
             maxLines = 1,
@@ -400,10 +400,13 @@ private fun TileCaption(device: DeviceListing, thumbnail: DeviceThumbnail, liven
     }
 }
 
-/** "Updated 3 s ago", or what the tile is waiting for. */
+/**
+ * "Updated 3 s ago", or what the tile is waiting for. A tile whose video is paused waits for nothing,
+ * and its picture may have come from the single view, with no time taken.
+ */
 @VisibleForTesting
-internal fun freshness(thumbnail: DeviceThumbnail, nowMillis: Long): String {
-    val updated = thumbnail.updatedAtMillis ?: return "Capturing…"
+internal fun freshness(thumbnail: DeviceThumbnail, nowMillis: Long, videoPaused: Boolean): String {
+    val updated = thumbnail.updatedAtMillis ?: return if (videoPaused) "Video paused" else "Capturing…"
     val seconds = ((nowMillis - updated) / 1_000).coerceAtLeast(0)
     val age = when {
         seconds < 2 -> "just now"
@@ -438,6 +441,11 @@ private val EMPTY_STATE_COMMANDS_WIDTH = 360.dp
  */
 @Composable
 internal fun DeviceGridRoot(mirror: DeviceMirror, thumbnails: DeviceThumbnails, notices: MirrorNoticeActions, onShowSingle: () -> Unit) {
+    val videoPausedDeviceIds = mirror.videoPausedDeviceIds
+    LaunchedEffect(videoPausedDeviceIds) {
+        val devicePictureCopier = DevicePictureCopier(mirror.surface, thumbnails)
+        videoPausedDeviceIds.forEach(devicePictureCopier::copySurfaceFrameToThumbnailIfMissing)
+    }
     val devices = mirror.devices
     val scope = rememberCoroutineScope()
     val recordingDeviceIds = mirror.recordingsStartedAtMillis.keys
@@ -450,7 +458,7 @@ internal fun DeviceGridRoot(mirror: DeviceMirror, thumbnails: DeviceThumbnails, 
         thumbnailOf = thumbnails::thumbnailOf,
         poll = { deviceId, heightPx -> thumbnails.keepFresh(heightPx) { mirror.devices.firstOrNull { it.id == deviceId } } },
         livenessOf = { id -> livenessOf(id, mirror, thumbnails, selectedIsStreaming = false) },
-        videoPausedDeviceIds = mirror.videoPausedDeviceIds,
+        videoPausedDeviceIds = videoPausedDeviceIds,
         onPauseVideo = mirror::pauseVideo,
         onResumeVideo = mirror::resumeVideo,
         onOpen = { deviceId ->
