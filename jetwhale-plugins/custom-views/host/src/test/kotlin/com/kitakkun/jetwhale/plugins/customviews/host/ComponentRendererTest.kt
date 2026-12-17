@@ -7,12 +7,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -20,7 +24,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import com.kitakkun.jetwhale.host.ui.JwTheme
 import com.kitakkun.jetwhale.plugins.customviews.protocol.TopicReply
 import kotlinx.serialization.json.JsonElement
@@ -29,6 +35,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -283,6 +290,48 @@ class ComponentRendererTest {
         waitForIdle()
         onNodeWithText("Cancel order").assertIsNotEnabled()
         assertEquals(emptyList(), runtime.problems.toList())
+    }
+
+    @Test
+    fun `a toolbar's title stays whole beside controls that would take every width they get`() = runComposeUiTest {
+        val controls = listOf(
+            """{"type": "Dropdown", "value": "${'$'}local.level", "options": ["debug", "info"]}""",
+            """{"type": "TextField", "value": "${'$'}local.query"}""",
+            """{"type": "Row", "children": [{"type": "TextField", "value": "${'$'}local.query"}, {"type": "Button", "label": "Go", "onClick": {"set": "query", "value": ""}}]}""",
+            """{"type": "Banner", "text": "Note"}""",
+            """{"type": "Column", "children": [{"type": "Text", "text": "Stacked"}]}""",
+            """{"type": "Toolbar", "children": [{"type": "Table", "rows": [{"id": "1"}], "columns": [{"title": "Id", "value": "${'$'}.id"}]}]}""",
+        )
+        val toolbars = controls.mapIndexed { index, control -> """{"type": "Toolbar", "title": "Title $index", "children": [$control]}""" }
+        show(json("""{"id": "v", "local": {"level": "info", "query": ""}, "root": {"type": "Column", "children": [${toolbars.joinToString()}]}}"""), components = emptyMap())
+
+        controls.indices.forEach { index -> assertFalse(onNodeWithText("Title $index").isTextCut(), "the title beside ${controls[index]} is cut") }
+        val dropdownWidth = onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList)).getUnclippedBoundsInRoot().width
+        assertTrue(dropdownWidth < 200.dp, "the dropdown is $dropdownWidth wide")
+    }
+
+    @Test
+    fun `a control in a row that would take every width it gets leaves room for the ones after it`() = runComposeUiTest {
+        show(
+            json(
+                """
+                {"id": "v", "local": {"level": "info"},
+                 "root": {"type": "Row", "children": [
+                   {"type": "Dropdown", "value": "${'$'}local.level", "options": ["debug", "info"]},
+                   {"type": "Button", "label": "Apply", "onClick": {"set": "level", "value": "info"}}
+                 ]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+
+        assertFalse(onNodeWithText("Apply").isTextCut())
+    }
+
+    private fun SemanticsNodeInteraction.isTextCut(): Boolean {
+        val layouts = mutableListOf<TextLayoutResult>()
+        fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        return layouts.single().hasVisualOverflow
     }
 
     private fun ComposeUiTest.show(view: JsonObject, components: Map<String, JsonObject>): ViewRuntime = show(view, mutableStateOf(components))
