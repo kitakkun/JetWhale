@@ -214,8 +214,9 @@ templates. A literal string that starts with `$` is written `$$…`.
 
 `visible` and `enabled` take a **condition**, and no other prop does:
 
-- a path or a literal, read by **truthiness**: `null`, `false`, `0`, `""`, `[]` and `{}` are
-  false, so is a path that resolves to nothing, and everything else is true;
+- `true` or `false`;
+- a path, read by **truthiness**: it is false when its value is `null`, `false`, `0`, `""`, `[]`
+  or `{}`, or when it resolves to nothing, and true otherwise;
 - `{ "not": <condition> }`, true when the condition is false;
 - `{ "equals": [<a>, <b>] }`, true when `a` and `b`, each a path or a literal, resolve to equal
   JSON. A side that resolves to nothing equals nothing.

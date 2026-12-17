@@ -375,6 +375,26 @@ class ComponentRendererTest {
         assertEquals(2, onAllNodesWithText(compactJson).fetchSemanticsNodes().size)
     }
 
+    @Test
+    fun `a cell of text with line breaks shows all of its lines on one line, and so does its tooltip`() = runComposeUiTest {
+        show(
+            json(
+                """
+                {"id": "v", "local": {"rows": [{"note": "first line\nsecond line\r\nthird line"}]},
+                 "root": {"type": "Table", "rows": "${'$'}local.rows", "columns": [{"title": "Note", "value": "${'$'}.note", "width": 0.05}, {"title": "Other", "value": "fits"}]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+        val oneLine = "first line second line third line"
+        assertTrue(onNodeWithText(oneLine).isTextCut())
+
+        onNodeWithText(oneLine).performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(JwTooltipDefaults.SHOW_DELAY_MILLIS * 2)
+
+        assertEquals(2, onAllNodesWithText(oneLine).fetchSemanticsNodes().size)
+    }
+
     private fun SemanticsNodeInteraction.isTextCut(): Boolean {
         val layouts = mutableListOf<TextLayoutResult>()
         fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
