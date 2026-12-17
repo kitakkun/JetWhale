@@ -355,6 +355,26 @@ class ComponentRendererTest {
         assertEquals(1, onAllNodesWithText("7").fetchSemanticsNodes().size)
     }
 
+    @Test
+    fun `a json cell shows its value on one line, and its tooltip shows all of it`() = runComposeUiTest {
+        val compactJson = """{"sku":"A-1040","qty":2,"tags":["gift","express"]}"""
+        show(
+            json(
+                """
+                {"id": "v", "local": {"rows": [{"item": $compactJson}]},
+                 "root": {"type": "Table", "rows": "${'$'}local.rows", "columns": [{"title": "Item", "value": "${'$'}.item", "format": "json", "width": 0.05}, {"title": "Note", "value": "fits"}]}}
+                """,
+            ),
+            components = emptyMap(),
+        )
+        assertTrue(onNodeWithText(compactJson).isTextCut())
+
+        onNodeWithText(compactJson).performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(JwTooltipDefaults.SHOW_DELAY_MILLIS * 2)
+
+        assertEquals(2, onAllNodesWithText(compactJson).fetchSemanticsNodes().size)
+    }
+
     private fun SemanticsNodeInteraction.isTextCut(): Boolean {
         val layouts = mutableListOf<TextLayoutResult>()
         fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)

@@ -197,7 +197,7 @@ internal class ComponentRenderer(
                 ) { row ->
                     val cell = props.scope.withItem(row).resolve(column["value"])
                     ReportWhenMissing(props.scope, "${props.at}/columns/$index/value", "value", cell)
-                    val text = formatter.format(cell.foundValue(), (column["format"] as? JsonPrimitive)?.contentOrNull)
+                    val text = formatter.formatOnOneLine(cell.foundValue(), (column["format"] as? JsonPrimitive)?.contentOrNull)
                     var isTextCut by remember { mutableStateOf(false) }
                     // JwTableCellText does not report whether it cut the text; this draws what it draws in an Ellipsis column, the only overflow a view's columns use.
                     JwTooltip(text = text.takeIf { isTextCut }) {
