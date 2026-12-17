@@ -1,6 +1,7 @@
 package com.kitakkun.jetwhale.plugins.mirror.host
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.delay
@@ -331,6 +332,19 @@ class MirrorViewingTest {
 
             surface.startStream().writeFrame(width = 4, height = 4, colorType = ColorType.BGRA_8888, write = fill(Color.GREEN))
             assertEquals(Color.GREEN, surface.drawnFrame()?.getColor(0, 0))
+            assertFalse(surface.showingKeptFrame)
+        }
+    }
+
+    @Test
+    fun `a picture held for the device on screen is not live until its stream sends a frame`() {
+        MirrorSurface().use { surface ->
+            surface.switchTo("phone")
+
+            surface.holdStillFrame("phone", ImageBitmap(width = 4, height = 4))
+            assertTrue(surface.showingKeptFrame)
+
+            surface.startStream().writeFrame(width = 4, height = 4, colorType = ColorType.BGRA_8888, write = fill(Color.GREEN))
             assertFalse(surface.showingKeptFrame)
         }
     }

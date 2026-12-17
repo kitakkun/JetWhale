@@ -61,7 +61,7 @@ internal class MirrorSurface : AutoCloseable {
     var deviceId: String? by mutableStateOf(null)
         private set
 
-    /** True while the frame on screen is the one kept from the device's last visit, not a live one. */
+    /** True while the frame on screen is not a live one: kept from the device's last visit, or held by [holdStillFrame]. */
     var showingKeptFrame: Boolean by mutableStateOf(false)
         private set
 
@@ -221,7 +221,8 @@ internal class MirrorSurface : AutoCloseable {
 
     /**
      * Holds a copy of [image] as [frameDeviceId]'s frame: shown now when it is the device on screen,
-     * else kept for its next visit like the frame of a device switched away from.
+     * as a frame that is not live until its stream sends one, else kept for its next visit like the
+     * frame of a device switched away from.
      */
     fun holdStillFrame(frameDeviceId: String, image: ImageBitmap) {
         val frame = newBitmap(image.width, image.height, ColorType.N32)
@@ -235,6 +236,7 @@ internal class MirrorSurface : AutoCloseable {
                 frameDeviceId == deviceId -> {
                     val previous = ready
                     ready = frame
+                    showingKeptFrame = true
                     frameCounter++
                     previous
                 }
