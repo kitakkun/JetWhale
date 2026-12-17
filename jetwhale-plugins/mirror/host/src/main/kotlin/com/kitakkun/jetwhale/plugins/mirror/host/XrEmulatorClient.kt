@@ -222,11 +222,13 @@ private class TimedInputEventsBody(private val events: List<TimedInputEvent>) : 
 
 /**
  * The hand events of a pinch at ([fromX], [fromY]) moved to ([toX], [toY]) over [durationMillis]: the
- * hand points at the start first, so the pinch lands on what it points at, then pinches, moves one
- * display frame at a time, and lets go at the end. A tap is a drag that does not move.
+ * hand points at the start once a display frame for [POINT_BEFORE_PINCH_DISPLAY_FRAMES] frames, so
+ * the pinch lands on what it points at, then pinches, moves one display frame at a time, and lets go
+ * at the end. A tap is a drag that does not move.
  */
 @VisibleForTesting
 internal fun xrHandDragEvents(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int): List<XrHandEvent> {
+    val pointingEvents = List(POINT_BEFORE_PINCH_DISPLAY_FRAMES) { frame -> XrHandEvent(fromX, fromY, pinching = false, afterMillis = if (frame == 0) 0L else DISPLAY_FRAME_MILLIS.toLong()) }
     val steps = maxOf(1, durationMillis / DISPLAY_FRAME_MILLIS)
     val moves = (1..steps).map { step ->
         XrHandEvent(
@@ -236,7 +238,8 @@ internal fun xrHandDragEvents(fromX: Int, fromY: Int, toX: Int, toY: Int, durati
             afterMillis = durationMillis.toLong() / steps,
         )
     }
-    return listOf(XrHandEvent(fromX, fromY, pinching = false, afterMillis = 0), XrHandEvent(fromX, fromY, pinching = true, afterMillis = POINT_BEFORE_PINCH_MILLIS)) +
+    return pointingEvents +
+        XrHandEvent(fromX, fromY, pinching = true, afterMillis = DISPLAY_FRAME_MILLIS.toLong()) +
         moves +
         XrHandEvent(toX, toY, pinching = false, afterMillis = 0)
 }
@@ -250,7 +253,12 @@ private const val GRPC_MESSAGE_PREFIX_BYTES = 5
 /** How long a tap holds its pinch: long enough for the XR input service to see it, as a click does. */
 private const val TAP_PINCH_MILLIS = 60
 
-/** How long the hand points before it pinches, so the pinch lands on what it points at. */
-private const val POINT_BEFORE_PINCH_MILLIS = 30L
+/**
+ * How many display frames the hand points before it pinches, about 100 ms. Measured after a pinch on
+ * the sky, a tap on a panel that pointed once was lost about one time in four when it pinched 30 ms
+ * later, and still about one in twenty at 100 ms or 250 ms on a busy machine; pointing again every
+ * frame for 100 ms lost none of 110.
+ */
+private const val POINT_BEFORE_PINCH_DISPLAY_FRAMES = 6
 
 private const val DISPLAY_FRAME_MILLIS = 16

@@ -11,15 +11,21 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import okhttp3.MediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.RequestBody
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
+import okio.BufferedSink
+import okio.ForwardingSink
+import okio.buffer
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -102,18 +108,35 @@ class AndroidXrControllersTest {
         assertEquals("/android.emulation.control.EmulatorController/streamInputEvent", request.path)
         assertEquals("Bearer secret", request.getHeader("authorization"))
         val events = grpcMessagesOf(request)
-        assertContentEquals(encodeXrHandEvent(840, 1472, pinching = false), events.first())
-        assertContentEquals(encodeXrHandEvent(840, 1472, pinching = true), events[1])
+        val pinchIndex = events.indexOfFirst { it.contentEquals(encodeXrHandEvent(840, 1472, pinching = true)) }
+        assertTrue(pinchIndex > 0)
+        assertTrue(events.take(pinchIndex).all { it.contentEquals(encodeXrHandEvent(840, 1472, pinching = false)) })
         assertContentEquals(encodeXrHandEvent(840, 1472, pinching = false), events.last())
     }
 
     @Test
-    fun `a swipe pinches at the start, moves the pinch to the end in steps and lets go there`() {
+    fun `a tap points the hand again in each of six frames before it pinches, so the emulator does not drop the pinch`() = runBlocking {
+        val messageFlushNanos = CopyOnWriteArrayList<Long>()
+        val flushTimingHttpClient = httpClient.newBuilder()
+            .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().post(FlushTimingRequestBody(checkNotNull(chain.request().body), messageFlushNanos)).build()) }
+            .build()
+        server.enqueue(grpcReply(ByteArray(0)))
+
+        XrEmulatorClient(serial = "emulator-5554", grpcEndpoints = EmulatorGrpcEndpoints(listOf(runningDirectory)), httpClient = flushTimingHttpClient).tap(840, 1472)
+
+        val pinchIndex = grpcMessagesOf(server.takeRequest()).indexOfFirst { it.contentEquals(encodeXrHandEvent(840, 1472, pinching = true)) }
+        assertEquals(6, pinchIndex)
+        val firstPointToPinchMillis = TimeUnit.NANOSECONDS.toMillis(messageFlushNanos[pinchIndex] - messageFlushNanos[0])
+        assertTrue(firstPointToPinchMillis >= 6 * 16, "pinched $firstPointToPinchMillis ms after pointing")
+    }
+
+    @Test
+    fun `a swipe points at the start once a frame for six frames, pinches there, moves the pinch to the end in steps and lets go there`() {
         val events = xrHandDragEvents(fromX = 800, fromY = 1600, toX = 800, toY = 1200, durationMillis = 160)
 
-        assertEquals(XrHandEvent(800, 1600, pinching = false, afterMillis = 0), events.first())
-        assertEquals(XrHandEvent(800, 1600, pinching = true, afterMillis = 30), events[1])
-        val moves = events.subList(2, events.lastIndex)
+        assertEquals(List(6) { frame -> XrHandEvent(800, 1600, pinching = false, afterMillis = if (frame == 0) 0L else 16L) }, events.take(6))
+        assertEquals(XrHandEvent(800, 1600, pinching = true, afterMillis = 16), events[6])
+        val moves = events.subList(7, events.lastIndex)
         assertEquals(10, moves.size)
         assertTrue(moves.all { it.pinching && it.x == 800 })
         assertEquals(moves.map(XrHandEvent::y).sortedDescending(), moves.map(XrHandEvent::y))
@@ -405,6 +428,24 @@ private class AnswerHoldingDispatcher(private val answerOf: (callIndex: Int) -> 
     fun releaseAnswer(callIndex: Int) = answersReleased[callIndex].countDown()
 
     fun releaseAllAnswers() = answersReleased.forEach(CountDownLatch::countDown)
+}
+
+/** [body], noting the time of each flush of it; an input stream flushes once per message. */
+private class FlushTimingRequestBody(private val body: RequestBody, private val flushNanos: MutableList<Long>) : RequestBody() {
+    override fun contentType(): MediaType? = body.contentType()
+
+    override fun isOneShot(): Boolean = body.isOneShot()
+
+    override fun writeTo(sink: BufferedSink) {
+        val flushTimingSink = object : ForwardingSink(sink) {
+            override fun flush() {
+                flushNanos += System.nanoTime()
+                super.flush()
+            }
+        }.buffer()
+        body.writeTo(flushTimingSink)
+        flushTimingSink.emit()
+    }
 }
 
 /** A controller that is never asked to run adb: every adb call would fail on the missing executable. */
