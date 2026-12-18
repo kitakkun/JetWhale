@@ -76,8 +76,8 @@ internal class ComposeViewportNodeSource(
      * holds them across suspensions, as a long click holds the button down.
      */
     override suspend fun performAction(request: PerformNodeAction): NodeActionResult = actionMutex.withLock {
-        // Until Compose writes the DOM again, a node sits where it was before the last action, and
-        // until an earlier scroll ends, Compose hands every wheel event to the scrollable it moved.
+        // A node keeps its old place in the DOM until Compose writes it again, and until an earlier
+        // scroll ends Compose hands every wheel event to the scrollable it moved.
         if (request.action in ACTIONS_AIMED_BY_NODE_BOUNDS) changeWatcher.awaitSettled()
         if (!accessibilityDom.isConnected) return NodeActionResult(performed = false, message = VIEWPORT_GONE)
         val element = elementIds.elementOf(request.nodeId)
