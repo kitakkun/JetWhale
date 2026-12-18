@@ -16,13 +16,17 @@ import kotlin.time.Duration
  * accessibility DOM, so a capture never reports it.
  *
  * The invariant it holds is that a box on screen is in the right place. Compose moves a node by
- * rewriting the accessibility DOM, so the box is placed again on every rewrite, and taken down once
- * none of its node can be seen.
+ * rewriting the accessibility DOM, and an embedded HTML element moves with what changes or scrolls
+ * in [htmlInteropContainer], so the box is placed again on each of those, and taken down once none
+ * of its node can be seen.
  */
-internal class NodeHighlightOverlay(private val accessibilityDom: AccessibilityDom) {
+internal class NodeHighlightOverlay(
+    private val accessibilityDom: AccessibilityDom,
+    private val htmlInteropContainer: HtmlInteropContainer?,
+) {
     private var box: HTMLElement? = null
     private var resolvePosition: (() -> HighlightedNodePosition)? = null
-    private var watch: AutoCloseable? = null
+    private var watches: List<AutoCloseable> = emptyList()
     private var expiryTimeoutId: Int? = null
 
     /**
@@ -36,7 +40,10 @@ internal class NodeHighlightOverlay(private val accessibilityDom: AccessibilityD
             val created = document.createElement("div") as HTMLElement
             created.style.cssText = BOX_STYLE
             accessibilityDom.canvasContainer?.appendChild(created)
-            watch = accessibilityDom.watchChanges(::moveToCurrentPosition)
+            watches = listOfNotNull(
+                accessibilityDom.watchChanges(::moveToCurrentPosition),
+                htmlInteropContainer?.watchChangesAndScrolls(::moveToCurrentPosition),
+            )
             box = created
         }
         this.resolvePosition = resolvePosition
@@ -56,8 +63,8 @@ internal class NodeHighlightOverlay(private val accessibilityDom: AccessibilityD
     fun clear() {
         expiryTimeoutId?.let(window::clearTimeout)
         expiryTimeoutId = null
-        watch?.close()
-        watch = null
+        watches.forEach(AutoCloseable::close)
+        watches = emptyList()
         box?.remove()
         box = null
         resolvePosition = null
@@ -84,13 +91,17 @@ internal class NodeHighlightOverlay(private val accessibilityDom: AccessibilityD
 
 /** Where the node a [NodeHighlightOverlay] points at is now. */
 internal sealed class HighlightedNodePosition {
-    /** The node has left the accessibility DOM. */
+    /** The node has left the accessibility DOM, or the HTML element it stands for has left the page. */
     internal data object Gone : HighlightedNodePosition()
 
-    /** The node is in the accessibility DOM, but none of it can be seen on screen. */
+    /** The node is still in the page, but none of it can be seen on screen. */
     internal data object Invisible : HighlightedNodePosition()
 
-    /** Some of the node can be seen; the box covers the whole of [boundsInComposition], which the page clips as it clips the canvas. */
+    /**
+     * Some of the node can be seen, and the box covers [boundsInComposition]. For a Compose node that
+     * is the whole node, which the page clips as it clips the canvas; for an HTML element it is the
+     * part that shows, since what clips an embedded element does not clip the box.
+     */
     internal data class Visible(val boundsInComposition: NodeBounds) : HighlightedNodePosition()
 }
 
