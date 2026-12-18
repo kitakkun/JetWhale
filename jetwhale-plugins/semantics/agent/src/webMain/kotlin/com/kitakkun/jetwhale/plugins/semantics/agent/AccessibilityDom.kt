@@ -4,6 +4,8 @@ import com.kitakkun.jetwhale.plugins.semantics.protocol.NodeBounds
 import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.MutationObserver
+import org.w3c.dom.events.MouseEvent
+import org.w3c.dom.events.MouseEventInit
 
 /**
  * The accessibility DOM of one `ComposeViewport`: the `#cmp_a11y_root` element Compose keeps in the
@@ -34,6 +36,16 @@ internal class AccessibilityDom(private val accessibilityRoot: HTMLElement) {
         val observer = MutationObserver { _, _ -> onChange() }
         observer.observe(accessibilityRoot, subtreeMutationObserverInit(includeAttributeAndTextChanges = true))
         return AutoCloseable(observer::disconnect)
+    }
+
+    /**
+     * Runs the click listener Compose put on [element], and only that one. The click does not bubble:
+     * Compose nests the elements as it nests the nodes and puts a click listener on every clickable
+     * one, so a bubbling click, as `HTMLElement.click()` sends, would also run the `OnClick` of every
+     * clickable node around this one.
+     */
+    fun dispatchNonBubblingClick(element: HTMLElement) {
+        element.dispatchEvent(MouseEvent("click", MouseEventInit(bubbles = false, cancelable = true)))
     }
 
     /** Where [element]'s node sits in the composition, in CSS pixels, or `null` when the DOM has no root element. */
