@@ -50,10 +50,10 @@ class DeviceMirrorVideoPauseTest {
     fun `pausing the mirrored device's video closes its stream and opens none while it stays paused`() = runBlocking {
         val controller = HeldOpenEmulator()
         mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("emulator-5556", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5556"), "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
         withTimeout(EXPECTED_STREAM_EVENT_TIMEOUT_MILLIS) { controller.firstOpened.await() }
 
-        mirror.pauseVideo("emulator-5556")
+        mirror.pauseVideo(MirrorDeviceId("emulator-5556"))
         Snapshot.sendApplyNotifications()
 
         withTimeout(EXPECTED_STREAM_EVENT_TIMEOUT_MILLIS) { controller.firstClosed.await() }
@@ -67,13 +67,13 @@ class DeviceMirrorVideoPauseTest {
     fun `resuming the mirrored device's video opens a new stream`() = runBlocking {
         val controller = HeldOpenEmulator()
         mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("emulator-5556", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5556"), "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
         withTimeout(EXPECTED_STREAM_EVENT_TIMEOUT_MILLIS) { controller.firstOpened.await() }
-        mirror.pauseVideo("emulator-5556")
+        mirror.pauseVideo(MirrorDeviceId("emulator-5556"))
         Snapshot.sendApplyNotifications()
         withTimeout(EXPECTED_STREAM_EVENT_TIMEOUT_MILLIS) { controller.firstClosed.await() }
 
-        mirror.resumeVideo("emulator-5556")
+        mirror.resumeVideo(MirrorDeviceId("emulator-5556"))
         Snapshot.sendApplyNotifications()
 
         withTimeout(EXPECTED_STREAM_EVENT_TIMEOUT_MILLIS) { controller.reopened.await() }
@@ -84,10 +84,10 @@ class DeviceMirrorVideoPauseTest {
     fun `pausing another device's video leaves the mirrored device's stream open`() = runBlocking {
         val controller = HeldOpenEmulator()
         mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("emulator-5556", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5556"), "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
         withTimeout(EXPECTED_STREAM_EVENT_TIMEOUT_MILLIS) { controller.firstOpened.await() }
 
-        mirror.pauseVideo("emulator-5558")
+        mirror.pauseVideo(MirrorDeviceId("emulator-5558"))
         Snapshot.sendApplyNotifications()
 
         val closed = withTimeoutOrNull(STREAM_CLOSE_OR_REOPEN_TIMEOUT_MILLIS) { controller.firstClosed.await() }
@@ -99,7 +99,7 @@ class DeviceMirrorVideoPauseTest {
     @Test
     fun `a device paused in the grid before the single view showed it opens there on the grid's picture, with no stream`() = runBlocking {
         val controller = HeldOpenEmulator()
-        val device = MirrorDevice(DeviceListing("emulator-5556", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)
+        val device = MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5556"), "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)
         DeviceThumbnails(refreshIntervalMillis = 1L, maxConcurrentCaptures = 1, decodeDispatcher = Dispatchers.Default, clock = Clock.System).use { thumbnails ->
             var captured = false
             thumbnails.keepFresh(heightPx = 40) { device.takeUnless { captured }.also { captured = true } }

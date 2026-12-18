@@ -34,13 +34,13 @@ class MirrorVideoTest {
     @Test
     fun `a look around that comes back to where it started turns the view back to nothing and does not tap`() = runComposeUiTest {
         val surface = MirrorSurface().apply {
-            switchTo("xr")
+            switchTo(MirrorDeviceId("xr"))
             startStream().writeFrame(width = FRAME_WIDTH, height = FRAME_HEIGHT, colorType = ColorType.BGRA_8888) { true }
         }
         var taps = 0
         val dragParts = mutableListOf<Pair<Offset, Offset>>()
         setContent {
-            MirrorVideo(surface, deviceId = "xr", interactive = true, onTap = { _, _ -> taps++ }, onSwipe = { _, _, _, _ -> }, onLookAround = { from, to -> dragParts += from to to }, modifier = Modifier.size(SCENE_WIDTH.dp, SCENE_HEIGHT.dp).testTag(VIDEO_TAG))
+            MirrorVideo(surface, deviceId = MirrorDeviceId("xr"), interactive = true, onTap = { _, _ -> taps++ }, onSwipe = { _, _, _, _ -> }, onLookAround = { from, to -> dragParts += from to to }, modifier = Modifier.size(SCENE_WIDTH.dp, SCENE_HEIGHT.dp).testTag(VIDEO_TAG))
         }
 
         onNodeWithTag(VIDEO_TAG).performTouchInput {
@@ -89,12 +89,12 @@ private class VideoScene : AutoCloseable {
         Box(Modifier.fillMaxSize().clip(RectangleShape)) {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxWidth().height(SIBLING_HEIGHT.dp).drawBehind { siblingDraws++ })
-                MirrorVideo(surface, deviceId = "pixel", interactive = false, onTap = { _, _ -> }, onSwipe = { _, _, _, _ -> }, onLookAround = null, modifier = Modifier.fillMaxSize())
+                MirrorVideo(surface, deviceId = MirrorDeviceId("pixel"), interactive = false, onTap = { _, _ -> }, onSwipe = { _, _, _, _ -> }, onLookAround = null, modifier = Modifier.fillMaxSize())
             }
         }
     }
     private val frames = surface.run {
-        switchTo("pixel")
+        switchTo(MirrorDeviceId("pixel"))
         startStream()
     }
     private var renders = 0L

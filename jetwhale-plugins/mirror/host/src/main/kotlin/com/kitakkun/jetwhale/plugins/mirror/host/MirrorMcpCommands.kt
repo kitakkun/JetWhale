@@ -12,12 +12,12 @@ internal const val DEVICE_ID_DESCRIPTION = "Device id from $TOOL_PREFIX.listDevi
 
 /** What the MCP commands can see and do; [DeviceMirror] is the real one. */
 internal interface MirrorDevices {
-    val selectedId: String?
+    val selectedId: MirrorDeviceId?
 
     suspend fun refresh(): List<MirrorDevice>
 
     /** The device [deviceId] names, or the selected one when it is null. */
-    fun resolve(deviceId: String?): MirrorDevice
+    fun resolve(deviceId: MirrorDeviceId?): MirrorDevice
 
     /** Saves a screenshot of [device] into the captures. */
     suspend fun saveScreenshot(device: MirrorDevice): Capture
@@ -28,18 +28,18 @@ internal interface MirrorDevices {
      * Starts recording each of [deviceIds] at once, or, when it is null, every device that can record
      * and is not recording yet. A device that fails to start leaves the others recording.
      */
-    suspend fun startRecordings(deviceIds: List<String>?): List<RecordingResult>
+    suspend fun startRecordings(deviceIds: List<MirrorDeviceId>?): List<RecordingResult>
 
     /**
      * Stops [deviceId]'s recording and adds it to the captures. Null stops the one recording running,
      * and is refused while several run.
      */
-    suspend fun stopRecording(deviceId: String?): Capture
+    suspend fun stopRecording(deviceId: MirrorDeviceId?): Capture
 
     /** Stops each of [deviceIds]' recordings at once, or every running one when it is null. */
-    suspend fun stopRecordings(deviceIds: List<String>?): List<RecordingResult>
+    suspend fun stopRecordings(deviceIds: List<MirrorDeviceId>?): List<RecordingResult>
 
-    fun listCaptures(deviceId: String?, kind: CaptureKind?, sinceEpochMillis: Long?): List<Capture>
+    fun listCaptures(deviceId: MirrorDeviceId?, kind: CaptureKind?, sinceEpochMillis: Long?): List<Capture>
 }
 
 internal fun okJson(): String = buildJsonObject { put("ok", true) }.toString()

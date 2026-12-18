@@ -39,8 +39,8 @@ internal enum class DeviceLiveness(val tone: JwTone, val description: String) {
 internal fun DevicePicker(
     devices: List<DeviceListing>,
     selected: DeviceListing?,
-    livenessOf: (String) -> DeviceLiveness,
-    onSelect: (String) -> Unit,
+    livenessOf: (MirrorDeviceId) -> DeviceLiveness,
+    onSelect: (MirrorDeviceId) -> Unit,
     onShowAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {

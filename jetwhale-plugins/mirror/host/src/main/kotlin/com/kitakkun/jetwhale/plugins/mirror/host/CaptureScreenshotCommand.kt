@@ -18,7 +18,7 @@ internal class CaptureScreenshotCommand(
     private val deviceId by stringOrNull(DEVICE_ID_DESCRIPTION)
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): String = markingAiOperationOn(MirrorUiTarget.ScreenshotButton) {
-        val device = deviceOperation { mirror.resolve(arguments[deviceId]) }
+        val device = deviceOperation { mirror.resolve(arguments[deviceId]?.let(::MirrorDeviceId)) }
         val capture = deviceOperation { mirror.saveScreenshot(device) }
         buildJsonObject {
             put("path", capture.file.absolutePath)

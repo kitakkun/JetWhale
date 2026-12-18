@@ -129,7 +129,7 @@ class DeviceMirrorStreamingTest {
     @Test
     fun `switching away from a device whose stream fails to read as it closes ends its session quietly`() = runBlocking {
         val controller = ClosingStream()
-        val streaming = MirrorDevice(DeviceListing("emulator-5556", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)
+        val streaming = MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5556"), "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)
         val ended = CompletableDeferred<Throwable?>()
         val session = scope.launch { mirror.mirror(streaming) }
         session.invokeOnCompletion(ended::complete)
@@ -145,7 +145,7 @@ class DeviceMirrorStreamingTest {
     fun `a simulator's whole images map taps through their own size and are not reopened for a resized view`() = runBlocking {
         val controller = WholeImagesSimulator()
         mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("sim-1", "iPhone 17", DeviceKind.IosSimulator, osVersion = "iOS 26.2"), controller)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("sim-1"), "iPhone 17", DeviceKind.IosSimulator, osVersion = "iOS 26.2"), controller)) }
         withTimeout(STREAM_END_TIMEOUT_MILLIS) { controller.imageShown.await() }
 
         mirror.surface.viewSize = IntSize(270, 600)
@@ -160,7 +160,7 @@ class DeviceMirrorStreamingTest {
     @Test
     fun `a stream that ends without a resize lets the mirror move on`() = runBlocking {
         val controller = EndingStream(power = null)
-        val streaming = MirrorDevice(DeviceListing("emulator-5556", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)
+        val streaming = MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5556"), "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)
         val session = scope.launch { mirror.mirror(streaming) }
 
         withTimeout(STREAM_END_TIMEOUT_MILLIS) { controller.reopened.await() }
@@ -170,7 +170,7 @@ class DeviceMirrorStreamingTest {
     @Test
     fun `a stream opened before its view is laid out waits for the view instead of asking for the full screen`() = runBlocking {
         val controller = EndingStream(power = null)
-        val streaming = MirrorDevice(DeviceListing("emulator-5556", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)
+        val streaming = MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5556"), "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)
         val session = scope.launch { mirror.mirror(streaming) }
         withTimeout(STREAM_END_TIMEOUT_MILLIS) { controller.screenSizeRead.await() }
         mirror.surface.viewSize = IntSize(540, 1200)
@@ -184,7 +184,7 @@ class DeviceMirrorStreamingTest {
     @Test
     fun `an emulator's own stream is shown as it arrives with no screenshot patching a still screen`() = runBlocking {
         val controller = StillEmulator()
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("emulator-5556", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5556"), "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
 
         val screenshot = withTimeoutOrNull(STILL_SCREEN_PATCH_WINDOW_MILLIS) { controller.screenshotTaken.await() }
         session.cancel()
@@ -196,7 +196,7 @@ class DeviceMirrorStreamingTest {
     fun `a mirrored Android device whose screen is off says so until mirroring stops`() = runBlocking {
         val asleep = ScreenPower(awake = false, locked = true)
         val controller = EndingStream(power = asleep)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("emulator-5556", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5556"), "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
 
         withTimeout(STREAM_END_TIMEOUT_MILLIS) { controller.readTwice.await() }
         val whileMirroring = mirror.screenPower
@@ -211,7 +211,7 @@ class DeviceMirrorStreamingTest {
     fun `a foldable that folds while mirrored is streamed again at its new screen size`() = runBlocking {
         val controller = FoldingEmulator(stateNow = { mirror.state })
         mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("emulator-5556", "Pixel Fold", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5556"), "Pixel Fold", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
 
         withTimeout(SCREEN_CHANGE_TIMEOUT_MILLIS) { controller.reopenedStreamRead.await() }
         val deviceSize = mirror.surface.deviceSize
@@ -224,7 +224,7 @@ class DeviceMirrorStreamingTest {
     fun `a stream that ends is followed by the next without a connecting screen`() = runBlocking<Unit> {
         val controller = FoldingEmulator(stateNow = { mirror.state })
         mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("emulator-5556", "Pixel Fold", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5556"), "Pixel Fold", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
 
         val stateWhenReopened = withTimeout(SCREEN_CHANGE_TIMEOUT_MILLIS) { controller.reopened.await() }
         session.cancel()
@@ -238,10 +238,10 @@ class DeviceMirrorStreamingTest {
         val turned = Surface.makeRasterN32Premul(20, 10).use { surface -> surface.makeImageSnapshot().use { checkNotNull(it.encodeToData(EncodedImageFormat.PNG)).bytes } }
         val controller = ScreenrecordDevice(fakeFfmpeg.path, sent = ByteArray(4_096), screenshot = turned)
         mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("device-1", "Pixel Fold", DeviceKind.AndroidDevice, osVersion = null), controller)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("device-1"), "Pixel Fold", DeviceKind.AndroidDevice, osVersion = null), controller)) }
 
         withTimeout(STREAM_END_TIMEOUT_MILLIS) { controller.reopened.await() }
-        val shown = mirror.surface.newestFramePng("device-1")
+        val shown = mirror.surface.newestFramePng(MirrorDeviceId("device-1"))
         session.cancel()
 
         assertNull(shown)
@@ -252,7 +252,7 @@ class DeviceMirrorStreamingTest {
         assumeShellScriptsLaunch()
         val controller = ScreenrecordDevice(fakeFfmpeg.path, sent = ByteArray(0), screenshot = null)
         mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("device-1", "Pixel Fold", DeviceKind.AndroidDevice, osVersion = null), controller)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("device-1"), "Pixel Fold", DeviceKind.AndroidDevice, osVersion = null), controller)) }
 
         withTimeout(SILENT_STREAM_TIMEOUT_MILLIS) { controller.polled.await() }
         val state = mirror.state
@@ -266,7 +266,7 @@ class DeviceMirrorStreamingTest {
         assumeShellScriptsLaunch()
         val controller = ScreenrecordDevice(fakeFfmpeg.path, sent = ByteArray(0), screenshot = null)
         mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("device-1", "Pixel Fold", DeviceKind.AndroidDevice, osVersion = null), controller)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("device-1"), "Pixel Fold", DeviceKind.AndroidDevice, osVersion = null), controller)) }
 
         withTimeout(SILENT_STREAM_TIMEOUT_MILLIS) { controller.polled.await() }
         val deviceSize = mirror.surface.deviceSize
@@ -279,7 +279,7 @@ class DeviceMirrorStreamingTest {
     fun `a device on screenshots tries its stream again without leaving them for a connecting screen`() = runBlocking<Unit> {
         val controller = FlakyStreamDevice(stateNow = { mirror.state })
         mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("emulator-5556", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5556"), "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
 
         val stateWhenTriedAgain = withTimeout(STREAM_RETRY_TIMEOUT_MILLIS) { controller.triedAgain.await() }
         session.cancel()
@@ -292,7 +292,7 @@ class DeviceMirrorStreamingTest {
         assumeShellScriptsLaunch()
         val controller = ScreenrecordDevice(fakeFfmpeg.path, sent = ByteArray(4_096), screenshot = null)
         mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("device-1", "Pixel Fold", DeviceKind.AndroidDevice, osVersion = null), controller)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("device-1"), "Pixel Fold", DeviceKind.AndroidDevice, osVersion = null), controller)) }
 
         val polled = withTimeoutOrNull(SILENT_STREAM_TIMEOUT_MILLIS) { controller.polled.await() }
         val state = mirror.state
@@ -308,7 +308,7 @@ class DeviceMirrorStreamingTest {
         val warning = "[Warning] Multiple displays were found, but no display id was specified!".encodeToByteArray()
         val controller = ScreenrecordDevice(fakeFfmpeg.path, sent = ByteArray(0), screenshot = warning)
         mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("device-1", "Pixel Fold", DeviceKind.AndroidDevice, osVersion = null), controller)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("device-1"), "Pixel Fold", DeviceKind.AndroidDevice, osVersion = null), controller)) }
 
         withTimeout(SILENT_STREAM_TIMEOUT_MILLIS) { controller.polledAgain.await() }
         val state = mirror.state
@@ -334,7 +334,7 @@ class DeviceMirrorStreamingTest {
         }
         val simulator = IosSimulatorDeviceController(udid = "SIM-1", iosMajorVersion = 26, xcrunPath = fakeXcrun.path, xcTestRunnerClient = XcTestRunnerClient(runners))
         mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("SIM-1", "iPhone 17", DeviceKind.IosSimulator, osVersion = "iOS 26.2"), simulator)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("SIM-1"), "iPhone 17", DeviceKind.IosSimulator, osVersion = "iOS 26.2"), simulator)) }
         withTimeout(STREAM_END_TIMEOUT_MILLIS) { while (mirror.state != MirrorState.Polling(reason)) delay(MIRROR_STATE_POLL_MILLIS) }
         assertEquals(reason, simulator.capabilities.inputRefusal)
         runners.startFailure = null
@@ -356,7 +356,7 @@ class DeviceMirrorStreamingTest {
         val runners = FakeXcTestRunners().apply { startFailure = reason }
         val simulator = IosSimulatorDeviceController(udid = "SIM-1", iosMajorVersion = 26, xcrunPath = fakeXcrun.path, xcTestRunnerClient = XcTestRunnerClient(runners))
         mirror.surface.viewSize = IntSize(540, 1200)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("SIM-1", "iPhone 17", DeviceKind.IosSimulator, osVersion = "iOS 26.2"), simulator)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("SIM-1"), "iPhone 17", DeviceKind.IosSimulator, osVersion = "iOS 26.2"), simulator)) }
         withTimeout(STREAM_END_TIMEOUT_MILLIS) { while (mirror.state != MirrorState.Polling(reason)) delay(MIRROR_STATE_POLL_MILLIS) }
         assertEquals(reason, simulator.capabilities.inputRefusal)
 
@@ -368,7 +368,7 @@ class DeviceMirrorStreamingTest {
     @Test
     fun `a device without screen power is never asked for it`() = runBlocking {
         val controller = EndingStream(power = null)
-        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing("emulator-5558", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
+        val session = scope.launch { mirror.mirror(MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5558"), "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), controller)) }
 
         withTimeout(STREAM_END_TIMEOUT_MILLIS) { controller.reopened.await() }
         session.cancel()

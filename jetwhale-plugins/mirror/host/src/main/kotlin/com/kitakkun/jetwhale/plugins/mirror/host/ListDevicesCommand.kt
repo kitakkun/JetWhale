@@ -29,7 +29,7 @@ internal class ListDevicesCommand(
                 devices.forEach { device ->
                     val capabilities = device.controller.capabilities
                     addJsonObject {
-                        put("deviceId", device.id)
+                        put("deviceId", device.id.value)
                         put("name", device.name)
                         put("platform", device.kind.platform.label)
                         put("kind", device.kind.label)

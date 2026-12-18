@@ -26,7 +26,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class MirrorNoticeTest {
     private val folder: File = Files.createTempDirectory("mirror-notices").toFile()
-    private val capture = Capture(File(folder, "125424-screenshot.png").apply { writeText("png") }, info("emulator-5554", "Pixel 9"))
+    private val capture = Capture(File(folder, "125424-screenshot.png").apply { writeText("png") }, info(MirrorDeviceId("emulator-5554"), "Pixel 9"))
 
     @Test
     fun `a saved screenshot offers to open or copy that capture`() {
@@ -47,22 +47,22 @@ class MirrorNoticeTest {
 
     @Test
     fun `a partial failure stays, says why, and retries only the devices that failed`() {
-        val failed = ScreenshotResult.Failed(deviceId = "00008110-DEVICE", deviceName = "iPhone 13", reason = "the device is locked")
+        val failed = ScreenshotResult.Failed(deviceId = MirrorDeviceId("00008110-DEVICE"), deviceName = "iPhone 13", reason = "the device is locked")
 
         val notice = MirrorNotice.screenshotsSaved(listOf(ScreenshotResult.Saved(capture), failed))
 
         assertEquals("Saved 1 of 2 screenshots", notice.message)
         assertTrue(notice.isError)
-        assertEquals(listOf(NoticeAction.OpenCaptures, NoticeAction.RetryScreenshots(listOf("00008110-DEVICE"))), notice.actions)
+        assertEquals(listOf(NoticeAction.OpenCaptures, NoticeAction.RetryScreenshots(listOf(MirrorDeviceId("00008110-DEVICE")))), notice.actions)
         assertEquals(listOf("iPhone 13: the device is locked"), notice.details)
     }
 
     @Test
     fun `a single failed screenshot names the device and retries it`() {
-        val notice = MirrorNotice.screenshotsSaved(listOf(ScreenshotResult.Failed(deviceId = "emulator-5554", deviceName = "Pixel 9", reason = "adb is gone")))
+        val notice = MirrorNotice.screenshotsSaved(listOf(ScreenshotResult.Failed(deviceId = MirrorDeviceId("emulator-5554"), deviceName = "Pixel 9", reason = "adb is gone")))
 
         assertEquals("Could not save a screenshot of Pixel 9: adb is gone", notice.message)
-        assertEquals(listOf<NoticeAction>(NoticeAction.RetryScreenshots(listOf("emulator-5554"))), notice.actions)
+        assertEquals(listOf<NoticeAction>(NoticeAction.RetryScreenshots(listOf(MirrorDeviceId("emulator-5554")))), notice.actions)
     }
 
     @Test
@@ -123,25 +123,25 @@ class MirrorNoticeTest {
 
     @Test
     fun `open goes to the panel for a connected device, to the folder otherwise, and nowhere once the file is gone`() {
-        assertEquals(CaptureDestination.Panel, destinationOf(capture, connectedDeviceIds = setOf("emulator-5554")))
+        assertEquals(CaptureDestination.Panel, destinationOf(capture, connectedDeviceIds = setOf(MirrorDeviceId("emulator-5554"))))
         assertEquals(CaptureDestination.Folder, destinationOf(capture, connectedDeviceIds = emptySet()))
 
         val gone = capture.copy(file = File(folder, "deleted.png"))
-        assertEquals(CaptureDestination.Missing, destinationOf(gone, connectedDeviceIds = setOf("emulator-5554")))
+        assertEquals(CaptureDestination.Missing, destinationOf(gone, connectedDeviceIds = setOf(MirrorDeviceId("emulator-5554"))))
     }
 
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun `the notice's buttons open, dismiss, and show the reasons`() = runComposeUiTest {
         val notice = MirrorNotice.screenshotsSaved(
-            listOf(ScreenshotResult.Saved(capture), ScreenshotResult.Failed(deviceId = "00008110-DEVICE", deviceName = "iPhone 13", reason = "the device is locked")),
+            listOf(ScreenshotResult.Saved(capture), ScreenshotResult.Failed(deviceId = MirrorDeviceId("00008110-DEVICE"), deviceName = "iPhone 13", reason = "the device is locked")),
         )
         val recorded = RecordingNotices(notice)
         setContent { JwTheme(darkTheme = true) { MirrorNoticeHost(recorded) } }
 
         onNodeWithText("Open Captures").performClick()
         onNodeWithText("Retry").performClick()
-        assertEquals(listOf(NoticeAction.OpenCaptures, NoticeAction.RetryScreenshots(listOf("00008110-DEVICE"))), recorded.performed)
+        assertEquals(listOf(NoticeAction.OpenCaptures, NoticeAction.RetryScreenshots(listOf(MirrorDeviceId("00008110-DEVICE")))), recorded.performed)
 
         onNodeWithText("Details").performClick()
         onNodeWithText("iPhone 13: the device is locked").assertExists()
@@ -189,7 +189,7 @@ private class RecordingNotices(override val notice: MirrorNotice) : MirrorNotice
     override fun hold(held: Boolean) = Unit
 }
 
-private fun info(deviceId: String, deviceName: String) = CaptureInfo(
+private fun info(deviceId: MirrorDeviceId, deviceName: String) = CaptureInfo(
     deviceId = deviceId,
     deviceName = deviceName,
     platform = "Android",

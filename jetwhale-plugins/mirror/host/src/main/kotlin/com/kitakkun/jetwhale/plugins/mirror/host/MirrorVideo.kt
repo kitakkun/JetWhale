@@ -39,7 +39,7 @@ import java.awt.Cursor
 @Composable
 internal fun MirrorVideo(
     surface: MirrorSurface,
-    deviceId: String,
+    deviceId: MirrorDeviceId,
     interactive: Boolean,
     onTap: (x: Int, y: Int) -> Unit,
     onSwipe: (fromX: Int, fromY: Int, toX: Int, toY: Int) -> Unit,

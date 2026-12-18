@@ -69,16 +69,16 @@ internal class DeviceThumbnails(
 ) : AutoCloseable {
     private val permits = Semaphore(maxConcurrentCaptures)
 
-    private val deviceLocks = ConcurrentHashMap<String, Mutex>()
+    private val deviceLocks = ConcurrentHashMap<MirrorDeviceId, Mutex>()
     private val lock = Any()
-    private val previous = HashMap<String, ImageBitmap>()
+    private val previous = HashMap<MirrorDeviceId, ImageBitmap>()
     private var closed = false
 
-    private var retained: Set<String>? = null
+    private var retained: Set<MirrorDeviceId>? = null
 
-    private val thumbnails = mutableStateMapOf<String, DeviceThumbnail>()
+    private val thumbnails = mutableStateMapOf<MirrorDeviceId, DeviceThumbnail>()
 
-    fun thumbnailOf(deviceId: String): DeviceThumbnail = thumbnails[deviceId] ?: DeviceThumbnail(image = null, updatedAtMillis = null, state = ThumbnailState.Loading)
+    fun thumbnailOf(deviceId: MirrorDeviceId): DeviceThumbnail = thumbnails[deviceId] ?: DeviceThumbnail(image = null, updatedAtMillis = null, state = ThumbnailState.Loading)
 
     /**
      * Captures [device] every [refreshIntervalMillis] until cancelled or until [device] returns
@@ -100,16 +100,16 @@ internal class DeviceThumbnails(
      */
     // The device's lock is taken first, so a capture queued behind another of the same device holds
     // no global permit while it waits.
-    suspend fun <T> withCapturePermit(deviceId: String, capture: suspend () -> T): T = deviceLocks.getOrPut(deviceId, ::Mutex).withLock { permits.withPermit { capture() } }
+    suspend fun <T> withCapturePermit(deviceId: MirrorDeviceId, capture: suspend () -> T): T = deviceLocks.getOrPut(deviceId, ::Mutex).withLock { permits.withPermit { capture() } }
 
     /**
      * Shows [image] as [deviceId]'s picture until a capture replaces it, with no time taken, since it
      * comes from elsewhere. The thumbnails own [image] from now on.
      */
-    fun holdStillImage(deviceId: String, image: ImageBitmap) = replaceThumbnailImage(deviceId, image, updatedAtMillis = null)
+    fun holdStillImage(deviceId: MirrorDeviceId, image: ImageBitmap) = replaceThumbnailImage(deviceId, image, updatedAtMillis = null)
 
     /** Drops the images of devices that are gone. */
-    fun retainOnly(deviceIds: Set<String>) {
+    fun retainOnly(deviceIds: Set<MirrorDeviceId>) {
         val gone = synchronized(lock) {
             retained = deviceIds
             val ids = thumbnails.keys - deviceIds
@@ -156,7 +156,7 @@ internal class DeviceThumbnails(
         }
     }
 
-    private fun replaceThumbnailImage(deviceId: String, image: ImageBitmap, updatedAtMillis: Long?) {
+    private fun replaceThumbnailImage(deviceId: MirrorDeviceId, image: ImageBitmap, updatedAtMillis: Long?) {
         val dropped = synchronized(lock) {
             if (!accepts(deviceId)) return closeImage(image)
             val shown = thumbnails[deviceId]?.image
@@ -166,7 +166,7 @@ internal class DeviceThumbnails(
         dropped?.let(::closeImage)
     }
 
-    private fun accepts(deviceId: String): Boolean = !closed && retained?.contains(deviceId) != false
+    private fun accepts(deviceId: MirrorDeviceId): Boolean = !closed && retained?.contains(deviceId) != false
 
     private suspend fun shrink(png: ByteArray, heightPx: Int): ImageBitmap? = withContext(decodeDispatcher) {
         val decoded = try {
