@@ -33,6 +33,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeViewport
 import androidx.compose.ui.window.Dialog
@@ -454,6 +456,24 @@ class WebSemanticsProbeTest {
 
         assertEquals("clicks=0 long=1", textAfterCancel)
         assertEquals("clicks=0 long=2", textAfterNextLongClick)
+    }
+
+    @Test
+    fun `SetText reaches an empty field whose caret sits at its right edge`() = runTestInRealTime {
+        val container = renderViewport(isA11YEnabled = true) {
+            val fieldState = rememberTextFieldState("")
+            Column {
+                BasicTextField(fieldState, Modifier.size(100.dp, 40.dp).testTag("field"), textStyle = TextStyle(textAlign = TextAlign.End))
+                BasicText("value=${fieldState.text}", Modifier.testTag("value"))
+            }
+        }
+        probe = installJetWhaleSemanticsProbe()
+        val field = captureOnceTaggedNodeWritten(container, testTag = "field").nodeWithTag("field")
+
+        val result = typeText(nodeId = field.id, action = NodeAction.SetText, text = "new")
+
+        assertTrue(result.performed, result.message)
+        assertEquals("value=new", viewportSource().capture(NodeTreeCaptureOptions()).nodeWithTag("value").text)
     }
 
     @Test

@@ -63,8 +63,10 @@ internal class FieldTextInput(private val accessibilityDom: AccessibilityDom, pr
             val input = focusedFieldInput()
             val inputBounds = focusedFieldInputBounds()
             val nodeBounds = accessibilityDom.boundsOf(element)
+            // The input's left edge is the caret. Compose makes the input at least a pixel wide, so for a
+            // caret at the field's right edge the rest of the input lies past the field.
             val isInputOverField = inputBounds != null && nodeBounds != null &&
-                inputBounds.centerX in nodeBounds.left..nodeBounds.right && inputBounds.centerY in nodeBounds.top..nodeBounds.bottom
+                inputBounds.left in nodeBounds.left..nodeBounds.right && inputBounds.centerY in nodeBounds.top..nodeBounds.bottom
             if (input != null && isInputOverField) return input
             delay(POLL_INTERVAL)
         }
