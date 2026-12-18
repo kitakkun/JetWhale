@@ -30,12 +30,12 @@ internal class FieldTextInput(private val accessibilityDom: AccessibilityDom, pr
     suspend fun replaceText(element: HTMLElement, text: String): NodeActionResult {
         if (!element.isEditableNode) return NOT_A_FIELD
         val input = focusInputOver(element) ?: return FIELD_WITHOUT_INPUT
+        // For `insertReplacementText` Compose replaces the range selected in its input; for
+        // `insertText` it keeps to a selection of its own.
         when (input) {
             is HTMLInputElement -> input.select()
             is HTMLTextAreaElement -> input.select()
         }
-        // For `insertReplacementText` Compose replaces the range selected in its input; for
-        // `insertText` it keeps to a selection of its own when it has one.
         changeWatcher.expectChangeFromAction()
         input.dispatchEvent(beforeInputEvent(inputType = "insertReplacementText", data = text))
         return NodeActionResult(performed = true)
