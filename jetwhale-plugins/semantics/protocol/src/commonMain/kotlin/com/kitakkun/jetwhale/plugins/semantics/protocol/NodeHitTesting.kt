@@ -114,7 +114,7 @@ private fun UiNode.resolveHits(rootId: String, winnerAt: (x: Float, y: Float) ->
     val centerY = boundsInScreen.centerY
     return when (val winner = winnerAt(centerX, centerY)) {
         is NodeHitTesting.TouchTarget.Node -> {
-            val reached = winner.ref == self || (isScrollable && winner.ref == descendantWinnerAt(rootId, centerX, centerY))
+            val reached = winner.ref == self || ((isScrollable || this is HtmlNode) && winner.ref == descendantWinnerAt(rootId, centerX, centerY))
             withHits(
                 isHittable = reached,
                 obscuredBy = winner.ref.takeUnless { reached },
@@ -136,7 +136,9 @@ private fun UiNode.resolveHits(rootId: String, winnerAt: (x: Float, y: Float) ->
  * pointer events to every pointer-input node from the root down to the hit leaf, and an Android
  * `ViewGroup` sees them first in `onInterceptTouchEvent`. A drag that starts on a row still scrolls
  * the list around it, so a descendant taking the touch obstructs nothing. A click is different: a
- * clickable descendant consumes the tap and the ancestor's click never fires.
+ * clickable descendant consumes the tap and the ancestor's click never fires. Except in HTML, where
+ * a click bubbles from the element it lands on up through every ancestor, so an HTML element asks
+ * this too; a handler that stops the propagation is not in the capture.
  */
 private fun UiNode.descendantWinnerAt(rootId: String, screenX: Float, screenY: Float): NodeRef? = topmostAt(screenX, screenY)?.let { NodeRef(rootId, it.id) }
 

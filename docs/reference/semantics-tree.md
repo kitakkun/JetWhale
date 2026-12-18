@@ -306,9 +306,11 @@ window, the last-drawn node first, the way the platform dispatches a touch:
 | under a later sibling that takes touches | `hittable: false`, `obscuredBy` that sibling |
 | a clickable row whose center is its own button | `hittable: false`, `obscuredBy` that button: the tap is consumed there |
 | a list whose center is one of its own rows | `hittable: true`: a drag starting on the row still scrolls the list |
+| an HTML element whose center is an HTML element inside it | `hittable: true`: the click bubbles up to it |
 
-The last two differ because the gesture does: a tap stops at the deepest node that takes it, while a
-drag is seen by every scrollable on the way down. So `obscuredBy` on a scrollable only names
+The two before the last differ because the gesture does: a tap stops at the deepest node that takes
+it, while a drag is seen by every scrollable on the way down. In HTML a click goes on to every
+ancestor of the element it lands on, unless a handler stops it, which a capture cannot see. So `obscuredBy` on a scrollable only names
 something outside it, and a node that is both scrollable and clickable reads `hittable: true` when
 either gesture gets through.
 
