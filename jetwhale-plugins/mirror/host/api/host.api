@@ -8,12 +8,12 @@ public final class com/kitakkun/jetwhale/plugins/mirror/host/ComposableSingleton
 	public static final field INSTANCE Lcom/kitakkun/jetwhale/plugins/mirror/host/ComposableSingletons$DeviceGridKt;
 	public fun <init> ()V
 	public final fun getLambda$-1036652708$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
-	public final fun getLambda$-1345851667$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
 	public final fun getLambda$-1415925332$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function3;
 	public final fun getLambda$-1587278280$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
 	public final fun getLambda$-1791270260$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
 	public final fun getLambda$-1836478687$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
 	public final fun getLambda$-375258171$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
+	public final fun getLambda$-901273362$com_kitakkun_jetwhale_plugins_mirror_host ()Lkotlin/jvm/functions/Function2;
 }
 
 public final class com/kitakkun/jetwhale/plugins/mirror/host/ComposableSingletons$DevicePickerKt {

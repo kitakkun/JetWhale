@@ -16,10 +16,10 @@ import java.io.File
 private const val PREVIEW_NO_TEAM_REFUSAL = "driving an iPhone needs your Apple development team, which signs the XCTest runner that sends its input"
 
 private val previewDevices = listOf(
-    DeviceListing(id = "emulator-5554", name = "Pixel 9", kind = DeviceKind.AndroidEmulator, osVersion = null),
-    DeviceListing(id = "0A1B2C3D-SIMULATOR", name = "iPhone 16", kind = DeviceKind.IosSimulator, osVersion = "iOS 18.5"),
-    DeviceListing(id = "00008110-DEVICE", name = "iPhone 13", kind = DeviceKind.IosDevice, osVersion = "iOS 26.6.1"),
-    DeviceListing(id = "emulator-5556", name = "Android XR", kind = DeviceKind.AndroidXrEmulator, osVersion = null),
+    DeviceListing(id = MirrorDeviceId("emulator-5554"), name = "Pixel 9", kind = DeviceKind.AndroidEmulator, osVersion = null),
+    DeviceListing(id = MirrorDeviceId("0A1B2C3D-SIMULATOR"), name = "iPhone 16", kind = DeviceKind.IosSimulator, osVersion = "iOS 18.5"),
+    DeviceListing(id = MirrorDeviceId("00008110-DEVICE"), name = "iPhone 13", kind = DeviceKind.IosDevice, osVersion = "iOS 26.6.1"),
+    DeviceListing(id = MirrorDeviceId("emulator-5556"), name = "Android XR", kind = DeviceKind.AndroidXrEmulator, osVersion = null),
 )
 
 private val androidCapabilities = DeviceCapabilities(
@@ -37,7 +37,7 @@ private val previewCaptures = listOf(
 private fun previewCapture(index: Int, kind: CaptureKind, durationMillis: Long?) = Capture(
     file = File("/tmp/captures/Pixel-9-1a2b3c4d/2026-09-25/10300$index-${kind.suffix}.${kind.extension}"),
     info = CaptureInfo(
-        deviceId = "emulator-5554",
+        deviceId = MirrorDeviceId("emulator-5554"),
         deviceName = "Pixel 9",
         platform = "Android",
         deviceKind = "Emulator",
@@ -81,7 +81,7 @@ private object NoCaptureActions : CapturesActions {
 }
 
 private object NoActions : MirrorActions {
-    override fun select(deviceId: String) = Unit
+    override fun select(deviceId: MirrorDeviceId) = Unit
 
     override fun tap(x: Int, y: Int) = Unit
 
@@ -109,9 +109,9 @@ private object NoActions : MirrorActions {
 
     override fun retryLiveVideo() = Unit
 
-    override fun pauseVideo(deviceId: String) = Unit
+    override fun pauseVideo(deviceId: MirrorDeviceId) = Unit
 
-    override fun resumeVideo(deviceId: String) = Unit
+    override fun resumeVideo(deviceId: MirrorDeviceId) = Unit
 
     override val developmentTeam: String? get() = null
 
@@ -127,7 +127,7 @@ private fun MirrorScreenStreamingPreview() {
             capabilities = androidCapabilities,
             hasXrViewControls = false,
             missingTools = emptyList(),
-            selectedId = "emulator-5554",
+            selectedId = MirrorDeviceId("emulator-5554"),
             state = MirrorState.Streaming,
             notices = PreviewNotices(notice = MirrorNotice.saved(previewCaptures.first())),
             screenPower = ScreenPower(awake = true, locked = false),
@@ -154,7 +154,7 @@ private fun MirrorScreenVideoPausedPreview() {
             capabilities = androidCapabilities,
             hasXrViewControls = false,
             missingTools = emptyList(),
-            selectedId = "emulator-5554",
+            selectedId = MirrorDeviceId("emulator-5554"),
             state = MirrorState.Idle,
             notices = PreviewNotices(notice = null),
             screenPower = ScreenPower(awake = true, locked = false),
@@ -181,7 +181,7 @@ private fun MirrorScreenScreenOffPreview() {
             capabilities = androidCapabilities,
             hasXrViewControls = false,
             missingTools = emptyList(),
-            selectedId = "emulator-5554",
+            selectedId = MirrorDeviceId("emulator-5554"),
             state = MirrorState.Streaming,
             notices = PreviewNotices(notice = null),
             screenPower = ScreenPower(awake = false, locked = true),
@@ -208,7 +208,7 @@ private fun MirrorScreenNoFramesPreview() {
             capabilities = DeviceCapabilities(inputRefusal = PREVIEW_NO_TEAM_REFUSAL, buttons = emptyList(), recording = false, screenPower = false),
             hasXrViewControls = false,
             missingTools = listOf("adb was not found, so Android devices are not listed. Install the Android SDK platform tools."),
-            selectedId = "00008110-DEVICE",
+            selectedId = MirrorDeviceId("00008110-DEVICE"),
             state = MirrorState.NoFrames(noFramesHints(DeviceKind.IosDevice)),
             notices = PreviewNotices(notice = null),
             screenPower = null,
@@ -262,7 +262,7 @@ private fun MirrorScreenWithCapturesPreview() {
             capabilities = androidCapabilities,
             hasXrViewControls = false,
             missingTools = emptyList(),
-            selectedId = "emulator-5554",
+            selectedId = MirrorDeviceId("emulator-5554"),
             state = MirrorState.Streaming,
             notices = PreviewNotices(notice = null),
             screenPower = ScreenPower(awake = true, locked = false),
@@ -316,14 +316,14 @@ private fun CapturesPanelRecordingPreview() {
 @Composable
 private fun MirrorVideoPreview() {
     JwTheme(darkTheme = true) {
-        MirrorVideo(surface = rememberPreviewSurface(), deviceId = "emulator-5554", interactive = true, onTap = { _, _ -> }, onSwipe = { _, _, _, _ -> }, onLookAround = null, modifier = Modifier.fillMaxSize())
+        MirrorVideo(surface = rememberPreviewSurface(), deviceId = MirrorDeviceId("emulator-5554"), interactive = true, onTap = { _, _ -> }, onSwipe = { _, _, _, _ -> }, onLookAround = null, modifier = Modifier.fillMaxSize())
     }
 }
 
 @Composable
 private fun rememberPreviewSurface(): MirrorSurface = remember {
     MirrorSurface().apply {
-        switchTo("emulator-5554")
+        switchTo(MirrorDeviceId("emulator-5554"))
         startStream().writeFrame(width = 108, height = 240, colorType = ColorType.BGRA_8888) { bitmap ->
             bitmap.erase(Color.makeRGB(r = 0x3D, g = 0x5A, b = 0xFE))
             true

@@ -105,7 +105,7 @@ internal sealed interface MirrorState {
 
 /** What the mirror's UI can ask of it. */
 internal interface MirrorActions {
-    fun select(deviceId: String)
+    fun select(deviceId: MirrorDeviceId)
 
     fun tap(x: Int, y: Int)
 
@@ -136,9 +136,9 @@ internal interface MirrorActions {
     fun retryLiveVideo()
 
     /** Stops streaming [deviceId]'s screen until [resumeVideo]; its view keeps the last frame. */
-    fun pauseVideo(deviceId: String)
+    fun pauseVideo(deviceId: MirrorDeviceId)
 
-    fun resumeVideo(deviceId: String)
+    fun resumeVideo(deviceId: MirrorDeviceId)
 
     /** The Apple development team that signs the XCTest runner driving iPhones; null until set. */
     val developmentTeam: String?
@@ -168,14 +168,14 @@ internal class DeviceMirror(
     var missingTools: List<String> by mutableStateOf(emptyList())
         private set
 
-    override var selectedId: String? by mutableStateOf(null)
+    override var selectedId: MirrorDeviceId? by mutableStateOf(null)
         private set
 
     var state: MirrorState by mutableStateOf(MirrorState.Idle)
         private set
 
     /** When each running recording started, in epoch milliseconds, by device id. */
-    var recordingsStartedAtMillis: Map<String, Long> by mutableStateOf(emptyMap())
+    var recordingsStartedAtMillis: Map<MirrorDeviceId, Long> by mutableStateOf(emptyMap())
         private set
 
     /** The mirrored device's screen state, for a device whose [DeviceCapabilities.screenPower] is true. */
@@ -190,10 +190,10 @@ internal class DeviceMirror(
      * The devices whose video is paused, in the single view and the grid alike, until resumed or
      * the host quits.
      */
-    var videoPausedDeviceIds: Set<String> by mutableStateOf(emptySet())
+    var videoPausedDeviceIds: Set<MirrorDeviceId> by mutableStateOf(emptySet())
         private set
 
-    private val activeRecordings = ConcurrentHashMap<String, ActiveRecording>()
+    private val activeRecordings = ConcurrentHashMap<MirrorDeviceId, ActiveRecording>()
 
     @Volatile
     private var isDisposing = false
@@ -204,7 +204,7 @@ internal class DeviceMirror(
 
     private val sessions = Mutex()
 
-    private val recordingLocks = ConcurrentHashMap<String, Mutex>()
+    private val recordingLocks = ConcurrentHashMap<MirrorDeviceId, Mutex>()
 
     /** Ends the screenshots standing in for a stream, so the stream is tried again at once. */
     private val liveVideoRetryRequests = Channel<Unit>(Channel.CONFLATED)
@@ -533,7 +533,7 @@ internal class DeviceMirror(
         }
     }
 
-    override fun select(deviceId: String) {
+    override fun select(deviceId: MirrorDeviceId) {
         selectedId = deviceId
     }
 
@@ -541,11 +541,11 @@ internal class DeviceMirror(
         liveVideoRetryRequests.trySend(Unit)
     }
 
-    override fun pauseVideo(deviceId: String) {
+    override fun pauseVideo(deviceId: MirrorDeviceId) {
         videoPausedDeviceIds += deviceId
     }
 
-    override fun resumeVideo(deviceId: String) {
+    override fun resumeVideo(deviceId: MirrorDeviceId) {
         videoPausedDeviceIds -= deviceId
     }
 
@@ -594,7 +594,7 @@ internal class DeviceMirror(
     }
 
     /** Starts recording [deviceId] again after a failed start, unless a recording of it has started since. */
-    fun retryRecording(deviceId: String) {
+    fun retryRecording(deviceId: MirrorDeviceId) {
         val device = devices.firstOrNull { it.id == deviceId } ?: return
         scope.launch { recordFromUi(device) }
     }
@@ -605,7 +605,7 @@ internal class DeviceMirror(
     }
 
     /** Starts recording each of [deviceIds] again after a failed Record all. */
-    fun retryRecordings(deviceIds: List<String>) {
+    fun retryRecordings(deviceIds: List<MirrorDeviceId>) {
         scope.launch { notices.show(MirrorNotice.recordingsStarted(startRecordings(deviceIds))) }
     }
 
@@ -623,7 +623,7 @@ internal class DeviceMirror(
         }
     }
 
-    private suspend fun stopFromUi(deviceId: String) = recordingLockOf(deviceId).withLock {
+    private suspend fun stopFromUi(deviceId: MirrorDeviceId) = recordingLockOf(deviceId).withLock {
         if (!activeRecordings.containsKey(deviceId)) return@withLock
         val notice = when (val result = stopResultLocked(deviceId)) {
             is RecordingResult.Saved -> MirrorNotice.saved(result.capture)
@@ -656,7 +656,7 @@ internal class DeviceMirror(
         xrPassthrough = on
     }
 
-    override fun resolve(deviceId: String?): MirrorDevice {
+    override fun resolve(deviceId: MirrorDeviceId?): MirrorDevice {
         if (deviceId == null) {
             return selectedDevice ?: throw deviceControlError("no device is connected; start an emulator or simulator, then call $TOOL_PREFIX.listDevices")
         }
@@ -667,11 +667,11 @@ internal class DeviceMirror(
 
     override suspend fun startRecording(device: MirrorDevice) = recordingLockOf(device.id).withLock { startRecordingLocked(device) }
 
-    override suspend fun startRecordings(deviceIds: List<String>?): List<RecordingResult> {
+    override suspend fun startRecordings(deviceIds: List<MirrorDeviceId>?): List<RecordingResult> {
         if (deviceIds == null) return startRecordingsOf(recordAllTargets(devices, activeRecordings.keys))
         val resolved = deviceIds.map { id -> id to devices.firstOrNull { it.id == id } }
         val unknown = resolved.filter { it.second == null }.map { (id, _) ->
-            RecordingResult.Failed(deviceId = id, deviceName = id, reason = "no device has the id '$id'; call $TOOL_PREFIX.listDevices")
+            RecordingResult.Failed(deviceId = id, deviceName = id.value, reason = "no device has the id '$id'; call $TOOL_PREFIX.listDevices")
         }
         return startRecordingsOf(resolved.mapNotNull { it.second }) + unknown
     }
@@ -708,18 +708,18 @@ internal class DeviceMirror(
         changeRecordings { it[device.id] = ActiveRecording(device, handle, file, Instant.now()) }
     }
 
-    override suspend fun stopRecording(deviceId: String?): Capture {
+    override suspend fun stopRecording(deviceId: MirrorDeviceId?): Capture {
         val id = deviceId ?: soleRecordingDeviceId()
         return recordingLockOf(id).withLock { stopRecordingLocked(id) }
     }
 
-    override suspend fun stopRecordings(deviceIds: List<String>?): List<RecordingResult> = coroutineScope {
+    override suspend fun stopRecordings(deviceIds: List<MirrorDeviceId>?): List<RecordingResult> = coroutineScope {
         (deviceIds ?: synchronized(activeRecordings) { activeRecordings.keys.toList() }).map { id ->
             async { recordingLockOf(id).withLock { stopResultLocked(id) } }
         }.awaitAll()
     }
 
-    private fun soleRecordingDeviceId(): String {
+    private fun soleRecordingDeviceId(): MirrorDeviceId {
         val running = synchronized(activeRecordings) { activeRecordings.values.toList() }
         return when (running.size) {
             0 -> throw deviceControlError("no recording is running")
@@ -728,8 +728,8 @@ internal class DeviceMirror(
         }
     }
 
-    private suspend fun stopResultLocked(deviceId: String): RecordingResult {
-        val name = activeRecordings[deviceId]?.device?.listing?.name ?: devices.firstOrNull { it.id == deviceId }?.listing?.name ?: deviceId
+    private suspend fun stopResultLocked(deviceId: MirrorDeviceId): RecordingResult {
+        val name = activeRecordings[deviceId]?.device?.listing?.name ?: devices.firstOrNull { it.id == deviceId }?.listing?.name ?: deviceId.value
         return try {
             RecordingResult.Saved(stopRecordingLocked(deviceId))
         } catch (e: DeviceControlException) {
@@ -739,8 +739,8 @@ internal class DeviceMirror(
         }
     }
 
-    private suspend fun stopRecordingLocked(deviceId: String): Capture {
-        val running = changeRecordings { it.remove(deviceId) } ?: throw deviceControlError("${devices.firstOrNull { it.id == deviceId }?.listing?.name ?: deviceId} is not recording")
+    private suspend fun stopRecordingLocked(deviceId: MirrorDeviceId): Capture {
+        val running = changeRecordings { it.remove(deviceId) } ?: throw deviceControlError("${devices.firstOrNull { it.id == deviceId }?.listing?.name ?: deviceId.value} is not recording")
         val file = try {
             running.handle.stop()
         } catch (e: DeviceControlException) {
@@ -755,15 +755,15 @@ internal class DeviceMirror(
         return captures.addRecording(running.device.listing, file, running.startedAt, size)
     }
 
-    private fun recordingLockOf(deviceId: String): Mutex = recordingLocks.getOrPut(deviceId, ::Mutex)
+    private fun recordingLockOf(deviceId: MirrorDeviceId): Mutex = recordingLocks.getOrPut(deviceId, ::Mutex)
 
-    private fun <T> changeRecordings(change: (MutableMap<String, ActiveRecording>) -> T): T = synchronized(activeRecordings) {
+    private fun <T> changeRecordings(change: (MutableMap<MirrorDeviceId, ActiveRecording>) -> T): T = synchronized(activeRecordings) {
         change(activeRecordings).also {
             recordingsStartedAtMillis = activeRecordings.mapValues { entry -> entry.value.startedAt.toEpochMilli() }
         }
     }
 
-    override fun listCaptures(deviceId: String?, kind: CaptureKind?, sinceEpochMillis: Long?): List<Capture> = captures.library.list(deviceId, kind, sinceEpochMillis)
+    override fun listCaptures(deviceId: MirrorDeviceId?, kind: CaptureKind?, sinceEpochMillis: Long?): List<Capture> = captures.library.list(deviceId, kind, sinceEpochMillis)
 
     /**
      * Stops what outlives the UI: the recordings in progress, each kept in the library. Every one is
@@ -801,4 +801,4 @@ internal class DeviceMirror(
 }
 
 /** The devices Record all starts: those that can record and are not recording already. */
-internal fun recordAllTargets(devices: List<MirrorDevice>, recordingDeviceIds: Set<String>): List<MirrorDevice> = devices.filter { it.controller.capabilities.recording && it.id !in recordingDeviceIds }
+internal fun recordAllTargets(devices: List<MirrorDevice>, recordingDeviceIds: Set<MirrorDeviceId>): List<MirrorDevice> = devices.filter { it.controller.capabilities.recording && it.id !in recordingDeviceIds }

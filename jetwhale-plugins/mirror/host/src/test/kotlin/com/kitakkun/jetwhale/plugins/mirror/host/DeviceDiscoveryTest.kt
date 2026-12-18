@@ -91,7 +91,7 @@ class DeviceDiscoveryTest {
         toolPaths.complete(MirrorToolPaths(adbPath = fakeAdb.absolutePath, xcrunPath = null, ffmpegPath = null, iproxyPath = null))
 
         val found = look.await()
-        assertEquals(listOf("emulator-5554"), found.devices.map(MirrorDevice::id))
+        assertEquals(listOf(MirrorDeviceId("emulator-5554")), found.devices.map(MirrorDevice::id))
         assertTrue(found.missingTools.none { it.startsWith("adb was not found") })
     }
 
@@ -205,8 +205,8 @@ class DeviceDiscoveryTest {
 
         assertEquals(
             listOf(
-                DeviceListing(id = "00008110-000A1B2C3D4E5F60", name = "Test iPhone", kind = DeviceKind.IosDevice, osVersion = "iOS 26.6.1"),
-                DeviceListing(id = "00008112-0001A2B3C4D5E6F7", name = "Test iPad", kind = DeviceKind.IosDevice, osVersion = "iOS 26.6.1"),
+                DeviceListing(id = MirrorDeviceId("00008110-000A1B2C3D4E5F60"), name = "Test iPhone", kind = DeviceKind.IosDevice, osVersion = "iOS 26.6.1"),
+                DeviceListing(id = MirrorDeviceId("00008112-0001A2B3C4D5E6F7"), name = "Test iPad", kind = DeviceKind.IosDevice, osVersion = "iOS 26.6.1"),
             ),
             listed,
         )

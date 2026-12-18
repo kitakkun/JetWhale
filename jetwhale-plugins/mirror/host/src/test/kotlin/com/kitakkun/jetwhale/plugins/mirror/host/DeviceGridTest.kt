@@ -30,11 +30,11 @@ import kotlin.time.Clock
 
 @OptIn(ExperimentalTestApi::class)
 class DeviceGridTest {
-    private val devices = List(12) { index -> DeviceListing("device-$index", "Device $index", DeviceKind.AndroidEmulator, osVersion = null) }
+    private val devices = List(12) { index -> DeviceListing(MirrorDeviceId("device-$index"), "Device $index", DeviceKind.AndroidEmulator, osVersion = null) }
 
     @Test
     fun `only the tiles on screen poll, and a tile that scrolls away stops`() = runComposeUiTest {
-        val polling = mutableSetOf<String>()
+        val polling = mutableSetOf<MirrorDeviceId>()
         setContent {
             JwTheme(darkTheme = true) {
                 DeviceGrid(
@@ -69,13 +69,13 @@ class DeviceGridTest {
 
         assertTrue(polling.isNotEmpty())
         assertTrue(polling.size < devices.size, "every tile polled: $polling")
-        assertTrue("device-0" in polling)
-        assertTrue("device-11" !in polling)
+        assertTrue(MirrorDeviceId("device-0") in polling)
+        assertTrue(MirrorDeviceId("device-11") !in polling)
     }
 
     @Test
     fun `clicking a tile opens that device`() = runComposeUiTest {
-        var opened: String? = null
+        var opened: MirrorDeviceId? = null
         setContent {
             JwTheme(darkTheme = true) {
                 DeviceGrid(
@@ -101,12 +101,12 @@ class DeviceGridTest {
 
         onNodeWithText("Device 1").performClick()
 
-        assertEquals("device-1", opened)
+        assertEquals(MirrorDeviceId("device-1"), opened)
     }
 
     @Test
     fun `the device picker lists every device and selects the one clicked`() = runComposeUiTest {
-        var selected: String? = null
+        var selected: MirrorDeviceId? = null
         setContent {
             JwTheme(darkTheme = true) {
                 DevicePicker(
@@ -122,7 +122,7 @@ class DeviceGridTest {
         onNodeWithText("Device 0").performClick()
         onNodeWithText("Device 2").performClick()
 
-        assertEquals("device-2", selected)
+        assertEquals(MirrorDeviceId("device-2"), selected)
     }
 
     @Test
@@ -189,7 +189,7 @@ class DeviceGridTest {
 
     @Test
     fun `hovering a tile offers open and screenshot for that device`() = runComposeUiTest {
-        var screenshotOf: String? = null
+        var screenshotOf: MirrorDeviceId? = null
         setContent {
             JwTheme(darkTheme = true) {
                 DeviceGrid(
@@ -217,12 +217,12 @@ class DeviceGridTest {
         onNodeWithText("Device 1").performMouseInput { moveTo(center) }
         onNodeWithContentDescription("Screenshot of Device 1").performClick()
 
-        assertEquals("device-1", screenshotOf)
+        assertEquals(MirrorDeviceId("device-1"), screenshotOf)
     }
 
     @Test
     fun `enter on a focused tile opens that device`() = runComposeUiTest {
-        var opened: String? = null
+        var opened: MirrorDeviceId? = null
         setContent {
             JwTheme(darkTheme = true) {
                 DeviceGrid(
@@ -249,13 +249,13 @@ class DeviceGridTest {
         onNodeWithText("Device 1").requestFocus()
         onNodeWithText("Device 1").performKeyInput { pressKey(Key.Enter) }
 
-        assertEquals("device-1", opened)
+        assertEquals(MirrorDeviceId("device-1"), opened)
     }
 
     @Test
     fun `pausing a tile's video stops its polling until it is resumed, and leaves the other tiles polling`() = runComposeUiTest {
-        var videoPausedDeviceIds by mutableStateOf(emptySet<String>())
-        val polling = mutableSetOf<String>()
+        var videoPausedDeviceIds by mutableStateOf(emptySet<MirrorDeviceId>())
+        val polling = mutableSetOf<MirrorDeviceId>()
         setContent {
             JwTheme(darkTheme = true) {
                 DeviceGrid(
@@ -287,14 +287,14 @@ class DeviceGridTest {
         }
         waitForIdle()
 
-        videoPausedDeviceIds = setOf("device-1")
+        videoPausedDeviceIds = setOf(MirrorDeviceId("device-1"))
         waitForIdle()
         val pollingWhilePaused = polling.toSet()
         videoPausedDeviceIds = emptySet()
         waitForIdle()
 
-        assertEquals(setOf("device-0"), pollingWhilePaused)
-        assertEquals(setOf("device-0", "device-1"), polling)
+        assertEquals(setOf(MirrorDeviceId("device-0")), pollingWhilePaused)
+        assertEquals(setOf(MirrorDeviceId("device-0"), MirrorDeviceId("device-1")), polling)
     }
 
     @Test
@@ -309,7 +309,7 @@ class DeviceGridTest {
                     recording = NotRecording,
                     recordingActions = IgnoredRecordingActions,
                     clock = Clock.System,
-                    videoPausedDeviceIds = setOf("device-1"),
+                    videoPausedDeviceIds = setOf(MirrorDeviceId("device-1")),
                     thumbnailOf = { DeviceThumbnail(image = null, updatedAtMillis = null, state = ThumbnailState.Live) },
                     poll = { _, _ -> awaitCancellation() },
                     livenessOf = { DeviceLiveness.Unknown },
@@ -331,12 +331,12 @@ class DeviceGridTest {
     @Test
     fun `a device paused in the single view before the grid captured it shows the single view's picture on its tile, with no poll`() = runComposeUiTest {
         val singleViewSurface = MirrorSurface().apply {
-            switchTo("device-1")
+            switchTo(MirrorDeviceId("device-1"))
             startStream().writeFrame(width = 4, height = 8, colorType = ColorType.BGRA_8888) { true }
         }
         val thumbnails = DeviceThumbnails(refreshIntervalMillis = 1_000L, maxConcurrentCaptures = 1, decodeDispatcher = Dispatchers.Unconfined, clock = Clock.System)
-        DevicePictureCopier(singleViewSurface, thumbnails).copySurfaceFrameToThumbnailIfMissing("device-1")
-        val polling = mutableSetOf<String>()
+        DevicePictureCopier(singleViewSurface, thumbnails).copySurfaceFrameToThumbnailIfMissing(MirrorDeviceId("device-1"))
+        val polling = mutableSetOf<MirrorDeviceId>()
         setContent {
             JwTheme(darkTheme = true) {
                 DeviceGrid(
@@ -347,7 +347,7 @@ class DeviceGridTest {
                     recording = NotRecording,
                     recordingActions = IgnoredRecordingActions,
                     clock = Clock.System,
-                    videoPausedDeviceIds = setOf("device-1"),
+                    videoPausedDeviceIds = setOf(MirrorDeviceId("device-1")),
                     thumbnailOf = thumbnails::thumbnailOf,
                     poll = { id, _ ->
                         polling += id
@@ -370,15 +370,15 @@ class DeviceGridTest {
 
         onNodeWithContentDescription("Screen of Device 1", useUnmergedTree = true).assertExists()
         onNodeWithText("Video paused", useUnmergedTree = true).assertExists()
-        assertEquals(setOf("device-0"), polling.toSet())
+        assertEquals(setOf(MirrorDeviceId("device-0")), polling.toSet())
         thumbnails.close()
         singleViewSurface.close()
     }
 
     @Test
     fun `hovering a tile offers to pause its video, and hovering a paused one to resume it`() = runComposeUiTest {
-        var pausedId: String? = null
-        var resumedId: String? = null
+        var pausedId: MirrorDeviceId? = null
+        var resumedId: MirrorDeviceId? = null
         setContent {
             JwTheme(darkTheme = true) {
                 DeviceGrid(
@@ -389,7 +389,7 @@ class DeviceGridTest {
                     recording = NotRecording,
                     recordingActions = IgnoredRecordingActions,
                     clock = Clock.System,
-                    videoPausedDeviceIds = setOf("device-2"),
+                    videoPausedDeviceIds = setOf(MirrorDeviceId("device-2")),
                     thumbnailOf = { DeviceThumbnail(image = null, updatedAtMillis = null, state = ThumbnailState.Loading) },
                     poll = { _, _ -> awaitCancellation() },
                     livenessOf = { DeviceLiveness.Unknown },
@@ -407,8 +407,8 @@ class DeviceGridTest {
         onNodeWithText("Device 2").performMouseInput { moveTo(center) }
         onNodeWithContentDescription("Resume the video of Device 2").performClick()
 
-        assertEquals("device-1", pausedId)
-        assertEquals("device-2", resumedId)
+        assertEquals(MirrorDeviceId("device-1"), pausedId)
+        assertEquals(MirrorDeviceId("device-2"), resumedId)
     }
 }
 

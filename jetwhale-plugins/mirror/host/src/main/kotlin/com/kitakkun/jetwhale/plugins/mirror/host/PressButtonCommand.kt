@@ -19,7 +19,7 @@ internal class PressButtonCommand(
     override suspend fun execute(arguments: JetWhaleMcpArguments): String {
         val deviceButton = arguments[button]
         return markingAiOperationOn(MirrorUiTarget.HardwareButton(deviceButton)) {
-            val device = deviceOperation { mirror.resolve(arguments[deviceId]) }
+            val device = deviceOperation { mirror.resolve(arguments[deviceId]?.let(::MirrorDeviceId)) }
             deviceOperation { device.controller.pressButton(deviceButton) }
             okJson()
         }

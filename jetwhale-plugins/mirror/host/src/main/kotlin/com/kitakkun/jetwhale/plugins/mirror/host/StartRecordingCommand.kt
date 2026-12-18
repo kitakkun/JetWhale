@@ -23,8 +23,8 @@ internal class StartRecordingCommand(
     private val deviceIds by stringListOrNull("Device ids from $TOOL_PREFIX.listDevices to start recording at once. Not combined with deviceId or all.")
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): String {
-        val single = arguments[deviceId]
-        val several = arguments[deviceIds]
+        val single = arguments[deviceId]?.let(::MirrorDeviceId)
+        val several = arguments[deviceIds]?.map(::MirrorDeviceId)
         val everyDevice = arguments[all] == true
         if (listOf(single != null, several != null, everyDevice).count { it } > 1) {
             throw JetWhaleMcpArgumentException("pass one of deviceId, deviceIds or all=true")

@@ -36,8 +36,8 @@ class MirrorMcpCommandsTest {
     private val iphone = FakeController(DeviceCapabilities(inputRefusal = IPHONE_REFUSAL, buttons = emptyList(), recording = false, screenPower = false), refusal = IPHONE_REFUSAL)
     private val mirror = FakeMirrorDevices(
         listOf(
-            MirrorDevice(DeviceListing("emulator-5554", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), emulator),
-            MirrorDevice(DeviceListing("00008110", "iPhone 13", DeviceKind.IosDevice, osVersion = "iOS 26.6.1"), iphone),
+            MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5554"), "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), emulator),
+            MirrorDevice(DeviceListing(MirrorDeviceId("00008110"), "iPhone 13", DeviceKind.IosDevice, osVersion = "iOS 26.6.1"), iphone),
         ),
     )
 
@@ -258,7 +258,7 @@ class MirrorMcpCommandsTest {
     fun `startRecording with all starts every device at once and reports each device's result`() {
         val results = StartRecordingCommand(mirror).run(buildJsonObject { put("all", true) }).getValue("results").jsonArray.map(JsonElement::jsonObject)
 
-        assertEquals(listOf<List<String>?>(null), mirror.recordingRequests)
+        assertEquals(listOf<List<MirrorDeviceId>?>(null), mirror.recordingRequests)
         assertEquals(listOf("started", "failed"), results.map { it.getValue("status").jsonPrimitive.content })
         assertEquals("cannot record", results[1].getValue("error").jsonPrimitive.content)
     }
@@ -267,7 +267,7 @@ class MirrorMcpCommandsTest {
     fun `startRecording with deviceIds starts just those`() {
         StartRecordingCommand(mirror).run(buildJsonObject { put("deviceIds", buildJsonArray { add("emulator-5554") }) })
 
-        assertEquals(listOf<List<String>?>(listOf("emulator-5554")), mirror.recordingRequests)
+        assertEquals(listOf<List<MirrorDeviceId>?>(listOf(MirrorDeviceId("emulator-5554"))), mirror.recordingRequests)
     }
 
     @Test
@@ -301,7 +301,7 @@ class MirrorMcpCommandsTest {
             },
         ).getValue("captures").jsonArray.map(JsonElement::jsonObject)
 
-        assertEquals(listOf(CaptureQuery("emulator-5554", CaptureKind.Recording, 1_789_000_000_000)), mirror.captureQueries)
+        assertEquals(listOf(CaptureQuery(MirrorDeviceId("emulator-5554"), CaptureKind.Recording, 1_789_000_000_000)), mirror.captureQueries)
         val capture = captures.single()
         assertEquals(File("/captures/Pixel-9-0a1b2c3d/2026-09-25/123005-recording.mp4").absolutePath, capture.getValue("path").jsonPrimitive.content)
         assertEquals("Recording", capture.getValue("kind").jsonPrimitive.content)
@@ -311,7 +311,7 @@ class MirrorMcpCommandsTest {
     @Test
     fun `turnXrView turns an XR emulator's view by the degrees given, and refuses a turn over the top`() {
         val xrEmulator = FakeXrController()
-        val xrMirror = FakeMirrorDevices(listOf(MirrorDevice(DeviceListing("emulator-5556", "Android XR", DeviceKind.AndroidXrEmulator, osVersion = null), xrEmulator)))
+        val xrMirror = FakeMirrorDevices(listOf(MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5556"), "Android XR", DeviceKind.AndroidXrEmulator, osVersion = null), xrEmulator)))
 
         TurnXrViewCommand(xrMirror).run(buildJsonObject { put("rightDegrees", -30) })
         val overTheTop = assertFailsWith<JetWhaleMcpArgumentException> { TurnXrViewCommand(xrMirror).run(buildJsonObject { put("upDegrees", 91) }) }
@@ -337,8 +337,8 @@ class MirrorMcpCommandsTest {
         val xrEmulator = FakeXrController()
         val xrMirror = FakeMirrorDevices(
             listOf(
-                MirrorDevice(DeviceListing("emulator-5556", "Android XR", DeviceKind.AndroidXrEmulator, osVersion = null), xrEmulator),
-                MirrorDevice(DeviceListing("emulator-5554", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), emulator),
+                MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5556"), "Android XR", DeviceKind.AndroidXrEmulator, osVersion = null), xrEmulator),
+                MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5554"), "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null), emulator),
             ),
         )
 
@@ -429,11 +429,11 @@ private fun JetWhaleMcpCommand.markedTargets(arguments: JsonObject): List<Any> {
 }
 
 private class FakeMirrorDevices(private val devices: List<MirrorDevice>) : MirrorDevices {
-    override val selectedId: String = devices.first().id
+    override val selectedId: MirrorDeviceId = devices.first().id
 
     override suspend fun refresh(): List<MirrorDevice> = devices
 
-    override fun resolve(deviceId: String?): MirrorDevice = devices.firstOrNull { it.id == (deviceId ?: selectedId) }
+    override fun resolve(deviceId: MirrorDeviceId?): MirrorDevice = devices.firstOrNull { it.id == (deviceId ?: selectedId) }
         ?: throw deviceControlError("no device has the id '$deviceId'; call $TOOL_PREFIX.listDevices")
 
     val captureQueries = mutableListOf<CaptureQuery>()
@@ -442,31 +442,31 @@ private class FakeMirrorDevices(private val devices: List<MirrorDevice>) : Mirro
 
     override suspend fun startRecording(device: MirrorDevice) = Unit
 
-    val recordingRequests = mutableListOf<List<String>?>()
+    val recordingRequests = mutableListOf<List<MirrorDeviceId>?>()
 
-    override suspend fun startRecordings(deviceIds: List<String>?): List<RecordingResult> {
+    override suspend fun startRecordings(deviceIds: List<MirrorDeviceId>?): List<RecordingResult> {
         recordingRequests += deviceIds
         return (deviceIds ?: devices.map(MirrorDevice::id)).map { id ->
-            if (id == devices.first().id) RecordingResult.Started(deviceId = id, deviceName = "Pixel 9") else RecordingResult.Failed(deviceId = id, deviceName = id, reason = "cannot record")
+            if (id == devices.first().id) RecordingResult.Started(deviceId = id, deviceName = "Pixel 9") else RecordingResult.Failed(deviceId = id, deviceName = id.value, reason = "cannot record")
         }
     }
 
-    override suspend fun stopRecording(deviceId: String?): Capture = throw deviceControlError("no recording is running")
+    override suspend fun stopRecording(deviceId: MirrorDeviceId?): Capture = throw deviceControlError("no recording is running")
 
-    override suspend fun stopRecordings(deviceIds: List<String>?): List<RecordingResult> = listOf(RecordingResult.Saved(recording))
+    override suspend fun stopRecordings(deviceIds: List<MirrorDeviceId>?): List<RecordingResult> = listOf(RecordingResult.Saved(recording))
 
-    override fun listCaptures(deviceId: String?, kind: CaptureKind?, sinceEpochMillis: Long?): List<Capture> {
+    override fun listCaptures(deviceId: MirrorDeviceId?, kind: CaptureKind?, sinceEpochMillis: Long?): List<Capture> {
         captureQueries += CaptureQuery(deviceId, kind, sinceEpochMillis)
         return listOf(recording)
     }
 }
 
-private data class CaptureQuery(val deviceId: String?, val kind: CaptureKind?, val sinceEpochMillis: Long?)
+private data class CaptureQuery(val deviceId: MirrorDeviceId?, val kind: CaptureKind?, val sinceEpochMillis: Long?)
 
 private val recording = Capture(
     file = File("/captures/Pixel-9-0a1b2c3d/2026-09-25/123005-recording.mp4"),
     info = CaptureInfo(
-        deviceId = "emulator-5554",
+        deviceId = MirrorDeviceId("emulator-5554"),
         deviceName = "Pixel 9",
         platform = "Android",
         deviceKind = "Emulator",

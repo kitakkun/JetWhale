@@ -3,7 +3,7 @@ package com.kitakkun.jetwhale.plugins.mirror.host
 import androidx.compose.ui.geometry.Offset
 
 internal object NoMirrorActions : MirrorActions {
-    override fun select(deviceId: String) = Unit
+    override fun select(deviceId: MirrorDeviceId) = Unit
 
     override fun tap(x: Int, y: Int) = Unit
 
@@ -31,9 +31,9 @@ internal object NoMirrorActions : MirrorActions {
 
     override fun retryLiveVideo() = Unit
 
-    override fun pauseVideo(deviceId: String) = Unit
+    override fun pauseVideo(deviceId: MirrorDeviceId) = Unit
 
-    override fun resumeVideo(deviceId: String) = Unit
+    override fun resumeVideo(deviceId: MirrorDeviceId) = Unit
 
     override val developmentTeam: String? get() = null
 

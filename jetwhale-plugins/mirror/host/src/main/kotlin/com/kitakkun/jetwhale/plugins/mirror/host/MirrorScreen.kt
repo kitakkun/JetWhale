@@ -200,7 +200,7 @@ private fun SingleMirrorRoot(
  * device's while the grid is shown, from the grid's last look at it, which is nothing until the grid
  * has been shown.
  */
-internal fun livenessOf(deviceId: String, mirror: DeviceMirror, thumbnails: DeviceThumbnails, selectedIsStreaming: Boolean): DeviceLiveness {
+internal fun livenessOf(deviceId: MirrorDeviceId, mirror: DeviceMirror, thumbnails: DeviceThumbnails, selectedIsStreaming: Boolean): DeviceLiveness {
     if (deviceId in mirror.videoPausedDeviceIds) return DeviceLiveness.Paused
     if (!selectedIsStreaming || deviceId != mirror.selectedId) {
         return when (thumbnails.thumbnailOf(deviceId).state) {
@@ -223,7 +223,7 @@ internal fun MirrorScreen(
     capabilities: DeviceCapabilities?,
     hasXrViewControls: Boolean,
     missingTools: List<String>,
-    selectedId: String?,
+    selectedId: MirrorDeviceId?,
     state: MirrorState,
     notices: MirrorNoticeActions,
     screenPower: ScreenPower?,
@@ -233,7 +233,7 @@ internal fun MirrorScreen(
     surface: MirrorSurface,
     actions: MirrorActions,
     showCaptures: Boolean,
-    livenessOf: (String) -> DeviceLiveness,
+    livenessOf: (MirrorDeviceId) -> DeviceLiveness,
     onToggleCaptures: () -> Unit,
     onShowGrid: () -> Unit,
     capturesPanel: @Composable () -> Unit,
@@ -284,7 +284,7 @@ private fun DevicePane(
     actions: MirrorActions,
     notices: MirrorNoticeActions,
     showCaptures: Boolean,
-    livenessOf: (String) -> DeviceLiveness,
+    livenessOf: (MirrorDeviceId) -> DeviceLiveness,
     onToggleCaptures: () -> Unit,
     onShowGrid: () -> Unit,
     capturesPanel: @Composable () -> Unit,

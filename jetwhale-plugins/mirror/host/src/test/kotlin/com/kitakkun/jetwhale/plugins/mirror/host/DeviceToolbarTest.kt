@@ -218,9 +218,9 @@ class DeviceToolbarTest {
 
     private fun SemanticsNodeInteractionsProvider.contentDescriptionOf(label: String): List<String>? = onNodeWithContentDescription(label).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)
 
-    private val emulator = DeviceListing(id = "emulator-5554", name = "Pixel 9", kind = DeviceKind.AndroidEmulator, osVersion = null)
+    private val emulator = DeviceListing(id = MirrorDeviceId("emulator-5554"), name = "Pixel 9", kind = DeviceKind.AndroidEmulator, osVersion = null)
 
-    private val xrEmulator = DeviceListing(id = "emulator-5556", name = "Android XR", kind = DeviceKind.AndroidXrEmulator, osVersion = null)
+    private val xrEmulator = DeviceListing(id = MirrorDeviceId("emulator-5556"), name = "Android XR", kind = DeviceKind.AndroidXrEmulator, osVersion = null)
 
     private val xrEmulatorCapabilities = DeviceCapabilities(
         inputRefusal = null,
@@ -229,7 +229,7 @@ class DeviceToolbarTest {
         screenPower = true,
     )
 
-    private val simulator = DeviceListing(id = "0A1B2C3D-SIMULATOR", name = "iPhone 16", kind = DeviceKind.IosSimulator, osVersion = "iOS 18.5")
+    private val simulator = DeviceListing(id = MirrorDeviceId("0A1B2C3D-SIMULATOR"), name = "iPhone 16", kind = DeviceKind.IosSimulator, osVersion = "iOS 18.5")
 
     private val androidCapabilities = DeviceCapabilities(inputRefusal = null, buttons = DeviceButton.entries, recording = true, screenPower = true)
 
@@ -286,14 +286,14 @@ private class CountingMirrorActions : MirrorActions by NoMirrorActions {
 
 /** Records the devices whose video the toolbar asks to pause or resume; does nothing else. */
 private class VideoPauseLoggingActions : MirrorActions by NoMirrorActions {
-    val pausedDeviceIds = mutableListOf<String>()
-    val resumedDeviceIds = mutableListOf<String>()
+    val pausedDeviceIds = mutableListOf<MirrorDeviceId>()
+    val resumedDeviceIds = mutableListOf<MirrorDeviceId>()
 
-    override fun pauseVideo(deviceId: String) {
+    override fun pauseVideo(deviceId: MirrorDeviceId) {
         pausedDeviceIds += deviceId
     }
 
-    override fun resumeVideo(deviceId: String) {
+    override fun resumeVideo(deviceId: MirrorDeviceId) {
         resumedDeviceIds += deviceId
     }
 }

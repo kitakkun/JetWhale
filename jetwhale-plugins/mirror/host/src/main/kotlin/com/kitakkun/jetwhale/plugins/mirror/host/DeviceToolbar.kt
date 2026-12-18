@@ -69,7 +69,7 @@ internal fun DeviceToolbar(
     actions: MirrorActions,
     showCaptures: Boolean,
     lookingAround: Boolean,
-    livenessOf: (String) -> DeviceLiveness,
+    livenessOf: (MirrorDeviceId) -> DeviceLiveness,
     onToggleCaptures: () -> Unit,
     onToggleLookingAround: () -> Unit,
     onShowGrid: () -> Unit,

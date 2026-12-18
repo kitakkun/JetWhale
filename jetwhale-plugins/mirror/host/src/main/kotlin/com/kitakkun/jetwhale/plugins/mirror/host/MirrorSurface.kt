@@ -55,10 +55,10 @@ internal class MirrorSurface : AutoCloseable {
     private var drawn: Bitmap? = null
     private var closeWhenDrawn = false
 
-    private val lastFrames = LinkedHashMap<String, Bitmap>()
+    private val lastFrames = LinkedHashMap<MirrorDeviceId, Bitmap>()
 
     /** The device whose frames this surface holds now; set by [switchTo]. */
-    var deviceId: String? by mutableStateOf(null)
+    var deviceId: MirrorDeviceId? by mutableStateOf(null)
         private set
 
     /** True while the frame on screen is not a live one: kept from the device's last visit, or held by [holdStillFrame]. */
@@ -183,7 +183,7 @@ internal class MirrorSurface : AutoCloseable {
      * Runs [draw] with the frame kept from [keptDeviceId]'s last visit, for while the view already
      * shows that device and this surface still holds another one's; does nothing without such a frame.
      */
-    fun drawKeptFrame(keptDeviceId: String, draw: (Bitmap) -> Unit) {
+    fun drawKeptFrame(keptDeviceId: MirrorDeviceId, draw: (Bitmap) -> Unit) {
         val bitmap = synchronized(lock) {
             if (closed) return
             lastFrames[keptDeviceId]?.also { drawn = it }
@@ -199,10 +199,10 @@ internal class MirrorSurface : AutoCloseable {
         }
     }
 
-    fun hasKeptFrame(keptDeviceId: String): Boolean = synchronized(lock) { keptDeviceId in lastFrames }
+    fun hasKeptFrame(keptDeviceId: MirrorDeviceId): Boolean = synchronized(lock) { keptDeviceId in lastFrames }
 
     /** Whether this surface holds a frame of [frameDeviceId]: the one on screen, or one kept from its last visit. */
-    fun hasFrameOf(frameDeviceId: String): Boolean = synchronized(lock) {
+    fun hasFrameOf(frameDeviceId: MirrorDeviceId): Boolean = synchronized(lock) {
         (frameDeviceId == deviceId && (ready ?: front) != null) || frameDeviceId in lastFrames
     }
 
@@ -210,7 +210,7 @@ internal class MirrorSurface : AutoCloseable {
      * A copy of the newest frame this surface holds of [frameDeviceId], on screen or kept from its last
      * visit; null when it holds none.
      */
-    fun frameImageOf(frameDeviceId: String): ImageBitmap? {
+    fun frameImageOf(frameDeviceId: MirrorDeviceId): ImageBitmap? {
         val newest = synchronized(lock) {
             if (closed) return null
             val frame = if (frameDeviceId == deviceId) ready ?: front else lastFrames[frameDeviceId]
@@ -224,7 +224,7 @@ internal class MirrorSurface : AutoCloseable {
      * as a frame that is not live until its stream sends one, else kept for its next visit like the
      * frame of a device switched away from.
      */
-    fun holdStillFrame(frameDeviceId: String, image: ImageBitmap) {
+    fun holdStillFrame(frameDeviceId: MirrorDeviceId, image: ImageBitmap) {
         val frame = newBitmap(image.width, image.height, ColorType.N32)
         val copied = Image.makeFromBitmap(image.asSkiaBitmap()).use { it.readPixels(frame, 0, 0) }
         if (!copied) return frame.close()
@@ -257,7 +257,7 @@ internal class MirrorSurface : AutoCloseable {
      * or null when the surface shows another device or only a frame kept from an earlier visit.
      */
     @VisibleForTesting
-    fun newestFramePng(streamingDeviceId: String): ByteArray? {
+    fun newestFramePng(streamingDeviceId: MirrorDeviceId): ByteArray? {
         // The image keeps the frame's pixels alive even once the bitmap is closed, so the PNG
         // encode runs outside the lock and holds up neither the decoder nor a draw.
         val newest = synchronized(lock) {
@@ -274,7 +274,7 @@ internal class MirrorSurface : AutoCloseable {
      * shown again, and [nextDeviceId]'s own kept frame, if any, is shown until its stream sends one.
      * At most [MAX_KEPT_FRAMES] frames are kept; the device shown longest ago loses its frame first.
      */
-    fun switchTo(nextDeviceId: String) {
+    fun switchTo(nextDeviceId: MirrorDeviceId) {
         synchronized(lock) {
             val newest = takeNewestFrame()
             val previous = deviceId
@@ -301,7 +301,7 @@ internal class MirrorSurface : AutoCloseable {
     }
 
     /** Drops the kept frames of devices other than [present], which are no longer connected. */
-    fun keepFramesOf(present: Set<String>) {
+    fun keepFramesOf(present: Set<MirrorDeviceId>) {
         synchronized(lock) {
             val gone = lastFrames.keys - present
             gone.forEach { lastFrames.remove(it)?.closeUnlessDrawn() }

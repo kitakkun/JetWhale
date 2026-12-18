@@ -48,7 +48,7 @@ internal class DeviceDiscovery(
     private val emulatorScreens: EmulatorScreens,
     private val xrEmulatorClients: XrEmulatorClients,
 ) {
-    private val known = mutableMapOf<String, MirrorDevice>()
+    private val known = mutableMapOf<MirrorDeviceId, MirrorDevice>()
 
     /**
      * Whether each Android device listed is an Android XR device, once it has said, by its listing:
@@ -73,7 +73,7 @@ internal class DeviceDiscovery(
             reusable ?: MirrorDevice(listing, controllerFor(listing, locatedToolPaths, iphoneScreenCapturePool, xcTestRunnerClient))
         }
         val gone = known.values.filter { known -> devices.none { it.id == known.id } }
-        gone.filter { it.listing.kind == DeviceKind.IosDevice }.forEach { iphoneScreenCapturePool?.stopCaptureEvenIfInUse(it.id) }
+        gone.filter { it.listing.kind == DeviceKind.IosDevice }.forEach { iphoneScreenCapturePool?.stopCaptureEvenIfInUse(it.id.value) }
         known.keys.retainAll(devices.map(MirrorDevice::id).toSet())
         devices.forEach { known[it.id] = it }
         val isIphoneListed = devices.any { it.kind == DeviceKind.IosDevice }
@@ -85,7 +85,7 @@ internal class DeviceDiscovery(
         val listings = tryList { parseAdbDevices(runCommandChecked(DEVICE_LISTING_TIMEOUT, adbPath, "devices", "-l").stdoutText) } ?: return null
         isXrDeviceByListing.keys.retainAll(listings.toSet())
         return listings.map { listing ->
-            val isXrDevice = isXrDeviceByListing[listing] ?: readIsXrDevice(adbPath, listing.id)?.also { isXrDeviceByListing[listing] = it }
+            val isXrDevice = isXrDeviceByListing[listing] ?: readIsXrDevice(adbPath, listing.id.value)?.also { isXrDeviceByListing[listing] = it }
             when {
                 isXrDevice != true -> listing
                 listing.kind == DeviceKind.AndroidEmulator -> listing.copy(kind = DeviceKind.AndroidXrEmulator)
@@ -102,7 +102,7 @@ internal class DeviceDiscovery(
     private suspend fun hasXrEmulatorTokenPresenceChanged(device: MirrorDevice): Boolean {
         if (device.kind != DeviceKind.AndroidXrEmulator) return false
         val drivesXrView = device.controller is XrViewController
-        return drivesXrView != xrEmulatorClients.hasToken(device.id)
+        return drivesXrView != xrEmulatorClients.hasToken(device.id.value)
     }
 
     /** Whether the Android device with [serial] is an Android XR device, or null while it cannot say, as when it is still starting. */
@@ -135,33 +135,33 @@ internal class DeviceDiscovery(
     }
 
     private suspend fun controllerFor(listing: DeviceListing, locatedToolPaths: MirrorToolPaths, iphoneScreenCapturePool: IphoneScreenCapturePool?, xcTestRunnerClient: XcTestRunnerClient?): DeviceController = when (listing.kind) {
-        DeviceKind.AndroidEmulator -> AndroidDeviceController(adbPath = checkNotNull(locatedToolPaths.adbPath), serial = listing.id, emulatorScreens = emulatorScreens, ffmpegPath = locatedToolPaths.ffmpegPath)
+        DeviceKind.AndroidEmulator -> AndroidDeviceController(adbPath = checkNotNull(locatedToolPaths.adbPath), serial = listing.id.value, emulatorScreens = emulatorScreens, ffmpegPath = locatedToolPaths.ffmpegPath)
 
-        DeviceKind.AndroidDevice -> AndroidDeviceController(adbPath = checkNotNull(locatedToolPaths.adbPath), serial = listing.id, emulatorScreens = null, ffmpegPath = locatedToolPaths.ffmpegPath)
+        DeviceKind.AndroidDevice -> AndroidDeviceController(adbPath = checkNotNull(locatedToolPaths.adbPath), serial = listing.id.value, emulatorScreens = null, ffmpegPath = locatedToolPaths.ffmpegPath)
 
         DeviceKind.AndroidXrEmulator -> {
-            val androidDeviceController = AndroidDeviceController(adbPath = checkNotNull(locatedToolPaths.adbPath), serial = listing.id, emulatorScreens = emulatorScreens, ffmpegPath = locatedToolPaths.ffmpegPath)
-            if (xrEmulatorClients.hasToken(listing.id)) {
-                AndroidXrEmulatorDeviceController(androidDeviceController, xrEmulatorClients.clientFor(listing.id))
+            val androidDeviceController = AndroidDeviceController(adbPath = checkNotNull(locatedToolPaths.adbPath), serial = listing.id.value, emulatorScreens = emulatorScreens, ffmpegPath = locatedToolPaths.ffmpegPath)
+            if (xrEmulatorClients.hasToken(listing.id.value)) {
+                AndroidXrEmulatorDeviceController(androidDeviceController, xrEmulatorClients.clientFor(listing.id.value))
             } else {
                 ViewOnlyAndroidXrDeviceController(androidDeviceController, inputRefusal = XR_EMULATOR_WITHOUT_TOKEN_REFUSAL)
             }
         }
 
         DeviceKind.AndroidXrHeadset -> ViewOnlyAndroidXrDeviceController(
-            AndroidDeviceController(adbPath = checkNotNull(locatedToolPaths.adbPath), serial = listing.id, emulatorScreens = null, ffmpegPath = locatedToolPaths.ffmpegPath),
+            AndroidDeviceController(adbPath = checkNotNull(locatedToolPaths.adbPath), serial = listing.id.value, emulatorScreens = null, ffmpegPath = locatedToolPaths.ffmpegPath),
             inputRefusal = XR_HEADSET_INPUT_REFUSAL,
         )
 
         DeviceKind.IosSimulator -> IosSimulatorDeviceController(
-            udid = listing.id,
+            udid = listing.id.value,
             iosMajorVersion = majorVersionOf(listing.osVersion),
             xcrunPath = checkNotNull(locatedToolPaths.xcrunPath),
             xcTestRunnerClient = xcTestRunnerClient,
         )
 
         DeviceKind.IosDevice -> IosPhysicalDeviceController(
-            udid = listing.id,
+            udid = listing.id.value,
             deviceName = listing.name,
             iosMajorVersion = majorVersionOf(listing.osVersion),
             iphoneScreenCapturePool = checkNotNull(iphoneScreenCapturePool),

@@ -20,8 +20,8 @@ class DeviceListingsTest {
 
         assertEquals(
             listOf(
-                DeviceListing(id = "emulator-5554", name = "sdk gphone64 arm64", kind = DeviceKind.AndroidEmulator, osVersion = null),
-                DeviceListing(id = "R5CT1234ABC", name = "SM S921B", kind = DeviceKind.AndroidDevice, osVersion = null),
+                DeviceListing(id = MirrorDeviceId("emulator-5554"), name = "sdk gphone64 arm64", kind = DeviceKind.AndroidEmulator, osVersion = null),
+                DeviceListing(id = MirrorDeviceId("R5CT1234ABC"), name = "SM S921B", kind = DeviceKind.AndroidDevice, osVersion = null),
             ),
             parseAdbDevices(output),
         )
@@ -50,7 +50,7 @@ class DeviceListingsTest {
         """.trimIndent()
 
         assertEquals(
-            listOf(DeviceListing(id = "A1", name = "iPhone 16", kind = DeviceKind.IosSimulator, osVersion = "iOS 18.5")),
+            listOf(DeviceListing(id = MirrorDeviceId("A1"), name = "iPhone 16", kind = DeviceKind.IosSimulator, osVersion = "iOS 18.5")),
             parseBootedSimulators(json),
         )
     }
@@ -64,8 +64,8 @@ class DeviceListingsTest {
     fun `devicectl lists the iPhones and iPads on USB and leaves simulators and those on the network out`() {
         assertEquals(
             listOf(
-                DeviceListing(id = "00008110-000A1B2C3D4E5F60", name = "Test iPhone", kind = DeviceKind.IosDevice, osVersion = "iOS 26.6.1"),
-                DeviceListing(id = "00008112-0001A2B3C4D5E6F7", name = "Test iPad", kind = DeviceKind.IosDevice, osVersion = "iOS 26.6.1"),
+                DeviceListing(id = MirrorDeviceId("00008110-000A1B2C3D4E5F60"), name = "Test iPhone", kind = DeviceKind.IosDevice, osVersion = "iOS 26.6.1"),
+                DeviceListing(id = MirrorDeviceId("00008112-0001A2B3C4D5E6F7"), name = "Test iPad", kind = DeviceKind.IosDevice, osVersion = "iOS 26.6.1"),
             ),
             parseDevicectlDevices(readResourceText("/devicectl/list-devices.json")),
         )

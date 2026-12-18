@@ -16,7 +16,7 @@ internal class InputTextCommand(
     private val text by string("The text to type.")
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): String = markingAiOperationOn(MirrorUiTarget.TextInput) {
-        val device = deviceOperation { mirror.resolve(arguments[deviceId]) }
+        val device = deviceOperation { mirror.resolve(arguments[deviceId]?.let(::MirrorDeviceId)) }
         device.controller.capabilities.inputRefusal?.let { throw JetWhaleMcpArgumentException(it) }
         deviceOperation { device.controller.inputText(arguments[text]) }
         okJson()

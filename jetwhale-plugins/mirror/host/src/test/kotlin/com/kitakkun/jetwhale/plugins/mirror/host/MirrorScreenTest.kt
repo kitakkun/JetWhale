@@ -174,7 +174,7 @@ class MirrorScreenTest {
         }
     }
 
-    private val emulator = DeviceListing(id = "emulator-5554", name = "Pixel 9", kind = DeviceKind.AndroidEmulator, osVersion = null)
+    private val emulator = DeviceListing(id = MirrorDeviceId("emulator-5554"), name = "Pixel 9", kind = DeviceKind.AndroidEmulator, osVersion = null)
 
     private companion object {
         /** Close enough to count a pixel where the ring's highlight peaks, far enough to tell it from the screen's greys. */

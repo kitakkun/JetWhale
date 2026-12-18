@@ -138,7 +138,7 @@ private fun SkikoComposeUiTest.setMirrorScreenContent(darkTheme: Boolean, showCa
 }
 
 private object NoMirrorActions : MirrorActions {
-    override fun select(deviceId: String) = Unit
+    override fun select(deviceId: MirrorDeviceId) = Unit
 
     override fun tap(x: Int, y: Int) = Unit
 
@@ -166,9 +166,9 @@ private object NoMirrorActions : MirrorActions {
 
     override fun retryLiveVideo() = Unit
 
-    override fun pauseVideo(deviceId: String) = Unit
+    override fun pauseVideo(deviceId: MirrorDeviceId) = Unit
 
-    override fun resumeVideo(deviceId: String) = Unit
+    override fun resumeVideo(deviceId: MirrorDeviceId) = Unit
 
     override val developmentTeam: String? get() = null
 
@@ -216,11 +216,11 @@ private object SampleAppThumbnails : ThumbnailSource {
 
 private const val PAGE = "device-mirror"
 
-private val PIXEL_EMULATOR = DeviceListing(id = "emulator-5554", name = "Pixel 9", kind = DeviceKind.AndroidEmulator, osVersion = null)
+private val PIXEL_EMULATOR = DeviceListing(id = MirrorDeviceId("emulator-5554"), name = "Pixel 9", kind = DeviceKind.AndroidEmulator, osVersion = null)
 
-private val IPHONE = DeviceListing(id = "4F1C2B9A-7D3E-4A55-9C10-2B6E8F0A1D34", name = "iPhone 16", kind = DeviceKind.IosSimulator, osVersion = "iOS 18.5")
+private val IPHONE = DeviceListing(id = MirrorDeviceId("4F1C2B9A-7D3E-4A55-9C10-2B6E8F0A1D34"), name = "iPhone 16", kind = DeviceKind.IosSimulator, osVersion = "iOS 18.5")
 
-private val PIXEL_DEVICE = DeviceListing(id = "28241FDH20031K", name = "Pixel 7", kind = DeviceKind.AndroidDevice, osVersion = null)
+private val PIXEL_DEVICE = DeviceListing(id = MirrorDeviceId("28241FDH20031K"), name = "Pixel 7", kind = DeviceKind.AndroidDevice, osVersion = null)
 
 private val DEVICES = listOf(PIXEL_EMULATOR, PIXEL_DEVICE, IPHONE)
 

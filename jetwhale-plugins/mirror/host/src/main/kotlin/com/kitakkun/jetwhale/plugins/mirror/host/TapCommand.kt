@@ -23,7 +23,7 @@ internal class TapCommand(
         val y = arguments[y]
         if (x < 0 || y < 0) throw JetWhaleMcpArgumentException("coordinates must not be negative (got x=$x, y=$y)")
         return markingAiOperationOn(MirrorUiTarget.LiveView) {
-            val device = deviceOperation { mirror.resolve(arguments[deviceId]) }
+            val device = deviceOperation { mirror.resolve(arguments[deviceId]?.let(::MirrorDeviceId)) }
             device.controller.capabilities.inputRefusal?.let { throw JetWhaleMcpArgumentException(it) }
             val screen = deviceOperation(device.controller::screenSize)
             if (x >= screen.width || y >= screen.height) {

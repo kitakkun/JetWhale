@@ -36,7 +36,7 @@ internal class SwipeCommand(
         if (minOf(fromX, fromY, toX, toY) < 0) throw JetWhaleMcpArgumentException("coordinates must not be negative (got $fromX,$fromY -> $toX,$toY)")
         if (duration !in 0..MAX_SWIPE_MILLIS) throw JetWhaleMcpArgumentException("durationMillis must be from 0 to $MAX_SWIPE_MILLIS (got $duration)")
         return markingAiOperationOn(MirrorUiTarget.LiveView) {
-            val device = deviceOperation { mirror.resolve(arguments[deviceId]) }
+            val device = deviceOperation { mirror.resolve(arguments[deviceId]?.let(::MirrorDeviceId)) }
             device.controller.capabilities.inputRefusal?.let { throw JetWhaleMcpArgumentException(it) }
             val screen = deviceOperation(device.controller::screenSize)
             if (maxOf(fromX, toX) >= screen.width || maxOf(fromY, toY) >= screen.height) {
