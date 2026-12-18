@@ -23,11 +23,11 @@ internal class ListCapturesCommand(
     override suspend fun execute(arguments: JetWhaleMcpArguments): String = markingAiOperationOn(MirrorUiTarget.CaptureList) {
         buildJsonObject {
             putJsonArray("captures") {
-                mirror.listCaptures(arguments[deviceId], arguments[kind], arguments[since]).forEach { capture ->
+                mirror.listCaptures(arguments[deviceId]?.let(::MirrorDeviceId), arguments[kind], arguments[since]).forEach { capture ->
                     addJsonObject {
                         put("path", capture.file.absolutePath)
                         put("kind", capture.info.kind.name)
-                        put("deviceId", capture.info.deviceId)
+                        put("deviceId", capture.info.deviceId.value)
                         put("deviceName", capture.info.deviceName)
                         put("capturedAtEpochMillis", capture.info.capturedAtEpochMillis)
                         capture.info.widthPx?.let { put("widthPx", it) }

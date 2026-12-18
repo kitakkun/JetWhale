@@ -16,6 +16,13 @@ internal sealed interface MirrorUiTarget {
 
     data object TextInput : MirrorUiTarget
 
+    /** The look-around toggle, the control a user turns the view with. */
+    data object XrLookAroundButton : MirrorUiTarget
+
+    data object XrRecenterButton : MirrorUiTarget
+
+    data object XrPassthroughButton : MirrorUiTarget
+
     /** The record button, or the stop button that replaces it while a recording runs. */
     data object RecordingButton : MirrorUiTarget
 

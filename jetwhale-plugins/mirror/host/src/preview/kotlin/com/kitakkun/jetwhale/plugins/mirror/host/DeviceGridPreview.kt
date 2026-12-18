@@ -10,15 +10,15 @@ import kotlinx.coroutines.awaitCancellation
 import kotlin.time.Clock
 
 private val gridDevices = listOf(
-    DeviceListing(id = "emulator-5554", name = "Pixel 9", kind = DeviceKind.AndroidEmulator, osVersion = null),
-    DeviceListing(id = "0A1B2C3D-SIMULATOR", name = "iPhone 16", kind = DeviceKind.IosSimulator, osVersion = "iOS 18.5"),
-    DeviceListing(id = "00008110-DEVICE", name = "iPhone 13", kind = DeviceKind.IosDevice, osVersion = "iOS 26.6.1"),
+    DeviceListing(id = MirrorDeviceId("emulator-5554"), name = "Pixel 9", kind = DeviceKind.AndroidEmulator, osVersion = null),
+    DeviceListing(id = MirrorDeviceId("0A1B2C3D-SIMULATOR"), name = "iPhone 16", kind = DeviceKind.IosSimulator, osVersion = "iOS 18.5"),
+    DeviceListing(id = MirrorDeviceId("00008110-DEVICE"), name = "iPhone 13", kind = DeviceKind.IosDevice, osVersion = "iOS 26.6.1"),
 )
 
 private val gridStates = mapOf(
-    "emulator-5554" to ThumbnailState.ScreenOff,
-    "0A1B2C3D-SIMULATOR" to ThumbnailState.Loading,
-    "00008110-DEVICE" to ThumbnailState.Failed("The iPhone's screen was not found among this Mac's capture devices. Connect it by USB, unlock it and trust this Mac."),
+    MirrorDeviceId("emulator-5554") to ThumbnailState.ScreenOff,
+    MirrorDeviceId("0A1B2C3D-SIMULATOR") to ThumbnailState.Loading,
+    MirrorDeviceId("00008110-DEVICE") to ThumbnailState.Failed("The iPhone's screen was not found among this Mac's capture devices. Connect it by USB, unlock it and trust this Mac."),
 )
 
 @Preview
@@ -27,7 +27,7 @@ private fun DeviceGridPreview() {
     JwTheme(darkTheme = true) {
         DeviceGrid(
             devices = gridDevices,
-            selectedId = "emulator-5554",
+            selectedId = MirrorDeviceId("emulator-5554"),
             missingTools = emptyList(),
             notices = PreviewNotices(notice = null),
             recording = previewGridRecording,
@@ -35,8 +35,36 @@ private fun DeviceGridPreview() {
             thumbnailOf = { id -> DeviceThumbnail(image = null, updatedAtMillis = null, state = gridStates.getValue(id)) },
             poll = { _, _ -> awaitCancellation() },
             livenessOf = { DeviceLiveness.Unknown },
+            videoPausedDeviceIds = emptySet(),
             onOpen = {},
             onScreenshot = {},
+            onPauseVideo = {},
+            onResumeVideo = {},
+            onScreenshotAll = {},
+            clock = Clock.System,
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun DeviceGridVideoPausedPreview() {
+    JwTheme(darkTheme = false) {
+        DeviceGrid(
+            devices = gridDevices,
+            selectedId = null,
+            missingTools = emptyList(),
+            notices = PreviewNotices(notice = null),
+            recording = previewGridRecording,
+            recordingActions = PreviewGridRecordingActions,
+            thumbnailOf = { id -> DeviceThumbnail(image = null, updatedAtMillis = null, state = gridStates.getValue(id)) },
+            poll = { _, _ -> awaitCancellation() },
+            livenessOf = { id -> if (id == MirrorDeviceId("emulator-5554")) DeviceLiveness.Paused else DeviceLiveness.Unknown },
+            videoPausedDeviceIds = setOf(MirrorDeviceId("emulator-5554")),
+            onOpen = {},
+            onScreenshot = {},
+            onPauseVideo = {},
+            onResumeVideo = {},
             onScreenshotAll = {},
             clock = Clock.System,
         )
@@ -57,8 +85,11 @@ private fun DeviceGridEmptyPreview() {
             thumbnailOf = { DeviceThumbnail(image = null, updatedAtMillis = null, state = ThumbnailState.Loading) },
             poll = { _, _ -> awaitCancellation() },
             livenessOf = { DeviceLiveness.Unknown },
+            videoPausedDeviceIds = emptySet(),
             onOpen = {},
             onScreenshot = {},
+            onPauseVideo = {},
+            onResumeVideo = {},
             onScreenshotAll = {},
             clock = Clock.System,
         )
@@ -72,7 +103,7 @@ private fun DevicePickerPreview() {
         DevicePicker(
             devices = gridDevices,
             selected = gridDevices.first(),
-            livenessOf = { id -> if (id == "emulator-5554") DeviceLiveness.Live else DeviceLiveness.Unknown },
+            livenessOf = { id -> if (id == MirrorDeviceId("emulator-5554")) DeviceLiveness.Live else DeviceLiveness.Unknown },
             onSelect = {},
             onShowAll = {},
         )
@@ -89,7 +120,16 @@ private fun LivenessDotPreview() {
     }
 }
 
-private val previewGridRecording = GridRecordingState(recordingDeviceIds = setOf("emulator-5554"), recordableDevices = emptyList(), warningSuppressed = false)
+@Preview
+@Composable
+private fun VideoPausedTagPreview() {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        JwTheme(darkTheme = false) { VideoPausedTag() }
+        JwTheme(darkTheme = true) { VideoPausedTag() }
+    }
+}
+
+private val previewGridRecording = GridRecordingState(recordingDeviceIds = setOf(MirrorDeviceId("emulator-5554")), recordableDevices = emptyList(), warningSuppressed = false)
 
 private object PreviewGridRecordingActions : GridRecordingActions {
     override fun recordAll() = Unit

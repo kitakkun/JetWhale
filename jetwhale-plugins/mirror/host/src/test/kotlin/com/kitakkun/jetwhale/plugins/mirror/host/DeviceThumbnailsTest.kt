@@ -88,7 +88,7 @@ class DeviceThumbnailsTest {
         runCurrent()
         poll.cancel()
 
-        val thumbnail = thumbnails.thumbnailOf("a")
+        val thumbnail = thumbnails.thumbnailOf(MirrorDeviceId("a"))
         assertEquals(ThumbnailState.Live, thumbnail.state)
         assertEquals(40, assertNotNull(thumbnail.image).height)
         assertEquals(CAPTURED_AT_MILLIS, thumbnail.updatedAtMillis)
@@ -98,7 +98,7 @@ class DeviceThumbnailsTest {
     fun `an image is closed once two newer ones have replaced it`() = runTest(StandardTestDispatcher(scheduler)) {
         val poll = launch { thumbnails.keepFresh(heightPx = 40) { device("a", FakeScreen()) } }
         runCurrent()
-        val first = assertNotNull(thumbnails.thumbnailOf("a").image)
+        val first = assertNotNull(thumbnails.thumbnailOf(MirrorDeviceId("a")).image)
         advanceTimeBy(INTERVAL_MILLIS + 1)
         assertEquals(false, first.asSkiaBitmap().isClosed, "closed while a tile may still draw it")
 
@@ -118,8 +118,8 @@ class DeviceThumbnailsTest {
         poll.cancel()
 
         assertEquals(1, controller.captures.get())
-        assertEquals(ThumbnailState.ScreenOff, thumbnails.thumbnailOf("a").state)
-        assertNotNull(thumbnails.thumbnailOf("a").image)
+        assertEquals(ThumbnailState.ScreenOff, thumbnails.thumbnailOf(MirrorDeviceId("a")).state)
+        assertNotNull(thumbnails.thumbnailOf(MirrorDeviceId("a")).image)
     }
 
     @Test
@@ -131,9 +131,9 @@ class DeviceThumbnailsTest {
         advanceTimeBy(INTERVAL_MILLIS + 1)
         poll.cancel()
 
-        assertEquals(ThumbnailState.Failed("adb: device offline"), thumbnails.thumbnailOf("a").state)
-        assertNotNull(thumbnails.thumbnailOf("a").image)
-        assertEquals(CAPTURED_AT_MILLIS, thumbnails.thumbnailOf("a").updatedAtMillis)
+        assertEquals(ThumbnailState.Failed("adb: device offline"), thumbnails.thumbnailOf(MirrorDeviceId("a")).state)
+        assertNotNull(thumbnails.thumbnailOf(MirrorDeviceId("a")).image)
+        assertEquals(CAPTURED_AT_MILLIS, thumbnails.thumbnailOf(MirrorDeviceId("a")).updatedAtMillis)
     }
 
     @Test
@@ -144,8 +144,8 @@ class DeviceThumbnailsTest {
 
         thumbnails.retainOnly(emptySet())
 
-        assertNull(thumbnails.thumbnailOf("a").image)
-        assertEquals(ThumbnailState.Loading, thumbnails.thumbnailOf("a").state)
+        assertNull(thumbnails.thumbnailOf(MirrorDeviceId("a")).image)
+        assertEquals(ThumbnailState.Loading, thumbnails.thumbnailOf(MirrorDeviceId("a")).state)
     }
 
     @Test
@@ -155,13 +155,13 @@ class DeviceThumbnailsTest {
         runCurrent()
         poll.cancel()
 
-        assertEquals(ThumbnailState.Failed("the screenshot could not be read as an image"), thumbnails.thumbnailOf("a").state)
+        assertEquals(ThumbnailState.Failed("the screenshot could not be read as an image"), thumbnails.thumbnailOf(MirrorDeviceId("a")).state)
     }
 
     @Test
     fun `a capture that finishes after its device was removed is dropped`() = runTest(StandardTestDispatcher(scheduler)) {
         val gate = CompletableDeferred<Unit>()
-        thumbnails.retainOnly(setOf("a"))
+        thumbnails.retainOnly(setOf(MirrorDeviceId("a")))
         val poll = launch { thumbnails.keepFresh(heightPx = 40) { device("a", FakeScreen(gate)) } }
         runCurrent()
 
@@ -170,8 +170,8 @@ class DeviceThumbnailsTest {
         runCurrent()
         poll.cancel()
 
-        assertNull(thumbnails.thumbnailOf("a").image)
-        assertEquals(ThumbnailState.Loading, thumbnails.thumbnailOf("a").state)
+        assertNull(thumbnails.thumbnailOf(MirrorDeviceId("a")).image)
+        assertEquals(ThumbnailState.Loading, thumbnails.thumbnailOf(MirrorDeviceId("a")).state)
     }
 
     @Test
@@ -180,7 +180,7 @@ class DeviceThumbnailsTest {
         val polls = List(2) { index -> launch { thumbnails.keepFresh(heightPx = 40) { device("d$index", FakeScreen(gate)) } } }
         runCurrent()
         var extraRan = false
-        val extra = launch { thumbnails.withCapturePermit("another") { extraRan = true } }
+        val extra = launch { thumbnails.withCapturePermit(MirrorDeviceId("another")) { extraRan = true } }
         runCurrent()
         assertEquals(false, extraRan, "ran while both slots were busy")
 
@@ -205,10 +205,10 @@ class DeviceThumbnailsTest {
 
             hungScreen.firstCaptureEnded.await()
             runCurrent()
-            val hungThumbnailState = oneSlotThumbnails.thumbnailOf("hung").state
-            val answeringThumbnailState = oneSlotThumbnails.thumbnailOf("answering").state
+            val hungThumbnailState = oneSlotThumbnails.thumbnailOf(MirrorDeviceId("hung")).state
+            val answeringThumbnailState = oneSlotThumbnails.thumbnailOf(MirrorDeviceId("answering")).state
             advanceTimeBy(INTERVAL_MILLIS + 1)
-            val hungThumbnailStateAfterNextCapture = oneSlotThumbnails.thumbnailOf("hung").state
+            val hungThumbnailStateAfterNextCapture = oneSlotThumbnails.thumbnailOf(MirrorDeviceId("hung")).state
             polls.forEach { it.cancel() }
 
             assertContains(assertIs<ThumbnailState.Failed>(hungThumbnailState).reason, "did not finish within")
@@ -223,7 +223,7 @@ class DeviceThumbnailsTest {
         val poll = launch { thumbnails.keepFresh(heightPx = 40) { device("a", FakeScreen(gate)) } }
         runCurrent()
         var extraRan = false
-        val extra = launch { thumbnails.withCapturePermit("a") { extraRan = true } }
+        val extra = launch { thumbnails.withCapturePermit(MirrorDeviceId("a")) { extraRan = true } }
         runCurrent()
         assertEquals(false, extraRan, "ran while the tile was capturing the same device")
 
@@ -236,7 +236,7 @@ class DeviceThumbnailsTest {
     }
 }
 
-private fun device(id: String, controller: DeviceController) = MirrorDevice(DeviceListing(id, id, DeviceKind.AndroidEmulator, osVersion = null), controller)
+private fun device(id: String, controller: DeviceController) = MirrorDevice(DeviceListing(MirrorDeviceId(id), id, DeviceKind.AndroidEmulator, osVersion = null), controller)
 
 /** A 100x200 screen whose screenshots can be held back by [gate], counting what was asked of it. */
 private class FakeScreen(private val gate: CompletableDeferred<Unit>? = null) : DeviceController {

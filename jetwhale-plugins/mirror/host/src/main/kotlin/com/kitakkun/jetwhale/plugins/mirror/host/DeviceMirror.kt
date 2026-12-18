@@ -5,6 +5,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +16,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -52,6 +55,9 @@ private const val RESIZE_THRESHOLD = 0.15f
 
 /** How often a mirrored Android device's screen state is read; a screen turned off shows as black. */
 private const val SCREEN_POWER_POLL_MILLIS = 2_000L
+
+/** How often a mirrored XR emulator's passthrough is read; the emulator's own window can switch it too. */
+private const val XR_PASSTHROUGH_POLL_MILLIS = 2_000L
 
 /** How often a mirrored Android device's screen size is read, to follow a foldable folding. */
 private const val SCREEN_CHANGE_POLL_MILLIS = 2_000L
@@ -99,7 +105,7 @@ internal sealed interface MirrorState {
 
 /** What the mirror's UI can ask of it. */
 internal interface MirrorActions {
-    fun select(deviceId: String)
+    fun select(deviceId: MirrorDeviceId)
 
     fun tap(x: Int, y: Int)
 
@@ -119,8 +125,20 @@ internal interface MirrorActions {
 
     fun sleep()
 
+    /** Turns the selected XR emulator's view as [XrViewController.turnViewWithDrag] does. */
+    fun turnXrViewWithDrag(dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset)
+
+    fun recenterXrView()
+
+    fun setXrPassthrough(on: Boolean)
+
     /** Tries the selected device's live video again now, while screenshots stand in for it. */
     fun retryLiveVideo()
+
+    /** Stops streaming [deviceId]'s screen until [resumeVideo]; its view keeps the last frame. */
+    fun pauseVideo(deviceId: MirrorDeviceId)
+
+    fun resumeVideo(deviceId: MirrorDeviceId)
 
     /** The Apple development team that signs the XCTest runner driving iPhones; null until set. */
     val developmentTeam: String?
@@ -130,10 +148,10 @@ internal interface MirrorActions {
 }
 
 /**
- * The devices on this machine and the one being mirrored. Only the device on screen streams, and
- * only while the mirror is shown ([mirror] runs for as long as its caller does), so a hidden
- * mirror costs nothing and an iPhone's screen is captured only while it is watched, and briefly
- * after.
+ * The devices on this machine and the one being mirrored. Only the device on screen streams, only
+ * while the mirror is shown ([mirror] runs for as long as its caller does), and not while its video
+ * is paused, so a hidden mirror costs nothing and an iPhone's screen is captured only while it is
+ * watched, and briefly after.
  */
 @Stable
 internal class DeviceMirror(
@@ -150,21 +168,32 @@ internal class DeviceMirror(
     var missingTools: List<String> by mutableStateOf(emptyList())
         private set
 
-    override var selectedId: String? by mutableStateOf(null)
+    override var selectedId: MirrorDeviceId? by mutableStateOf(null)
         private set
 
     var state: MirrorState by mutableStateOf(MirrorState.Idle)
         private set
 
     /** When each running recording started, in epoch milliseconds, by device id. */
-    var recordingsStartedAtMillis: Map<String, Long> by mutableStateOf(emptyMap())
+    var recordingsStartedAtMillis: Map<MirrorDeviceId, Long> by mutableStateOf(emptyMap())
         private set
 
     /** The mirrored device's screen state, for a device whose [DeviceCapabilities.screenPower] is true. */
     var screenPower: ScreenPower? by mutableStateOf(null)
         private set
 
-    private val activeRecordings = ConcurrentHashMap<String, ActiveRecording>()
+    /** Whether the mirrored XR emulator shows the room through its scene; null for any other device, and until it is read. */
+    var xrPassthrough: Boolean? by mutableStateOf(null)
+        private set
+
+    /**
+     * The devices whose video is paused, in the single view and the grid alike, until resumed or
+     * the host quits.
+     */
+    var videoPausedDeviceIds: Set<MirrorDeviceId> by mutableStateOf(emptySet())
+        private set
+
+    private val activeRecordings = ConcurrentHashMap<MirrorDeviceId, ActiveRecording>()
 
     @Volatile
     private var isDisposing = false
@@ -175,7 +204,7 @@ internal class DeviceMirror(
 
     private val sessions = Mutex()
 
-    private val recordingLocks = ConcurrentHashMap<String, Mutex>()
+    private val recordingLocks = ConcurrentHashMap<MirrorDeviceId, Mutex>()
 
     /** Ends the screenshots standing in for a stream, so the stream is tried again at once. */
     private val liveVideoRetryRequests = Channel<Unit>(Channel.CONFLATED)
@@ -199,18 +228,35 @@ internal class DeviceMirror(
         return found.devices
     }
 
-    /** Mirrors [device] into [surface] until the caller is cancelled. */
+    /**
+     * Mirrors the selected device until the caller is cancelled, starting over whenever another
+     * device is selected or the selected one is listed anew, as when it turns out to be an XR
+     * device: each listing comes with a controller of its own.
+     */
+    suspend fun mirrorSelectedDevice() {
+        snapshotFlow { selectedDevice }.collectLatest { device -> device?.let { mirror(it) } }
+    }
+
+    /**
+     * Mirrors [device] into [surface] until the caller is cancelled. While its video is paused its
+     * stream is closed, and the surface keeps the last frame.
+     */
     suspend fun mirror(device: MirrorDevice) = sessions.withLock {
         surface.switchTo(device.id)
         try {
             coroutineScope {
                 if (device.controller.capabilities.screenPower) launch { watchScreenPower(device) }
-                streamUntilCancelled(device)
+                val xrViewController = device.controller as? XrViewController
+                if (xrViewController != null) launch { watchXrPassthrough(xrViewController) }
+                snapshotFlow { device.id in videoPausedDeviceIds }.collectLatest { videoPaused ->
+                    if (videoPaused) state = MirrorState.Idle else streamUntilCancelled(device)
+                }
             }
         } finally {
             (device.controller as? IosSimulatorDeviceController)?.forgetRunnerStartFailure()
             state = MirrorState.Idle
             screenPower = null
+            xrPassthrough = null
         }
     }
 
@@ -251,6 +297,17 @@ internal class DeviceMirror(
                 null
             }
             delay(SCREEN_POWER_POLL_MILLIS)
+        }
+    }
+
+    private suspend fun watchXrPassthrough(xrViewController: XrViewController) {
+        while (coroutineContext.isActive) {
+            xrPassthrough = try {
+                xrViewController.isPassthroughOn()
+            } catch (_: DeviceControlException) {
+                null
+            }
+            delay(XR_PASSTHROUGH_POLL_MILLIS)
         }
     }
 
@@ -476,12 +533,20 @@ internal class DeviceMirror(
         }
     }
 
-    override fun select(deviceId: String) {
+    override fun select(deviceId: MirrorDeviceId) {
         selectedId = deviceId
     }
 
     override fun retryLiveVideo() {
         liveVideoRetryRequests.trySend(Unit)
+    }
+
+    override fun pauseVideo(deviceId: MirrorDeviceId) {
+        videoPausedDeviceIds += deviceId
+    }
+
+    override fun resumeVideo(deviceId: MirrorDeviceId) {
+        videoPausedDeviceIds -= deviceId
     }
 
     override fun tap(x: Int, y: Int) = control { it.tap(x, y) }
@@ -529,7 +594,7 @@ internal class DeviceMirror(
     }
 
     /** Starts recording [deviceId] again after a failed start, unless a recording of it has started since. */
-    fun retryRecording(deviceId: String) {
+    fun retryRecording(deviceId: MirrorDeviceId) {
         val device = devices.firstOrNull { it.id == deviceId } ?: return
         scope.launch { recordFromUi(device) }
     }
@@ -540,7 +605,7 @@ internal class DeviceMirror(
     }
 
     /** Starts recording each of [deviceIds] again after a failed Record all. */
-    fun retryRecordings(deviceIds: List<String>) {
+    fun retryRecordings(deviceIds: List<MirrorDeviceId>) {
         scope.launch { notices.show(MirrorNotice.recordingsStarted(startRecordings(deviceIds))) }
     }
 
@@ -558,7 +623,7 @@ internal class DeviceMirror(
         }
     }
 
-    private suspend fun stopFromUi(deviceId: String) = recordingLockOf(deviceId).withLock {
+    private suspend fun stopFromUi(deviceId: MirrorDeviceId) = recordingLockOf(deviceId).withLock {
         if (!activeRecordings.containsKey(deviceId)) return@withLock
         val notice = when (val result = stopResultLocked(deviceId)) {
             is RecordingResult.Saved -> MirrorNotice.saved(result.capture)
@@ -580,7 +645,18 @@ internal class DeviceMirror(
         screenPower = controller.screenPower()
     }
 
-    override fun resolve(deviceId: String?): MirrorDevice {
+    override fun turnXrViewWithDrag(dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset) = controlXrView {
+        it.turnViewWithDrag(dragFromInScreenWidths = dragFromInScreenWidths, dragToInScreenWidths = dragToInScreenWidths)
+    }
+
+    override fun recenterXrView() = controlXrView(XrViewController::recenterView)
+
+    override fun setXrPassthrough(on: Boolean) = controlXrView { xrViewController ->
+        xrViewController.setPassthrough(on)
+        xrPassthrough = on
+    }
+
+    override fun resolve(deviceId: MirrorDeviceId?): MirrorDevice {
         if (deviceId == null) {
             return selectedDevice ?: throw deviceControlError("no device is connected; start an emulator or simulator, then call $TOOL_PREFIX.listDevices")
         }
@@ -591,11 +667,11 @@ internal class DeviceMirror(
 
     override suspend fun startRecording(device: MirrorDevice) = recordingLockOf(device.id).withLock { startRecordingLocked(device) }
 
-    override suspend fun startRecordings(deviceIds: List<String>?): List<RecordingResult> {
+    override suspend fun startRecordings(deviceIds: List<MirrorDeviceId>?): List<RecordingResult> {
         if (deviceIds == null) return startRecordingsOf(recordAllTargets(devices, activeRecordings.keys))
         val resolved = deviceIds.map { id -> id to devices.firstOrNull { it.id == id } }
         val unknown = resolved.filter { it.second == null }.map { (id, _) ->
-            RecordingResult.Failed(deviceId = id, deviceName = id, reason = "no device has the id '$id'; call $TOOL_PREFIX.listDevices")
+            RecordingResult.Failed(deviceId = id, deviceName = id.value, reason = "no device has the id '$id'; call $TOOL_PREFIX.listDevices")
         }
         return startRecordingsOf(resolved.mapNotNull { it.second }) + unknown
     }
@@ -632,18 +708,18 @@ internal class DeviceMirror(
         changeRecordings { it[device.id] = ActiveRecording(device, handle, file, Instant.now()) }
     }
 
-    override suspend fun stopRecording(deviceId: String?): Capture {
+    override suspend fun stopRecording(deviceId: MirrorDeviceId?): Capture {
         val id = deviceId ?: soleRecordingDeviceId()
         return recordingLockOf(id).withLock { stopRecordingLocked(id) }
     }
 
-    override suspend fun stopRecordings(deviceIds: List<String>?): List<RecordingResult> = coroutineScope {
+    override suspend fun stopRecordings(deviceIds: List<MirrorDeviceId>?): List<RecordingResult> = coroutineScope {
         (deviceIds ?: synchronized(activeRecordings) { activeRecordings.keys.toList() }).map { id ->
             async { recordingLockOf(id).withLock { stopResultLocked(id) } }
         }.awaitAll()
     }
 
-    private fun soleRecordingDeviceId(): String {
+    private fun soleRecordingDeviceId(): MirrorDeviceId {
         val running = synchronized(activeRecordings) { activeRecordings.values.toList() }
         return when (running.size) {
             0 -> throw deviceControlError("no recording is running")
@@ -652,8 +728,8 @@ internal class DeviceMirror(
         }
     }
 
-    private suspend fun stopResultLocked(deviceId: String): RecordingResult {
-        val name = activeRecordings[deviceId]?.device?.listing?.name ?: devices.firstOrNull { it.id == deviceId }?.listing?.name ?: deviceId
+    private suspend fun stopResultLocked(deviceId: MirrorDeviceId): RecordingResult {
+        val name = activeRecordings[deviceId]?.device?.listing?.name ?: devices.firstOrNull { it.id == deviceId }?.listing?.name ?: deviceId.value
         return try {
             RecordingResult.Saved(stopRecordingLocked(deviceId))
         } catch (e: DeviceControlException) {
@@ -663,8 +739,8 @@ internal class DeviceMirror(
         }
     }
 
-    private suspend fun stopRecordingLocked(deviceId: String): Capture {
-        val running = changeRecordings { it.remove(deviceId) } ?: throw deviceControlError("${devices.firstOrNull { it.id == deviceId }?.listing?.name ?: deviceId} is not recording")
+    private suspend fun stopRecordingLocked(deviceId: MirrorDeviceId): Capture {
+        val running = changeRecordings { it.remove(deviceId) } ?: throw deviceControlError("${devices.firstOrNull { it.id == deviceId }?.listing?.name ?: deviceId.value} is not recording")
         val file = try {
             running.handle.stop()
         } catch (e: DeviceControlException) {
@@ -679,15 +755,15 @@ internal class DeviceMirror(
         return captures.addRecording(running.device.listing, file, running.startedAt, size)
     }
 
-    private fun recordingLockOf(deviceId: String): Mutex = recordingLocks.getOrPut(deviceId, ::Mutex)
+    private fun recordingLockOf(deviceId: MirrorDeviceId): Mutex = recordingLocks.getOrPut(deviceId, ::Mutex)
 
-    private fun <T> changeRecordings(change: (MutableMap<String, ActiveRecording>) -> T): T = synchronized(activeRecordings) {
+    private fun <T> changeRecordings(change: (MutableMap<MirrorDeviceId, ActiveRecording>) -> T): T = synchronized(activeRecordings) {
         change(activeRecordings).also {
             recordingsStartedAtMillis = activeRecordings.mapValues { entry -> entry.value.startedAt.toEpochMilli() }
         }
     }
 
-    override fun listCaptures(deviceId: String?, kind: CaptureKind?, sinceEpochMillis: Long?): List<Capture> = captures.library.list(deviceId, kind, sinceEpochMillis)
+    override fun listCaptures(deviceId: MirrorDeviceId?, kind: CaptureKind?, sinceEpochMillis: Long?): List<Capture> = captures.library.list(deviceId, kind, sinceEpochMillis)
 
     /**
      * Stops what outlives the UI: the recordings in progress, each kept in the library. Every one is
@@ -706,6 +782,8 @@ internal class DeviceMirror(
         failures.firstOrNull()?.let { throw deviceControlError(it.reason) }
     }
 
+    private fun controlXrView(action: suspend (XrViewController) -> Unit) = control { controller -> (controller as? XrViewController)?.let { action(it) } }
+
     private fun control(action: suspend (DeviceController) -> Unit) {
         val device = selectedDevice ?: return
         scope.launch {
@@ -723,4 +801,4 @@ internal class DeviceMirror(
 }
 
 /** The devices Record all starts: those that can record and are not recording already. */
-internal fun recordAllTargets(devices: List<MirrorDevice>, recordingDeviceIds: Set<String>): List<MirrorDevice> = devices.filter { it.controller.capabilities.recording && it.id !in recordingDeviceIds }
+internal fun recordAllTargets(devices: List<MirrorDevice>, recordingDeviceIds: Set<MirrorDeviceId>): List<MirrorDevice> = devices.filter { it.controller.capabilities.recording && it.id !in recordingDeviceIds }

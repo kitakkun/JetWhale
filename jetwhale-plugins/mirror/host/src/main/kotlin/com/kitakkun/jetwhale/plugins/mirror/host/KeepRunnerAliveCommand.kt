@@ -27,7 +27,7 @@ internal class KeepRunnerAliveCommand(
     override suspend fun execute(arguments: JetWhaleMcpArguments): String {
         val leaseMinutes = arguments[minutes]
         if (leaseMinutes !in 0..MAX_KEEP_ALIVE_MINUTES) throw JetWhaleMcpArgumentException("minutes must be from 0 to $MAX_KEEP_ALIVE_MINUTES (got $leaseMinutes)")
-        val device = deviceOperation { mirror.resolve(arguments[deviceId]) }
+        val device = deviceOperation { mirror.resolve(arguments[deviceId]?.let(::MirrorDeviceId)) }
         val xcTestRunnerDeviceController = device.controller as? XcTestRunnerDeviceController ?: throw JetWhaleMcpArgumentException("${device.name} is not driven through an XCTest runner; only iOS simulators and devices are")
         xcTestRunnerDeviceController.capabilities.inputRefusal?.let { throw JetWhaleMcpArgumentException(it) }
         val until = deviceOperation { xcTestRunnerDeviceController.keepRunnerAlive(leaseMinutes.minutes) }

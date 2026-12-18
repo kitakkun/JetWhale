@@ -21,13 +21,30 @@ internal fun parseAdbDevices(output: String): List<DeviceListing> = output.lineS
         val serial = tokens[0]
         val model = tokens.firstOrNull { it.startsWith("model:") }?.removePrefix("model:")?.replace('_', ' ')
         DeviceListing(
-            id = serial,
+            id = MirrorDeviceId(serial),
             name = model ?: serial,
             kind = if (serial.startsWith("emulator-")) DeviceKind.AndroidEmulator else DeviceKind.AndroidDevice,
             osVersion = null,
         )
     }
     .toList()
+
+/**
+ * Whether `adb shell pm list features` output lists `android.software.xr.api.spatial`, which an
+ * Android XR device has: it places apps as panels in a 3D space. Null when the output lists no
+ * feature at all, as from a device whose package manager has not started yet.
+ */
+internal fun isXrSpatialFeatureListed(pmListFeaturesOutput: String): Boolean? {
+    val features = pmListFeaturesOutput.lineSequence()
+        .map(String::trim)
+        .filter { it.startsWith("feature:") }
+        .map { it.removePrefix("feature:").substringBefore('=') }
+        .toList()
+    if (features.isEmpty()) return null
+    return XR_SPATIAL_FEATURE in features
+}
+
+private const val XR_SPATIAL_FEATURE = "android.software.xr.api.spatial"
 
 /**
  * The booted simulators in `xcrun simctl list devices booted -j` output. Runtimes are keyed by
@@ -45,7 +62,7 @@ internal fun parseBootedSimulators(json: String): List<DeviceListing> {
             if (device["state"]?.jsonPrimitive?.content != "Booted") return@mapNotNull null
             val udid = device["udid"]?.jsonPrimitive?.content ?: return@mapNotNull null
             DeviceListing(
-                id = udid,
+                id = MirrorDeviceId(udid),
                 name = device["name"]?.jsonPrimitive?.content ?: udid,
                 kind = DeviceKind.IosSimulator,
                 osVersion = runtime.substringAfterLast('.').replaceFirst('-', ' ').replace('-', '.'),
@@ -74,7 +91,7 @@ internal fun parseDevicectlDevices(json: String): List<DeviceListing>? {
         val isUsbIosDevice = hardware.text("reality") != "simulated" && hardware.text("platform") == "iOS" && connection?.text("transportType") == "wired" && connection.text("state") != "disconnected"
         val udid = hardware.text("udid")?.takeIf { isUsbIosDevice } ?: return@mapNotNull null
         DeviceListing(
-            id = udid,
+            id = MirrorDeviceId(udid),
             name = properties.objectAt("state")?.text("name") ?: udid,
             kind = DeviceKind.IosDevice,
             osVersion = properties.objectAt("software")?.objectAt("osVersionNumber")?.text("stringValue")?.let { "iOS $it" },

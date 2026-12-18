@@ -16,7 +16,9 @@ internal class SwipeCommand(
     private val mirror: MirrorDevices,
 ) : JetWhaleMcpCommand() {
     override val name = "$TOOL_PREFIX.swipe"
-    override val description = "Swipes across the device screen between two points in the pixels of $TOOL_PREFIX.captureScreenshot. Refused for a device that takes no input; $TOOL_PREFIX.listDevices says which and why."
+    override val description =
+        "Swipes across the device screen between two points in the pixels of $TOOL_PREFIX.captureScreenshot. On an Android XR emulator the hand pinches at the start, moves and lets go at the end, which scrolls the app under it. " +
+            "Refused for a device that takes no input; $TOOL_PREFIX.listDevices says which and why."
 
     private val deviceId by stringOrNull(DEVICE_ID_DESCRIPTION)
     private val fromX by int("Start, horizontal, in screenshot pixels.")
@@ -34,7 +36,7 @@ internal class SwipeCommand(
         if (minOf(fromX, fromY, toX, toY) < 0) throw JetWhaleMcpArgumentException("coordinates must not be negative (got $fromX,$fromY -> $toX,$toY)")
         if (duration !in 0..MAX_SWIPE_MILLIS) throw JetWhaleMcpArgumentException("durationMillis must be from 0 to $MAX_SWIPE_MILLIS (got $duration)")
         return markingAiOperationOn(MirrorUiTarget.LiveView) {
-            val device = deviceOperation { mirror.resolve(arguments[deviceId]) }
+            val device = deviceOperation { mirror.resolve(arguments[deviceId]?.let(::MirrorDeviceId)) }
             device.controller.capabilities.inputRefusal?.let { throw JetWhaleMcpArgumentException(it) }
             val screen = deviceOperation(device.controller::screenSize)
             if (maxOf(fromX, toX) >= screen.width || maxOf(fromY, toY) >= screen.height) {
