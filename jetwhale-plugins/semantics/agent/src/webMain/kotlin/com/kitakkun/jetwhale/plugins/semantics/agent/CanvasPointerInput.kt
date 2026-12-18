@@ -2,7 +2,9 @@ package com.kitakkun.jetwhale.plugins.semantics.agent
 
 import com.kitakkun.jetwhale.plugins.semantics.protocol.NodeActionResult
 import com.kitakkun.jetwhale.plugins.semantics.protocol.NodeBounds
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.events.Event
 import org.w3c.dom.events.WheelEvent
@@ -64,17 +66,18 @@ internal class CanvasPointerInput(
 
     /**
      * Presses the primary mouse button at the node's center, holds it for [LONG_PRESS_HOLD], and
-     * releases it. The release is sent even when the hold is cancelled: until Compose sees one, it
-     * drops every move of the real mouse, whose button is up. The next capture waits for a write
-     * after the release, not the press: a node with `OnClick` alone takes the click only on the
-     * release, and a write during the hold may show no more than the node being pressed.
+     * releases it. Once pressed, the hold and the release run to the end even if the caller is
+     * cancelled: a release sent early is a click, a `pointercancel` leaves Compose for Web 1.11 taking
+     * the next long press as a click as well, and a press never released makes Compose drop every
+     * move of the real mouse, whose button is up. The next capture waits for a write after the
+     * release, not the press: a node with `OnClick` alone takes the click only on the release, and a
+     * write during the hold may show no more than the node being pressed.
      */
     suspend fun longClick(element: HTMLElement): NodeActionResult {
         val bounds = accessibilityDom.boundsOf(element)?.takeUnless(NodeBounds::isEmpty) ?: return NODE_WITHOUT_AREA
         dispatchAtCenterOf(bounds) { clientX, clientY -> primaryMousePointerEvent("pointerdown", clientX, clientY, buttons = 1) }
-        try {
+        withContext(NonCancellable) {
             delay(LONG_PRESS_HOLD)
-        } finally {
             changeWatcher.expectChangeFromAction()
             dispatchAtCenterOf(bounds) { clientX, clientY -> primaryMousePointerEvent("pointerup", clientX, clientY, buttons = 0) }
         }

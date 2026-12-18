@@ -45,11 +45,14 @@ import com.kitakkun.jetwhale.plugins.semantics.protocol.NodeTreeCaptureOptions
 import com.kitakkun.jetwhale.plugins.semantics.protocol.PerformNodeAction
 import com.kitakkun.jetwhale.plugins.semantics.protocol.UiNode
 import kotlinx.browser.document
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
@@ -424,6 +427,33 @@ class WebSemanticsProbeTest {
 
         assertTrue(result.performed, result.message)
         assertEquals("value=new", viewportSource().capture(NodeTreeCaptureOptions()).nodeWithTag("value").text)
+    }
+
+    @Test
+    fun `a LongClick cancelled during the hold still ends as a long click and not a click`() = runTestInRealTime {
+        val container = renderViewport(isA11YEnabled = true) {
+            var clicks by remember { mutableIntStateOf(0) }
+            var longClicks by remember { mutableIntStateOf(0) }
+            Column {
+                BasicText("Hold", Modifier.size(60.dp, 30.dp).testTag("hold").combinedClickable(onLongClick = { longClicks++ }, onClick = { clicks++ }))
+                BasicText("clicks=$clicks long=$longClicks", Modifier.testTag("clicks"))
+            }
+        }
+        probe = installJetWhaleSemanticsProbe()
+        val hold = captureOnceTaggedNodeWritten(container, testTag = "hold").nodeWithTag("hold")
+        val canvas = awaitShadowRoot(container).querySelector("canvas") ?: fail("the viewport has no canvas")
+        val pressed = CompletableDeferred<Unit>()
+        canvas.addEventListener("pointerdown", { pressed.complete(Unit) })
+
+        val cancelledLongClick = launch { performNodeAction(nodeId = hold.id, action = NodeAction.LongClick) }
+        pressed.await()
+        cancelledLongClick.cancelAndJoin()
+        val textAfterCancel = viewportSource().capture(NodeTreeCaptureOptions()).nodeWithTag("clicks").text
+        performNodeAction(nodeId = hold.id, action = NodeAction.LongClick)
+        val textAfterNextLongClick = viewportSource().capture(NodeTreeCaptureOptions()).nodeWithTag("clicks").text
+
+        assertEquals("clicks=0 long=1", textAfterCancel)
+        assertEquals("clicks=0 long=2", textAfterNextLongClick)
     }
 
     @Test
