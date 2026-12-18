@@ -31,6 +31,10 @@ internal object NoMirrorActions : MirrorActions {
 
     override fun retryLiveVideo() = Unit
 
+    override fun pauseVideo(deviceId: String) = Unit
+
+    override fun resumeVideo(deviceId: String) = Unit
+
     override val developmentTeam: String? get() = null
 
     override fun updateDevelopmentTeam(team: String?) = Unit

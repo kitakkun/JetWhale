@@ -69,8 +69,11 @@ class DeviceMirrorDocsScreenshots {
                     thumbnailOf = thumbnails::getValue,
                     poll = { _, _ -> awaitCancellation() },
                     livenessOf = { id -> if (thumbnails.getValue(id).state == ThumbnailState.ScreenOff) DeviceLiveness.ScreenOff else DeviceLiveness.Live },
+                    videoPausedDeviceIds = emptySet(),
                     onOpen = {},
                     onScreenshot = {},
+                    onPauseVideo = {},
+                    onResumeVideo = {},
                     onScreenshotAll = {},
                     clock = DocsScreenshotTimeClock,
                 )
@@ -111,6 +114,7 @@ private fun SkikoComposeUiTest.setMirrorScreenContent(darkTheme: Boolean, showCa
                 screenPower = ScreenPower(awake = true, locked = false),
                 xrPassthrough = null,
                 recordingSinceMillis = null,
+                videoPaused = false,
                 surface = surface,
                 actions = NoMirrorActions,
                 showCaptures = showCaptures,
@@ -161,6 +165,10 @@ private object NoMirrorActions : MirrorActions {
     override fun setXrPassthrough(on: Boolean) = Unit
 
     override fun retryLiveVideo() = Unit
+
+    override fun pauseVideo(deviceId: String) = Unit
+
+    override fun resumeVideo(deviceId: String) = Unit
 
     override val developmentTeam: String? get() = null
 

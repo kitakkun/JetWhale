@@ -23,6 +23,9 @@ internal enum class DeviceLiveness(val tone: JwTone, val description: String) {
     ScreenOff(JwTone.Warning, "Screen off"),
     Unavailable(JwTone.Error, "Unavailable"),
 
+    /** Its video is paused, so what is shown of it is its last picture from before the pause. */
+    Paused(JwTone.Neutral, "Paused"),
+
     /** Not watched lately: neither the single view nor the grid has shown it. */
     Unknown(JwTone.Neutral, "Not watched"),
 }

@@ -1,9 +1,14 @@
 package com.kitakkun.jetwhale.plugins.mirror.host
 
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -13,8 +18,11 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import com.kitakkun.jetwhale.host.ui.JwColors
 import com.kitakkun.jetwhale.host.ui.JwTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import org.jetbrains.skia.ColorType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -46,8 +54,11 @@ class DeviceGridTest {
                         }
                     },
                     livenessOf = { DeviceLiveness.Unknown },
+                    videoPausedDeviceIds = emptySet(),
                     onOpen = {},
                     onScreenshot = {},
+                    onPauseVideo = {},
+                    onResumeVideo = {},
                     onScreenshotAll = {},
                     clock = Clock.System,
                     modifier = Modifier.size(width = 400.dp, height = 400.dp),
@@ -77,8 +88,11 @@ class DeviceGridTest {
                     thumbnailOf = { DeviceThumbnail(image = null, updatedAtMillis = null, state = ThumbnailState.Loading) },
                     poll = { _, _ -> awaitCancellation() },
                     livenessOf = { DeviceLiveness.Unknown },
+                    videoPausedDeviceIds = emptySet(),
                     onOpen = { opened = it },
                     onScreenshot = {},
+                    onPauseVideo = {},
+                    onResumeVideo = {},
                     onScreenshotAll = {},
                     clock = Clock.System,
                 )
@@ -146,8 +160,11 @@ class DeviceGridTest {
                     thumbnailOf = { DeviceThumbnail(image = null, updatedAtMillis = null, state = ThumbnailState.Loading) },
                     poll = { _, _ -> awaitCancellation() },
                     livenessOf = { DeviceLiveness.Unknown },
+                    videoPausedDeviceIds = emptySet(),
                     onOpen = {},
                     onScreenshot = {},
+                    onPauseVideo = {},
+                    onResumeVideo = {},
                     onScreenshotAll = {},
                     clock = Clock.System,
                 )
@@ -185,8 +202,11 @@ class DeviceGridTest {
                     thumbnailOf = { DeviceThumbnail(image = null, updatedAtMillis = null, state = ThumbnailState.Loading) },
                     poll = { _, _ -> awaitCancellation() },
                     livenessOf = { DeviceLiveness.Unknown },
+                    videoPausedDeviceIds = emptySet(),
                     onOpen = {},
                     onScreenshot = { screenshotOf = it },
+                    onPauseVideo = {},
+                    onResumeVideo = {},
                     onScreenshotAll = {},
                     clock = Clock.System,
                 )
@@ -215,8 +235,11 @@ class DeviceGridTest {
                     thumbnailOf = { DeviceThumbnail(image = null, updatedAtMillis = null, state = ThumbnailState.Loading) },
                     poll = { _, _ -> awaitCancellation() },
                     livenessOf = { DeviceLiveness.Unknown },
+                    videoPausedDeviceIds = emptySet(),
                     onOpen = { opened = it },
                     onScreenshot = {},
+                    onPauseVideo = {},
+                    onResumeVideo = {},
                     onScreenshotAll = {},
                     clock = Clock.System,
                 )
@@ -227,6 +250,165 @@ class DeviceGridTest {
         onNodeWithText("Device 1").performKeyInput { pressKey(Key.Enter) }
 
         assertEquals("device-1", opened)
+    }
+
+    @Test
+    fun `pausing a tile's video stops its polling until it is resumed, and leaves the other tiles polling`() = runComposeUiTest {
+        var videoPausedDeviceIds by mutableStateOf(emptySet<String>())
+        val polling = mutableSetOf<String>()
+        setContent {
+            JwTheme(darkTheme = true) {
+                DeviceGrid(
+                    devices = devices.take(2),
+                    selectedId = null,
+                    missingTools = emptyList(),
+                    notices = IgnoredNotices,
+                    recording = NotRecording,
+                    recordingActions = IgnoredRecordingActions,
+                    clock = Clock.System,
+                    videoPausedDeviceIds = videoPausedDeviceIds,
+                    thumbnailOf = { DeviceThumbnail(image = null, updatedAtMillis = null, state = ThumbnailState.Loading) },
+                    poll = { id, _ ->
+                        polling += id
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            polling -= id
+                        }
+                    },
+                    livenessOf = { DeviceLiveness.Unknown },
+                    onOpen = {},
+                    onScreenshot = {},
+                    onPauseVideo = {},
+                    onResumeVideo = {},
+                    onScreenshotAll = {},
+                )
+            }
+        }
+        waitForIdle()
+
+        videoPausedDeviceIds = setOf("device-1")
+        waitForIdle()
+        val pollingWhilePaused = polling.toSet()
+        videoPausedDeviceIds = emptySet()
+        waitForIdle()
+
+        assertEquals(setOf("device-0"), pollingWhilePaused)
+        assertEquals(setOf("device-0", "device-1"), polling)
+    }
+
+    @Test
+    fun `a paused tile is marked paused, filled so that it reads over the screenshot`() = runComposeUiTest {
+        setContent {
+            JwTheme(darkTheme = true) {
+                DeviceGrid(
+                    devices = devices.take(2),
+                    selectedId = null,
+                    missingTools = emptyList(),
+                    notices = IgnoredNotices,
+                    recording = NotRecording,
+                    recordingActions = IgnoredRecordingActions,
+                    clock = Clock.System,
+                    videoPausedDeviceIds = setOf("device-1"),
+                    thumbnailOf = { DeviceThumbnail(image = null, updatedAtMillis = null, state = ThumbnailState.Live) },
+                    poll = { _, _ -> awaitCancellation() },
+                    livenessOf = { DeviceLiveness.Unknown },
+                    onOpen = {},
+                    onScreenshot = {},
+                    onPauseVideo = {},
+                    onResumeVideo = {},
+                    onScreenshotAll = {},
+                )
+            }
+        }
+
+        val neutralToneFill = JwColors.dark().textSecondary
+
+        onAllNodesWithText("Paused").assertCountEquals(1)
+        onNodeWithText("Paused", useUnmergedTree = true).assertTextIsOnFill(neutralToneFill)
+    }
+
+    @Test
+    fun `a device paused in the single view before the grid captured it shows the single view's picture on its tile, with no poll`() = runComposeUiTest {
+        val singleViewSurface = MirrorSurface().apply {
+            switchTo("device-1")
+            startStream().writeFrame(width = 4, height = 8, colorType = ColorType.BGRA_8888) { true }
+        }
+        val thumbnails = DeviceThumbnails(refreshIntervalMillis = 1_000L, maxConcurrentCaptures = 1, decodeDispatcher = Dispatchers.Unconfined, clock = Clock.System)
+        DevicePictureCopier(singleViewSurface, thumbnails).copySurfaceFrameToThumbnailIfMissing("device-1")
+        val polling = mutableSetOf<String>()
+        setContent {
+            JwTheme(darkTheme = true) {
+                DeviceGrid(
+                    devices = devices.take(2),
+                    selectedId = null,
+                    missingTools = emptyList(),
+                    notices = IgnoredNotices,
+                    recording = NotRecording,
+                    recordingActions = IgnoredRecordingActions,
+                    clock = Clock.System,
+                    videoPausedDeviceIds = setOf("device-1"),
+                    thumbnailOf = thumbnails::thumbnailOf,
+                    poll = { id, _ ->
+                        polling += id
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            polling -= id
+                        }
+                    },
+                    livenessOf = { DeviceLiveness.Unknown },
+                    onOpen = {},
+                    onScreenshot = {},
+                    onPauseVideo = {},
+                    onResumeVideo = {},
+                    onScreenshotAll = {},
+                )
+            }
+        }
+        waitForIdle()
+
+        onNodeWithContentDescription("Screen of Device 1", useUnmergedTree = true).assertExists()
+        onNodeWithText("Video paused", useUnmergedTree = true).assertExists()
+        assertEquals(setOf("device-0"), polling.toSet())
+        thumbnails.close()
+        singleViewSurface.close()
+    }
+
+    @Test
+    fun `hovering a tile offers to pause its video, and hovering a paused one to resume it`() = runComposeUiTest {
+        var pausedId: String? = null
+        var resumedId: String? = null
+        setContent {
+            JwTheme(darkTheme = true) {
+                DeviceGrid(
+                    devices = devices.take(3),
+                    selectedId = null,
+                    missingTools = emptyList(),
+                    notices = IgnoredNotices,
+                    recording = NotRecording,
+                    recordingActions = IgnoredRecordingActions,
+                    clock = Clock.System,
+                    videoPausedDeviceIds = setOf("device-2"),
+                    thumbnailOf = { DeviceThumbnail(image = null, updatedAtMillis = null, state = ThumbnailState.Loading) },
+                    poll = { _, _ -> awaitCancellation() },
+                    livenessOf = { DeviceLiveness.Unknown },
+                    onOpen = {},
+                    onScreenshot = {},
+                    onPauseVideo = { pausedId = it },
+                    onResumeVideo = { resumedId = it },
+                    onScreenshotAll = {},
+                )
+            }
+        }
+
+        onNodeWithText("Device 1").performMouseInput { moveTo(center) }
+        onNodeWithContentDescription("Pause the video of Device 1").performClick()
+        onNodeWithText("Device 2").performMouseInput { moveTo(center) }
+        onNodeWithContentDescription("Resume the video of Device 2").performClick()
+
+        assertEquals("device-1", pausedId)
+        assertEquals("device-2", resumedId)
     }
 }
 

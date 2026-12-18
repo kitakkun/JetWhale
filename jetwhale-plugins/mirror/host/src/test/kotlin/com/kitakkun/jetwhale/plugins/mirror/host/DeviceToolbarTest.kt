@@ -131,6 +131,7 @@ class DeviceToolbarTest {
                     screenPower = null,
                     xrPassthrough = null,
                     recordingSinceMillis = null,
+                    videoPaused = false,
                     surface = surface,
                     actions = actions,
                     showCaptures = false,
@@ -161,6 +162,43 @@ class DeviceToolbarTest {
         assertEquals(turnsWhileLookingAround, actions.dragTurns)
         assertEquals(1, actions.swipes)
         surface.close()
+    }
+
+    @Test
+    fun `the video button pauses the shown device's video, and resumes it once paused`() = runComposeUiTest {
+        var videoPaused by mutableStateOf(false)
+        val actions = VideoPauseLoggingActions()
+        setContent {
+            JwTheme(darkTheme = false) {
+                DeviceToolbar(
+                    pane = DevicePaneState(
+                        devices = listOf(emulator),
+                        device = emulator,
+                        capabilities = androidCapabilities,
+                        hasXrViewControls = false,
+                        state = MirrorState.Streaming,
+                        screenPower = null,
+                        xrPassthrough = null,
+                        recordingSinceMillis = null,
+                        videoPaused = videoPaused,
+                    ),
+                    actions = actions,
+                    showCaptures = false,
+                    lookingAround = false,
+                    livenessOf = { DeviceLiveness.Live },
+                    onToggleCaptures = {},
+                    onToggleLookingAround = {},
+                    onShowGrid = {},
+                )
+            }
+        }
+
+        onNodeWithContentDescription("Pause video").performClick()
+        videoPaused = true
+        onNodeWithContentDescription("Resume video").performClick()
+
+        assertEquals(listOf(emulator.id), actions.pausedDeviceIds)
+        assertEquals(listOf(emulator.id), actions.resumedDeviceIds)
     }
 
     /**
@@ -220,6 +258,7 @@ private fun Toolbar(device: DeviceListing, capabilities: DeviceCapabilities, scr
             screenPower = screenPower,
             xrPassthrough = xrPassthrough,
             recordingSinceMillis = null,
+            videoPaused = false,
         ),
         actions = NoMirrorActions,
         showCaptures = false,
@@ -242,5 +281,19 @@ private class CountingMirrorActions : MirrorActions by NoMirrorActions {
 
     override fun turnXrViewWithDrag(dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset) {
         dragTurns++
+    }
+}
+
+/** Records the devices whose video the toolbar asks to pause or resume; does nothing else. */
+private class VideoPauseLoggingActions : MirrorActions by NoMirrorActions {
+    val pausedDeviceIds = mutableListOf<String>()
+    val resumedDeviceIds = mutableListOf<String>()
+
+    override fun pauseVideo(deviceId: String) {
+        pausedDeviceIds += deviceId
+    }
+
+    override fun resumeVideo(deviceId: String) {
+        resumedDeviceIds += deviceId
     }
 }

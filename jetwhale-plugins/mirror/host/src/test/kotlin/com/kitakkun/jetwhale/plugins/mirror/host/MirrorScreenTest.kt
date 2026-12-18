@@ -2,22 +2,28 @@ package com.kitakkun.jetwhale.plugins.mirror.host
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
@@ -25,6 +31,7 @@ import com.kitakkun.jetwhale.host.sdk.LocalAiOperatedUiTargets
 import com.kitakkun.jetwhale.host.ui.JwColors
 import com.kitakkun.jetwhale.tools.docsscreenshots.InMemoryPluginStorage
 import com.kitakkun.jetwhale.tools.docsscreenshots.PluginSceneSurface
+import org.jetbrains.skia.ColorType
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,6 +58,7 @@ class MirrorScreenTest {
                             screenPower = null,
                             xrPassthrough = null,
                             recordingSinceMillis = null,
+                            videoPaused = false,
                             surface = remember(::MirrorSurface),
                             actions = NoMirrorActions,
                             showCaptures = false,
@@ -79,6 +87,79 @@ class MirrorScreenTest {
         assertTrue(ringPixelPositions.any { (x, _) -> x < mirrorScreenBounds.left + EDGE_WIDTH_PX } && ringPixelPositions.any { (x, _) -> x >= mirrorScreenBounds.right - EDGE_WIDTH_PX }, "the ring does not span the screen's width")
     }
 
+    @Test
+    fun `a device whose video is paused is marked paused until it is resumed`() = runComposeUiTest {
+        var videoPaused by mutableStateOf(true)
+        val surface = surfaceShowingOneFrame()
+        setContent { EmulatorMirrorScreen(videoPaused, surface, NoMirrorActions) }
+
+        onNodeWithText("Paused").assertExists()
+        videoPaused = false
+
+        onNodeWithText("Paused").assertDoesNotExist()
+        surface.close()
+    }
+
+    @Test
+    fun `a paused device's marker is filled, so that it reads over the frame`() = runComposeUiTest {
+        val surface = surfaceShowingOneFrame()
+        setContent { EmulatorMirrorScreen(videoPaused = true, surface = surface, actions = NoMirrorActions) }
+        val neutralToneFill = JwColors.light().textSecondary
+
+        onNodeWithText("Paused").assertTextIsOnFill(neutralToneFill)
+        surface.close()
+    }
+
+    @Test
+    fun `a click on a paused device's view does not tap it, and taps it again once resumed`() = runComposeUiTest {
+        var videoPaused by mutableStateOf(true)
+        val actions = TapCountingMirrorActions()
+        val surface = surfaceShowingOneFrame()
+        setContent { EmulatorMirrorScreen(videoPaused, surface, actions) }
+        val clickOnTheFrameBelowItsLabel: TouchInjectionScope.() -> Unit = { click(Offset(centerX, centerY + height / 8)) }
+
+        onRoot().performTouchInput(clickOnTheFrameBelowItsLabel)
+        val tapsWhilePaused = actions.taps
+        videoPaused = false
+        waitForIdle()
+        onRoot().performTouchInput(clickOnTheFrameBelowItsLabel)
+
+        assertEquals(0, tapsWhilePaused)
+        assertEquals(1, actions.taps)
+        surface.close()
+    }
+
+    private fun surfaceShowingOneFrame(): MirrorSurface = MirrorSurface().apply {
+        switchTo(emulator.id)
+        startStream().writeFrame(width = 100, height = 100, colorType = ColorType.BGRA_8888) { true }
+    }
+
+    @Composable
+    private fun EmulatorMirrorScreen(videoPaused: Boolean, surface: MirrorSurface, actions: MirrorActions) {
+        PluginSceneSurface(darkTheme = false, storage = InMemoryPluginStorage(emptyMap())) {
+            MirrorScreen(
+                devices = listOf(emulator),
+                capabilities = DeviceCapabilities(inputRefusal = null, buttons = listOf(DeviceButton.Home), recording = true, screenPower = false),
+                hasXrViewControls = false,
+                missingTools = emptyList(),
+                selectedId = emulator.id,
+                state = if (videoPaused) MirrorState.Idle else MirrorState.Streaming,
+                notices = IgnoredNotices,
+                screenPower = null,
+                xrPassthrough = null,
+                recordingSinceMillis = null,
+                videoPaused = videoPaused,
+                surface = surface,
+                actions = actions,
+                showCaptures = false,
+                livenessOf = { DeviceLiveness.Live },
+                onToggleCaptures = {},
+                onShowGrid = {},
+                capturesPanel = {},
+            )
+        }
+    }
+
     /** Where the AI accent shows: nothing else on the screen is drawn in it. */
     private fun ComposeUiTest.accentPixelPositions(): List<Pair<Int, Int>> {
         val pixels: PixelMap = onRoot().captureToImage().toPixelMap()
@@ -103,5 +184,14 @@ class MirrorScreenTest {
         const val EDGE_WIDTH_PX = 3
 
         const val MIRROR_SCREEN_TAG = "mirror-screen"
+    }
+}
+
+/** Counts the taps a click on the screen asks for; does nothing else. */
+private class TapCountingMirrorActions : MirrorActions by NoMirrorActions {
+    var taps = 0
+
+    override fun tap(x: Int, y: Int) {
+        taps++
     }
 }

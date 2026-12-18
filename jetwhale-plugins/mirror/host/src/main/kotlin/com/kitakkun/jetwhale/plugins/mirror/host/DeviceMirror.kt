@@ -135,6 +135,11 @@ internal interface MirrorActions {
     /** Tries the selected device's live video again now, while screenshots stand in for it. */
     fun retryLiveVideo()
 
+    /** Stops streaming [deviceId]'s screen until [resumeVideo]; its view keeps the last frame. */
+    fun pauseVideo(deviceId: String)
+
+    fun resumeVideo(deviceId: String)
+
     /** The Apple development team that signs the XCTest runner driving iPhones; null until set. */
     val developmentTeam: String?
 
@@ -143,10 +148,10 @@ internal interface MirrorActions {
 }
 
 /**
- * The devices on this machine and the one being mirrored. Only the device on screen streams, and
- * only while the mirror is shown ([mirror] runs for as long as its caller does), so a hidden
- * mirror costs nothing and an iPhone's screen is captured only while it is watched, and briefly
- * after.
+ * The devices on this machine and the one being mirrored. Only the device on screen streams, only
+ * while the mirror is shown ([mirror] runs for as long as its caller does), and not while its video
+ * is paused, so a hidden mirror costs nothing and an iPhone's screen is captured only while it is
+ * watched, and briefly after.
  */
 @Stable
 internal class DeviceMirror(
@@ -179,6 +184,13 @@ internal class DeviceMirror(
 
     /** Whether the mirrored XR emulator shows the room through its scene; null for any other device, and until it is read. */
     var xrPassthrough: Boolean? by mutableStateOf(null)
+        private set
+
+    /**
+     * The devices whose video is paused, in the single view and the grid alike, until resumed or
+     * the host quits.
+     */
+    var videoPausedDeviceIds: Set<String> by mutableStateOf(emptySet())
         private set
 
     private val activeRecordings = ConcurrentHashMap<String, ActiveRecording>()
@@ -225,7 +237,10 @@ internal class DeviceMirror(
         snapshotFlow { selectedDevice }.collectLatest { device -> device?.let { mirror(it) } }
     }
 
-    /** Mirrors [device] into [surface] until the caller is cancelled. */
+    /**
+     * Mirrors [device] into [surface] until the caller is cancelled. While its video is paused its
+     * stream is closed, and the surface keeps the last frame.
+     */
     suspend fun mirror(device: MirrorDevice) = sessions.withLock {
         surface.switchTo(device.id)
         try {
@@ -233,7 +248,9 @@ internal class DeviceMirror(
                 if (device.controller.capabilities.screenPower) launch { watchScreenPower(device) }
                 val xrViewController = device.controller as? XrViewController
                 if (xrViewController != null) launch { watchXrPassthrough(xrViewController) }
-                streamUntilCancelled(device)
+                snapshotFlow { device.id in videoPausedDeviceIds }.collectLatest { videoPaused ->
+                    if (videoPaused) state = MirrorState.Idle else streamUntilCancelled(device)
+                }
             }
         } finally {
             (device.controller as? IosSimulatorDeviceController)?.forgetRunnerStartFailure()
@@ -522,6 +539,14 @@ internal class DeviceMirror(
 
     override fun retryLiveVideo() {
         liveVideoRetryRequests.trySend(Unit)
+    }
+
+    override fun pauseVideo(deviceId: String) {
+        videoPausedDeviceIds += deviceId
+    }
+
+    override fun resumeVideo(deviceId: String) {
+        videoPausedDeviceIds -= deviceId
     }
 
     override fun tap(x: Int, y: Int) = control { it.tap(x, y) }
