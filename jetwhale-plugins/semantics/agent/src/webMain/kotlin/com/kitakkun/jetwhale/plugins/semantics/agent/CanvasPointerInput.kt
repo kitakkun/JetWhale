@@ -38,7 +38,7 @@ internal class CanvasPointerInput(
      * horizontal turn to whatever it moved, and the vertical scroll may have moved the node itself,
      * as it does a row of a list.
      */
-    suspend fun scrollBy(element: HTMLElement, scrollX: Float, scrollY: Float): NodeActionResult {
+    suspend fun turnWheelAt(element: HTMLElement, scrollX: Float, scrollY: Float): NodeActionResult {
         if (scrollX == 0f && scrollY == 0f) return NodeActionResult(performed = false, message = "ScrollBy needs a scrollX or scrollY other than 0")
         val bounds = accessibilityDom.boundsOf(element)?.takeUnless(NodeBounds::isEmpty) ?: return NODE_WITHOUT_AREA
         if (scrollY != 0f) {

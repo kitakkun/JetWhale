@@ -100,7 +100,7 @@ internal class ComposeViewportNodeSource(
 
             NodeAction.LongClick -> canvasPointerInput.longClick(element)
 
-            NodeAction.ScrollBy -> canvasPointerInput.scrollBy(element, scrollX = request.scrollX, scrollY = request.scrollY)
+            NodeAction.ScrollBy -> canvasPointerInput.turnWheelAt(element, scrollX = request.scrollX, scrollY = request.scrollY)
 
             NodeAction.SetText -> request.text?.let { fieldTextInput.replaceText(element, it) } ?: NodeActionResult.missingArgument(NodeAction.SetText, "text")
 

@@ -307,8 +307,8 @@ class WebSemanticsProbeTest {
                         }
                     }
                 }
-                val scrolled = (listOf(columnScrollState) + rowScrollStates).map { with(density) { it.value.toDp().value.roundToInt() } }
-                BasicText("column=${scrolled[0]} rows=${scrolled.drop(1).joinToString(",")}", Modifier.testTag("scrolled"))
+                val scrolledDistances = (listOf(columnScrollState) + rowScrollStates).map { with(density) { it.value.toDp().value.roundToInt() } }
+                BasicText("column=${scrolledDistances[0]} rows=${scrolledDistances.drop(1).joinToString(",")}", Modifier.testTag("scrolled"))
             }
         }
         probe = installJetWhaleSemanticsProbe()
