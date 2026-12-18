@@ -152,6 +152,24 @@ class HtmlInteropContainerTest {
         assertEquals(NodeBounds(left = VIEWPORT_LEFT, top = VIEWPORT_TOP, right = VIEWPORT_LEFT + 80f, bottom = VIEWPORT_TOP + 20f), inner.boundsInScreen)
     }
 
+    @Test
+    fun `a scaled element clips its overflow at its scaled size`() = runTestInRealTime {
+        val stage = (document.createElement("div") as HTMLElement).apply {
+            id = "stage"
+            innerHTML = "<div style=\"width: 100px; height: 20px; overflow: hidden; transform: scale(2); transform-origin: 0 0;\">" +
+                "<div style=\"position: relative; width: 300px; height: 20px;\">" +
+                "<button id=\"far\" style=\"position: absolute; left: 60px; top: 0; width: 20px; height: 20px; padding: 0; border: 0;\">F</button>" +
+                "</div></div>"
+        }
+        val root = renderAndCapture(embeddedElements = listOf(stage)) {
+            HtmlElementView(factory = { stage }, modifier = Modifier.size(240.dp, 50.dp))
+        }
+
+        val far = root.htmlNodeWithElementId("far")
+        assertTrue(far.isVisible)
+        assertEquals(NodeBounds(left = VIEWPORT_LEFT + 120f, top = VIEWPORT_TOP, right = VIEWPORT_LEFT + 160f, bottom = VIEWPORT_TOP + 40f), far.boundsInScreen)
+    }
+
     @OptIn(ExperimentalWasmJsInterop::class)
     @Test
     fun `a capture past its element limit neither reports nor measures the elements after it`() = runTestInRealTime {

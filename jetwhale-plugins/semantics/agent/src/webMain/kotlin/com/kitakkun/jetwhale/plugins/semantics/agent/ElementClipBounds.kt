@@ -29,8 +29,8 @@ internal fun HTMLElement.clipBounds(): NodeBounds {
 /**
  * These bounds cut down to what [element] lets its overflow show, axis by axis: an axis whose
  * overflow is `visible` is not clipped, which `overflow: clip` allows on one axis alone. The clip is
- * the element's padding box, inside its borders and scrollbars. An element with `display: contents`
- * has no box, so its overflow clips nothing.
+ * the element's padding box, inside its borders and scrollbars, at the size a scale transform gives
+ * it. An element with `display: contents` has no box, so its overflow clips nothing.
  */
 internal fun NodeBounds.clippedByOverflowOf(element: Element): NodeBounds {
     val computedStyle = window.getComputedStyle(element)
@@ -39,14 +39,19 @@ internal fun NodeBounds.clippedByOverflowOf(element: Element): NodeBounds {
     val clipsY = computedStyle.getPropertyValue("overflow-y") != "visible"
     if (!clipsX && !clipsY) return this
     val rect = element.getBoundingClientRect()
-    val paddingBoxLeft = (rect.left + element.clientLeft).toFloat()
-    val paddingBoxTop = (rect.top + element.clientTop).toFloat()
+    // The rectangle is measured after every CSS transform on the element and its ancestors, while
+    // the client lengths are in the element's own untransformed pixels, so they are scaled to
+    // match.
+    val scaleX = (element as? HTMLElement)?.offsetWidth?.takeIf { it > 0 }?.let { rect.width / it } ?: 1.0
+    val scaleY = (element as? HTMLElement)?.offsetHeight?.takeIf { it > 0 }?.let { rect.height / it } ?: 1.0
+    val paddingBoxLeft = (rect.left + element.clientLeft * scaleX).toFloat()
+    val paddingBoxTop = (rect.top + element.clientTop * scaleY).toFloat()
     return intersect(
         NodeBounds(
             left = if (clipsX) paddingBoxLeft else left,
             top = if (clipsY) paddingBoxTop else top,
-            right = if (clipsX) paddingBoxLeft + element.clientWidth else right,
-            bottom = if (clipsY) paddingBoxTop + element.clientHeight else bottom,
+            right = if (clipsX) paddingBoxLeft + (element.clientWidth * scaleX).toFloat() else right,
+            bottom = if (clipsY) paddingBoxTop + (element.clientHeight * scaleY).toFloat() else bottom,
         ),
     )
 }
