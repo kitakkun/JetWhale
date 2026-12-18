@@ -3,6 +3,8 @@ package com.kitakkun.jetwhale.plugins.semantics.agent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -72,9 +74,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 
 class WebSemanticsProbeTest {
     private val containers = mutableListOf<HTMLElement>()
@@ -367,24 +367,22 @@ class WebSemanticsProbeTest {
     }
 
     @Test
-    fun `a capture after a LongClick whose effect Compose wrote during the hold does not wait for another write`() = runTestInRealTime {
+    fun `a capture right after a LongClick shows the click a node with OnClick alone took on the release even when the node changed while pressed`() = runTestInRealTime {
         val container = renderViewport(isA11YEnabled = true) {
-            var longClicks by remember { mutableIntStateOf(0) }
-            Column {
-                BasicText("Hold", Modifier.size(60.dp, 30.dp).testTag("hold").combinedClickable(onLongClick = { longClicks++ }, onClick = {}))
-                BasicText("long=$longClicks", Modifier.testTag("long-clicks"))
-            }
+            var clicks by remember { mutableIntStateOf(0) }
+            val interactionSource = remember { MutableInteractionSource() }
+            val isPressed by interactionSource.collectIsPressedAsState()
+            BasicText(
+                if (isPressed) "pressed clicks=$clicks" else "clicks=$clicks",
+                Modifier.size(120.dp, 30.dp).testTag("button").clickable(interactionSource = interactionSource, indication = null) { clicks++ },
+            )
         }
         probe = installJetWhaleSemanticsProbe()
-        val hold = captureOnceTaggedNodeWritten(container, testTag = "hold").nodeWithTag("hold")
+        val button = captureOnceTaggedNodeWritten(container, testTag = "button").nodeWithTag("button")
 
-        performNodeAction(nodeId = hold.id, action = NodeAction.LongClick)
-        val captureStarted = TimeSource.Monotonic.markNow()
-        val longClicksText = viewportSource().capture(NodeTreeCaptureOptions()).nodeWithTag("long-clicks").text
-        val captureDuration = captureStarted.elapsedNow()
+        performNodeAction(nodeId = button.id, action = NodeAction.LongClick)
 
-        assertEquals("long=1", longClicksText)
-        assertTrue(captureDuration < 600.milliseconds, "the capture took $captureDuration")
+        assertEquals("clicks=1", viewportSource().capture(NodeTreeCaptureOptions()).nodeWithTag("button").text)
     }
 
     @Test

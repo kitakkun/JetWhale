@@ -65,16 +65,17 @@ internal class CanvasPointerInput(
     /**
      * Presses the primary mouse button at the node's center, holds it for [LONG_PRESS_HOLD], and
      * releases it. The release is sent even when the hold is cancelled: until Compose sees one, it
-     * drops every move of the real mouse, whose button is up. The DOM is watched for the action's
-     * effect from the press on, because a long click runs while the button is still down.
+     * drops every move of the real mouse, whose button is up. The next capture waits for a write
+     * after the release, not the press: a node with `OnClick` alone takes the click only on the
+     * release, and a write during the hold may show no more than the node being pressed.
      */
     suspend fun longClick(element: HTMLElement): NodeActionResult {
         val bounds = accessibilityDom.boundsOf(element)?.takeUnless(NodeBounds::isEmpty) ?: return NODE_WITHOUT_AREA
-        changeWatcher.expectChangeFromAction()
         dispatchAtCenterOf(bounds) { clientX, clientY -> primaryMousePointerEvent("pointerdown", clientX, clientY, buttons = 1) }
         try {
             delay(LONG_PRESS_HOLD)
         } finally {
+            changeWatcher.expectChangeFromAction()
             dispatchAtCenterOf(bounds) { clientX, clientY -> primaryMousePointerEvent("pointerup", clientX, clientY, buttons = 0) }
         }
         return NodeActionResult(
