@@ -20,7 +20,7 @@ import kotlin.time.Duration
 class ExampleHeadlessPluginTest {
     @Test
     fun `adbVersion reports what adb version printed`() {
-        val result = adbVersion { JetWhaleAdbResult(exitCode = 0, output = "Android Debug Bridge version 1.0.41", errorOutput = "") }
+        val result = runAdbVersionCommand { JetWhaleAdbResult(exitCode = 0, output = "Android Debug Bridge version 1.0.41", errorOutput = "") }
 
         assertEquals(false, result.isError)
         assertEquals("Android Debug Bridge version 1.0.41", result.text())
@@ -28,7 +28,7 @@ class ExampleHeadlessPluginTest {
 
     @Test
     fun `adbVersion is a failed call when adb exits with an error`() {
-        val result = adbVersion { JetWhaleAdbResult(exitCode = 1, output = "", errorOutput = "adb: usage") }
+        val result = runAdbVersionCommand { JetWhaleAdbResult(exitCode = 1, output = "", errorOutput = "adb: usage") }
 
         assertEquals(true, result.isError)
         assertEquals("adb version exited with code 1: adb: usage", result.text())
@@ -36,13 +36,13 @@ class ExampleHeadlessPluginTest {
 
     @Test
     fun `adbVersion is a failed call when adb does not answer`() {
-        val result = adbVersion { throw JetWhaleAdbTimeoutException("adb version did not finish within 10s", null) }
+        val result = runAdbVersionCommand { throw JetWhaleAdbTimeoutException("adb version did not finish within 10s", null) }
 
         assertEquals(true, result.isError)
         assertEquals("adb could not report its version: adb version did not finish within 10s", result.text())
     }
 
-    private fun adbVersion(answer: () -> JetWhaleAdbResult): JetWhaleMcpResult {
+    private fun runAdbVersionCommand(answer: () -> JetWhaleAdbResult): JetWhaleMcpResult {
         val adb = object : JetWhaleAdb {
             override suspend fun run(vararg args: String, timeout: Duration): JetWhaleAdbResult = answer()
 
