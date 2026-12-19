@@ -94,6 +94,8 @@ app and register it in `startJetWhale { }`:
   back stack, and pushing or popping entries from the host
 - **[Debug Actions](https://kitakkun.github.io/JetWhale/guide/debug-actions)** *(experimental)* —
   the app's debug menu as typed actions the host and AI agents can run
+- **[Custom Views](https://kitakkun.github.io/JetWhale/guide/custom-views)** *(experimental)* —
+  views an AI agent writes in JSON over the topics the app answers and sends, with no new plugin
 - **[Storage Inspector](https://kitakkun.github.io/JetWhale/guide/storage-inspector)** — the app's
   files, caches and key-value stores, with previews and deletion
 - **[Device Mirror](https://kitakkun.github.io/JetWhale/guide/device-mirror)** *(experimental)* — the

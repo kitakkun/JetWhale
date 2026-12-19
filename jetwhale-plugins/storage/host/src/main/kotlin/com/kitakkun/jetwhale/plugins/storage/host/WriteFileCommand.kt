@@ -34,12 +34,14 @@ internal class WriteFileCommand(
 
             else -> throw JetWhaleMcpArgumentException("encoding must be 'utf-8' or 'base64'")
         }
-        val error = client.writeWholeFile(
-            location = location,
-            totalSizeBytes = bytes.size.toLong(),
-            readChunk = { offset, size -> bytes.copyOfRange(offset.toInt(), offset.toInt() + size) },
-            onProgress = {},
-        )
+        val error = markingAiOperationOn(StorageUiTarget.FileEntry(location)) {
+            client.writeWholeFile(
+                location = location,
+                totalSizeBytes = bytes.size.toLong(),
+                readChunk = { offset, size -> bytes.copyOfRange(offset.toInt(), offset.toInt() + size) },
+                onProgress = {},
+            )
+        }
         return McpJson.encodeToString(StorageOperationResult.serializer(), StorageOperationResult(error = error))
     }
 }
