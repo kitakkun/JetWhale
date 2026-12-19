@@ -34,6 +34,7 @@ over plain ws on loopback, and physical devices over **wss**; see
 | [Compose Semantics Inspector](/guide/compose-semantics-inspector) | The semantics tree of a running screen, and driving it by node | Yes |
 | [Nav3 Navigator](/guide/nav3-navigator) | The Navigation 3 back stack, and pushing or popping entries | Yes |
 | [Debug Actions](/guide/debug-actions) *(experimental)* | The app's debug menu as typed actions | Yes |
+| [Custom Views](/guide/custom-views) *(experimental)* | Views an AI agent writes in JSON over topics the app answers and sends | Yes |
 | [Storage Inspector](/guide/storage-inspector) | The app's files, caches and key-value stores | Yes |
 | [Device Mirror](/guide/device-mirror) *(experimental)* | Live screens of Android devices, iOS simulators and iPhones | No |
 

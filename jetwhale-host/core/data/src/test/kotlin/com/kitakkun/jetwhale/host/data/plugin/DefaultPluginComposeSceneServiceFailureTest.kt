@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntSize
+import com.kitakkun.jetwhale.host.data.server.DefaultAiOperatedUiTargetsService
 import com.kitakkun.jetwhale.host.model.DynamicPluginBridgeProvider
 import com.kitakkun.jetwhale.host.model.PluginComposeScene
 import com.kitakkun.jetwhale.host.model.PluginInstanceService
@@ -34,6 +35,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
+import kotlin.time.Clock
 
 /**
  * A plugin UI that throws must not take the host's window down with it: the scene records the
@@ -125,6 +127,7 @@ class DefaultPluginComposeSceneServiceFailureTest {
         pluginInstanceService = mock<PluginInstanceService> {
             every { getPluginInstanceForSession(pluginId, sessionId) } returns plugin.apply { bindStorage(mock<JetWhalePluginStorage>()) }
         },
+        aiOperatedUiTargetsService = DefaultAiOperatedUiTargetsService(clock = Clock.System),
     )
 
     private suspend fun render(scene: PluginComposeScene) = withContext(Dispatchers.Main) {

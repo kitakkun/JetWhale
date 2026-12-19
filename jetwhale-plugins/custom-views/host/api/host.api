@@ -1,0 +1,12 @@
+public final class com/kitakkun/jetwhale/plugins/customviews/host/ComposableSingletons$CustomViewsScreenKt {
+	public static final field INSTANCE Lcom/kitakkun/jetwhale/plugins/customviews/host/ComposableSingletons$CustomViewsScreenKt;
+	public fun <init> ()V
+	public final fun getLambda$-107343445$com_kitakkun_jetwhale_plugins_customviews_host ()Lkotlin/jvm/functions/Function2;
+}
+
+public final class com/kitakkun/jetwhale/plugins/customviews/host/CustomViewsHostPluginFactory : com/kitakkun/jetwhale/host/sdk/JetWhaleHostPluginFactory {
+	public static final field $stable I
+	public fun <init> ()V
+	public fun createPlugin ()Lcom/kitakkun/jetwhale/host/sdk/JetWhaleHostPlugin;
+}
+

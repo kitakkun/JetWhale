@@ -135,6 +135,7 @@ class DefaultPluginJarSwapServiceTest {
             transportSecurity: SessionTransportSecurity,
             installedPlugins: List<JetWhalePluginInfo>,
             appMetadata: JetWhaleAppMetadata,
+            appPlatform: String?,
         ) = Unit
 
         override fun unregisterDebugSession(sessionId: String) = Unit
