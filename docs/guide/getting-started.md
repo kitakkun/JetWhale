@@ -179,5 +179,6 @@ and the `register(...)` call to copy.
 - [Network Inspector](/guide/network-inspector) — inspect and mock HTTP traffic
 - [Compose Semantics Inspector](/guide/compose-semantics-inspector) — browse your app's Compose node
   tree and drive it by node
+- [Android Device](/guide/android-device) — install, launch and drive an Android device over adb
 - [MCP Server](/guide/mcp-server) — let AI agents drive your app
 - [Developing Plugins](/guide/developing-plugins) — build your own debugging tools

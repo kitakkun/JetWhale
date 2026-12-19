@@ -59,7 +59,7 @@ export default defineConfig({
       {
         text: 'Plugins',
         link: '/guide/network-inspector',
-        activeMatch: '^/guide/(network-inspector|compose-semantics-inspector|nav3-navigator|debug-actions|custom-views|storage-inspector|device-mirror)',
+        activeMatch: '^/guide/(network-inspector|compose-semantics-inspector|nav3-navigator|debug-actions|custom-views|storage-inspector|device-mirror|android-device)',
       },
       { text: 'Plugin Development', link: '/guide/developing-plugins' },
       { text: 'Reference', link: '/reference/protocol', activeMatch: '^/reference/' },
@@ -108,6 +108,7 @@ export default defineConfig({
           { text: 'Custom Views', link: '/guide/custom-views' },
           { text: 'Storage Inspector', link: '/guide/storage-inspector' },
           { text: 'Device Mirror', link: '/guide/device-mirror' },
+          { text: 'Android Device', link: '/guide/android-device' },
         ],
       },
       {

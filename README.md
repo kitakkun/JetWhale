@@ -103,6 +103,10 @@ app and register it in `startJetWhale { }`:
   grid, with screenshots and recordings per device; Android devices and simulators also take input.
   It runs in the host alone, with nothing to add to your app
 
+The **[Android Device](https://kitakkun.github.io/JetWhale/guide/android-device)** plugin hands AI
+agents a connected Android device or emulator over adb, as MCP tools: install, launch, tap, type,
+screenshot and logcat. It needs no agent in your app either.
+
 ## Developing plugins
 
 Plugins are ordinary Gradle projects built against the published SDK. One command gives you a
