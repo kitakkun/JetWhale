@@ -62,3 +62,5 @@ private fun UIImage.scaledToSquare(size: Double): UIImage? {
     UIGraphicsEndImageContext()
     return scaled
 }
+
+internal actual val appPlatform: String = "ios"

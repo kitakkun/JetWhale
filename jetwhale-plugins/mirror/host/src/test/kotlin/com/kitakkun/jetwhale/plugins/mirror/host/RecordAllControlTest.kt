@@ -16,8 +16,8 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 class RecordAllControlTest {
     private val targets = listOf(
-        DeviceListing("emulator-5554", "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null),
-        DeviceListing("sim-1", "iPhone 16", DeviceKind.IosSimulator, osVersion = "iOS 18.5"),
+        DeviceListing(MirrorDeviceId("emulator-5554"), "Pixel 9", DeviceKind.AndroidEmulator, osVersion = null),
+        DeviceListing(MirrorDeviceId("sim-1"), "iPhone 16", DeviceKind.IosSimulator, osVersion = "iOS 18.5"),
     )
 
     @Test
@@ -70,7 +70,7 @@ class RecordAllControlTest {
         val actions = CountingActions()
         setContent {
             JwTheme(darkTheme = true) {
-                RecordAllButton(GridRecordingState(recordingDeviceIds = setOf("emulator-5554", "sim-1"), recordableDevices = emptyList(), warningSuppressed = false), actions)
+                RecordAllButton(GridRecordingState(recordingDeviceIds = setOf(MirrorDeviceId("emulator-5554"), MirrorDeviceId("sim-1")), recordableDevices = emptyList(), warningSuppressed = false), actions)
             }
         }
 
