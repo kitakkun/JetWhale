@@ -3,23 +3,23 @@ package com.kitakkun.jetwhale.plugins.androiddevice.host
 /**
  * One line of `adb devices -l`.
  *
- * @property state adb's own connection state: `device`, `offline`, `unauthorized`, ... Only `device`
+ * @property connectionState adb's own connection state: `device`, `offline`, `unauthorized`, ... Only `device`
  *   is usable.
  */
 internal data class AdbDevice(
     val serial: String,
-    val state: String,
+    val connectionState: String,
     val model: String?,
     val product: String?,
     val transportId: String?,
 ) {
     val isEmulator: Boolean get() = serial.startsWith("emulator-")
 
-    val isUsable: Boolean get() = state == USABLE_STATE
+    val isUsable: Boolean get() = connectionState == USABLE_CONNECTION_STATE
 
     companion object {
         /** The one state in which adb will accept commands for a device. */
-        const val USABLE_STATE = "device"
+        const val USABLE_CONNECTION_STATE = "device"
     }
 }
 
@@ -42,7 +42,7 @@ internal fun parseAdbDevices(output: String): List<AdbDevice> = output.lineSeque
             .toMap()
         AdbDevice(
             serial = columns[0],
-            state = columns[1],
+            connectionState = columns[1],
             model = properties["model"],
             product = properties["product"],
             transportId = properties["transport_id"],

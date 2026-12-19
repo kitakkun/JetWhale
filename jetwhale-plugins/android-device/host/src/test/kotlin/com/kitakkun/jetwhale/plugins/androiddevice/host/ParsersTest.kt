@@ -16,7 +16,7 @@ class AdbDeviceParsingTest {
 
         assertEquals(2, devices.size)
         assertEquals("emulator-5554", devices[0].serial)
-        assertEquals("device", devices[0].state)
+        assertEquals("device", devices[0].connectionState)
         assertEquals("sdk_gphone64_arm64", devices[0].model)
         assertEquals("1", devices[0].transportId)
         assertTrue(devices[0].isEmulator)
@@ -32,7 +32,7 @@ class AdbDeviceParsingTest {
                 "1A2B3C4D5E             unauthorized\n",
         )
 
-        assertEquals(listOf("offline", "unauthorized"), devices.map(AdbDevice::state))
+        assertEquals(listOf("offline", "unauthorized"), devices.map(AdbDevice::connectionState))
         assertTrue(devices.none(AdbDevice::isUsable))
     }
 

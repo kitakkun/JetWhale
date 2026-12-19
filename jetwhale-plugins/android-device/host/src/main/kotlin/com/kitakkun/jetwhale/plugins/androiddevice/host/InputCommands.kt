@@ -27,7 +27,7 @@ internal class TapCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
         space.requireOnScreen("x", x, "y", y)
 
         val result = target.shell("input", "tap", x.toString(), y.toString(), timeout = AdbTimeouts.SHELL)
-        target.requireSuccess(result, "input tap was refused")?.let { return it }
+        target.failureResultIfFailed(result, "input tap was refused")?.let { return it }
         return target.successResult {
             put("x", x)
             put("y", y)
@@ -66,7 +66,7 @@ internal class LongPressCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
         if (durationMs <= 0) throw JetWhaleMcpArgumentException("invalid durationMs: $durationMs (expected a positive integer)")
 
         val result = target.shell("input", "swipe", x.toString(), y.toString(), x.toString(), y.toString(), durationMs.toString(), timeout = AdbTimeouts.SHELL)
-        target.requireSuccess(result, "input swipe was refused")?.let { return it }
+        target.failureResultIfFailed(result, "input swipe was refused")?.let { return it }
         return target.successResult {
             put("x", x)
             put("y", y)
@@ -105,7 +105,7 @@ internal class SwipeCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
         if (durationMs <= 0) throw JetWhaleMcpArgumentException("invalid durationMs: $durationMs (expected a positive integer)")
 
         val result = target.shell("input", "swipe", fromX.toString(), fromY.toString(), toX.toString(), toY.toString(), durationMs.toString(), timeout = AdbTimeouts.SHELL)
-        target.requireSuccess(result, "input swipe was refused")?.let { return it }
+        target.failureResultIfFailed(result, "input swipe was refused")?.let { return it }
         return target.successResult {
             put("fromX", fromX)
             put("fromY", fromY)
@@ -137,15 +137,15 @@ internal class TypeCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
                     unsupported.joinToString(", ") { "'$it' (U+%04X)".format(it.code) },
             )
         }
-        if (INPUT_TEXT_SPACE in text) {
+        if (INPUT_TEXT_SPACE_PLACEHOLDER in text) {
             throw JetWhaleMcpArgumentException(
-                "invalid text: `input text` turns every $INPUT_TEXT_SPACE into a space, so it cannot type one; " +
+                "invalid text: `input text` turns every $INPUT_TEXT_SPACE_PLACEHOLDER into a space, so it cannot type one; " +
                     "type the text up to and including the %, then the rest, in two calls",
             )
         }
 
         val result = target.shell("input", "text", escapeForInputText(text), timeout = AdbTimeouts.SHELL)
-        target.requireSuccess(result, "input text was refused")?.let { return it }
+        target.failureResultIfFailed(result, "input text was refused")?.let { return it }
         return target.successResult {
             put("text", text)
             put("characters", text.length)
@@ -190,7 +190,7 @@ internal class KeyCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
     override suspend fun executeOnDevice(arguments: JetWhaleMcpArguments, target: DeviceTarget): JetWhaleMcpResult {
         val keyCode = "KEYCODE_${arguments[key].name}"
         val result = target.shell("input", "keyevent", keyCode, timeout = AdbTimeouts.SHELL)
-        target.requireSuccess(result, "input keyevent was refused")?.let { return it }
+        target.failureResultIfFailed(result, "input keyevent was refused")?.let { return it }
         return target.successResult { put("key", keyCode) }
     }
 }
@@ -206,7 +206,7 @@ internal class KeyCodeCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
         val code = arguments[code]
         if (code < 0) throw JetWhaleMcpArgumentException("invalid code: $code (expected a non-negative integer)")
         val result = target.shell("input", "keyevent", code.toString(), timeout = AdbTimeouts.SHELL)
-        target.requireSuccess(result, "input keyevent was refused")?.let { return it }
+        target.failureResultIfFailed(result, "input keyevent was refused")?.let { return it }
         return target.successResult { put("code", code) }
     }
 }

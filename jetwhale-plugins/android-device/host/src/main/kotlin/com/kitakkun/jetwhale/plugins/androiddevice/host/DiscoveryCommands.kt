@@ -28,11 +28,11 @@ internal class ListDevicesCommand(private val adb: JetWhaleAdb) : JetWhaleMcpCom
             "\"serial\" is what every other tool here takes. Start a QA run with this."
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
-        val run = AdbRun(adb)
+        val recordingAdb = RecordingAdb(adb)
         val result = try {
-            run.exec("devices", "-l", timeout = AdbTimeouts.QUICK)
+            recordingAdb.run("devices", "-l", timeout = AdbTimeouts.QUICK)
         } catch (e: JetWhaleAdbException) {
-            return adbFailureResult(e, run.invocations)
+            return adbFailureResult(e, recordingAdb.invocations)
         }
         if (result.exitCode != 0) {
             return JetWhaleMcpResult.error(
@@ -42,7 +42,7 @@ internal class ListDevicesCommand(private val adb: JetWhaleAdb) : JetWhaleMcpCom
                     put("exitCode", result.exitCode)
                     put("output", result.output)
                     put("errorOutput", result.errorOutput)
-                    put("adb", run.invocations.toJson())
+                    put("adb", recordingAdb.invocations.toJson())
                 }.toString(),
             )
         }
@@ -53,7 +53,7 @@ internal class ListDevicesCommand(private val adb: JetWhaleAdb) : JetWhaleMcpCom
                     devices.forEach { device ->
                         addJsonObject {
                             put("serial", device.serial)
-                            put("state", device.state)
+                            put("state", device.connectionState)
                             put("model", device.model)
                             put("product", device.product)
                             put("transportId", device.transportId)
@@ -61,7 +61,7 @@ internal class ListDevicesCommand(private val adb: JetWhaleAdb) : JetWhaleMcpCom
                         }
                     }
                 }
-                put("adb", run.invocations.toJson())
+                put("adb", recordingAdb.invocations.toJson())
             },
         )
     }
@@ -82,7 +82,7 @@ internal class DeviceInfoCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
 
         return JetWhaleMcpResult.json(
             target.resultJson {
-                put("state", target.device.state)
+                put("state", target.device.connectionState)
                 put("isEmulator", target.device.isEmulator)
                 put("model", properties["ro.product.model"])
                 put("manufacturer", properties["ro.product.manufacturer"])
@@ -122,25 +122,25 @@ internal class WaitForDeviceCommand(private val adb: JetWhaleAdb) : JetWhaleMcpC
         if (timeoutSeconds <= 0) throw JetWhaleMcpArgumentException("invalid timeoutSeconds: $timeoutSeconds (expected a positive integer)")
         val startedAt = TimeSource.Monotonic.markNow()
 
-        val run = AdbRun(adb)
+        val recordingAdb = RecordingAdb(adb)
         try {
             val budget = timeoutSeconds.seconds
             val serialArgs = if (serial == null) emptyArray() else arrayOf("-s", serial)
-            val connected = run.exec(*serialArgs, "wait-for-device", timeout = budget)
-            if (connected.exitCode != 0) {
+            val waitForDeviceResult = recordingAdb.run(*serialArgs, "wait-for-device", timeout = budget)
+            if (waitForDeviceResult.exitCode != 0) {
                 return JetWhaleMcpResult.error(
                     buildJsonObject {
                         put("ok", false)
                         put("error", "wait-for-device failed")
-                        put("exitCode", connected.exitCode)
-                        put("output", connected.output)
-                        put("errorOutput", connected.errorOutput)
-                        put("adb", run.invocations.toJson())
+                        put("exitCode", waitForDeviceResult.exitCode)
+                        put("output", waitForDeviceResult.output)
+                        put("errorOutput", waitForDeviceResult.errorOutput)
+                        put("adb", recordingAdb.invocations.toJson())
                     }.toString(),
                 )
             }
 
-            val device = resolveDevice(run, serial)
+            val device = resolveDevice(recordingAdb, serial)
             while (true) {
                 val remaining = budget - startedAt.elapsedNow()
                 if (!remaining.isPositive()) {
@@ -148,12 +148,12 @@ internal class WaitForDeviceCommand(private val adb: JetWhaleAdb) : JetWhaleMcpC
                         buildJsonObject {
                             put("ok", false)
                             put("error", "the device connected but sys.boot_completed did not become 1 within $timeoutSeconds seconds")
-                            put("adb", run.invocations.toJson())
+                            put("adb", recordingAdb.invocations.toJson())
                         }.toString(),
                     )
                 }
-                val booted = run.exec("-s", device.serial, "shell", "getprop", "sys.boot_completed", timeout = minOf(AdbTimeouts.QUICK, remaining))
-                if (booted.exitCode == 0 && booted.output == "1") break
+                val bootCompletedResult = recordingAdb.run("-s", device.serial, "shell", "getprop", "sys.boot_completed", timeout = minOf(AdbTimeouts.QUICK, remaining))
+                if (bootCompletedResult.exitCode == 0 && bootCompletedResult.output == "1") break
                 delay(minOf(BOOT_POLL_INTERVAL, budget - startedAt.elapsedNow()))
             }
 
@@ -162,11 +162,11 @@ internal class WaitForDeviceCommand(private val adb: JetWhaleAdb) : JetWhaleMcpC
                     put("ok", true)
                     put("serial", device.serial)
                     put("waitedMs", startedAt.elapsedNow().inWholeMilliseconds)
-                    put("adb", run.invocations.toJson())
+                    put("adb", recordingAdb.invocations.toJson())
                 },
             )
         } catch (e: JetWhaleAdbException) {
-            return adbFailureResult(e, run.invocations)
+            return adbFailureResult(e, recordingAdb.invocations)
         }
     }
 
@@ -183,10 +183,10 @@ internal class WakeCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
             "black screen or the lock screen. Safe to call when the device is already awake."
 
     override suspend fun executeOnDevice(arguments: JetWhaleMcpArguments, target: DeviceTarget): JetWhaleMcpResult {
-        val wake = target.shell("input", "keyevent", "KEYCODE_WAKEUP", timeout = AdbTimeouts.SHELL)
-        target.requireSuccess(wake, "KEYCODE_WAKEUP was refused")?.let { return it }
-        val dismiss = target.shell("wm", "dismiss-keyguard", timeout = AdbTimeouts.SHELL)
-        target.requireSuccess(dismiss, "wm dismiss-keyguard was refused")?.let { return it }
+        val wakeResult = target.shell("input", "keyevent", "KEYCODE_WAKEUP", timeout = AdbTimeouts.SHELL)
+        target.failureResultIfFailed(wakeResult, "KEYCODE_WAKEUP was refused")?.let { return it }
+        val dismissKeyguardResult = target.shell("wm", "dismiss-keyguard", timeout = AdbTimeouts.SHELL)
+        target.failureResultIfFailed(dismissKeyguardResult, "wm dismiss-keyguard was refused")?.let { return it }
         return target.successResult()
     }
 }
@@ -222,13 +222,13 @@ internal class SetRotationCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) 
 
     override suspend fun executeOnDevice(arguments: JetWhaleMcpArguments, target: DeviceTarget): JetWhaleMcpResult {
         val rotation = arguments[rotation]
-        val accelerometer = if (rotation == DeviceRotation.AUTO) "1" else "0"
-        val toggled = target.shell("settings", "put", "system", "accelerometer_rotation", accelerometer, timeout = AdbTimeouts.SHELL)
-        target.requireSuccess(toggled, "could not write accelerometer_rotation")?.let { return it }
+        val accelerometerRotation = if (rotation == DeviceRotation.AUTO) "1" else "0"
+        val toggled = target.shell("settings", "put", "system", "accelerometer_rotation", accelerometerRotation, timeout = AdbTimeouts.SHELL)
+        target.failureResultIfFailed(toggled, "could not write accelerometer_rotation")?.let { return it }
 
         rotation.userRotation?.let { userRotation ->
             val applied = target.shell("settings", "put", "system", "user_rotation", userRotation.toString(), timeout = AdbTimeouts.SHELL)
-            target.requireSuccess(applied, "could not write user_rotation")?.let { return it }
+            target.failureResultIfFailed(applied, "could not write user_rotation")?.let { return it }
         }
         return target.successResult {
             put("rotation", rotation.name)
@@ -250,7 +250,7 @@ internal class SetAnimationsCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb
         val scale = if (arguments[enabled]) "1" else "0"
         for (setting in ANIMATION_SETTINGS) {
             val result = target.shell("settings", "put", "global", setting, scale, timeout = AdbTimeouts.SHELL)
-            target.requireSuccess(result, "could not write $setting")?.let { return it }
+            target.failureResultIfFailed(result, "could not write $setting")?.let { return it }
         }
         return target.successResult {
             put("scale", scale.toInt())

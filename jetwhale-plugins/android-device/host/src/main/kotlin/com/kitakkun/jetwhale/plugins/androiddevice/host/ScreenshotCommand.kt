@@ -33,7 +33,7 @@ internal class ScreenshotCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
     override suspend fun executeOnDevice(arguments: JetWhaleMcpArguments, target: DeviceTarget): JetWhaleMcpResult {
         val scale = arguments[scale] ?: 1.0
         if (scale <= 0.0 || scale > 1.0) throw JetWhaleMcpArgumentException("invalid scale: $scale (expected a value greater than 0 and at most 1)")
-        val saveTo = arguments[saveTo]?.let { path ->
+        val saveToFile = arguments[saveTo]?.let { path ->
             val file = File(path)
             if (!file.isAbsolute) throw JetWhaleMcpArgumentException("invalid saveTo: $path (expected an absolute path)")
             if (file.parentFile?.isDirectory != true) throw JetWhaleMcpArgumentException("invalid saveTo: $path (its parent directory does not exist)")
@@ -51,13 +51,13 @@ internal class ScreenshotCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
 
         val png = if (scale == 1.0) captured else encodePng(decoded.scaledBy(scale))
         val image = if (scale == 1.0) decoded else ImageIO.read(ByteArrayInputStream(png))
-        saveTo?.writeBytes(png)
+        saveToFile?.writeBytes(png)
 
         return target.successResult {
             put("width", image.width)
             put("height", image.height)
             put("scale", scale)
-            put("savedTo", saveTo?.absolutePath)
+            put("savedTo", saveToFile?.absolutePath)
         }.withImage(png, "image/png")
     }
 }

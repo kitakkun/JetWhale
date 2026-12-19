@@ -31,18 +31,18 @@ internal object AdbTimeouts {
  * can report what actually happened rather than only its own summary of it.
  */
 @OptIn(ExperimentalJetWhaleApi::class)
-internal class AdbRun(private val adb: JetWhaleAdb) {
+internal class RecordingAdb(private val adb: JetWhaleAdb) {
     private val recorded = mutableListOf<List<String>>()
 
     /** The argument vectors passed to adb so far, oldest first. */
     val invocations: List<List<String>> get() = recorded.toList()
 
-    suspend fun exec(vararg args: String, timeout: Duration): JetWhaleAdbResult {
+    suspend fun run(vararg args: String, timeout: Duration): JetWhaleAdbResult {
         recorded += args.toList()
         return adb.run(*args, timeout = timeout)
     }
 
-    suspend fun <T> stream(vararg args: String, timeout: Duration, consume: suspend (InputStream) -> T): T {
+    suspend fun <T> runStreaming(vararg args: String, timeout: Duration, consume: suspend (InputStream) -> T): T {
         recorded += args.toList()
         return adb.runStreaming(*args, timeout = timeout, consume = consume)
     }

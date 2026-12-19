@@ -22,8 +22,8 @@ internal fun parseInstalledApp(output: String, packageName: String): InstalledAp
     )
 }
 
-/** The activity the device reports as being in the foreground. */
-internal data class TopActivity(
+/** An activity as `package/activity`: the one in the foreground, or the one an intent resolves to. */
+internal data class ActivityComponent(
     val packageName: String,
     val activity: String,
 )
@@ -32,22 +32,22 @@ internal data class TopActivity(
  * `dumpsys activity activities`. Recent builds report `topResumedActivity`; older ones only
  * `mResumedActivity`, so both are read and the first one found wins.
  */
-internal fun parseTopActivity(output: String): TopActivity? {
-    val record = TOP_RESUMED_PATTERN.find(output) ?: RESUMED_PATTERN.find(output) ?: return null
-    return TopActivity(packageName = record.groupValues[1], activity = record.groupValues[2])
+internal fun parseTopActivity(output: String): ActivityComponent? {
+    val match = TOP_RESUMED_PATTERN.find(output) ?: RESUMED_PATTERN.find(output) ?: return null
+    return ActivityComponent(packageName = match.groupValues[1], activity = match.groupValues[2])
 }
 
 /**
  * `cmd package resolve-activity --brief`. The brief form prints the resolved `package/activity` on
  * its own line after a line of matching metadata; nothing resolved means no such line.
  */
-internal fun parseResolvedActivity(output: String): TopActivity? {
+internal fun parseResolvedActivity(output: String): ActivityComponent? {
     val line = output.lineSequence()
         .map { it.trim() }
         .lastOrNull { it.matches(COMPONENT_LINE_PATTERN) }
         ?: return null
     val (packageName, activity) = line.split('/', limit = 2)
-    return TopActivity(packageName = packageName, activity = activity)
+    return ActivityComponent(packageName = packageName, activity = activity)
 }
 
 /**

@@ -25,7 +25,7 @@ internal class PushFileCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
         val devicePath = arguments[devicePath].also(::requireDevicePath)
 
         val result = target.adb("push", source.absolutePath, devicePath, timeout = AdbTimeouts.TRANSFER)
-        target.requireSuccess(result, "adb push failed")?.let { return it }
+        target.failureResultIfFailed(result, "adb push failed")?.let { return it }
         return target.successResult {
             put("hostPath", source.absolutePath)
             put("devicePath", devicePath)
@@ -50,7 +50,7 @@ internal class PullFileCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
         if (destination.isDirectory) throw JetWhaleMcpArgumentException("invalid hostPath: ${destination.path} (it is a directory; give the path of the file to write)")
 
         val result = target.adb("pull", devicePath, destination.absolutePath, timeout = AdbTimeouts.TRANSFER)
-        target.requireSuccess(result, "adb pull failed")?.let { return it }
+        target.failureResultIfFailed(result, "adb pull failed")?.let { return it }
         return target.successResult {
             put("devicePath", devicePath)
             put("hostPath", destination.absolutePath)
@@ -87,7 +87,7 @@ internal class ReversePortCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) 
         } else {
             target.adb("reverse", "tcp:$devicePort", "tcp:$hostPort", timeout = AdbTimeouts.QUICK)
         }
-        target.requireSuccess(result, if (remove) "adb reverse --remove failed" else "adb reverse failed")?.let { return it }
+        target.failureResultIfFailed(result, if (remove) "adb reverse --remove failed" else "adb reverse failed")?.let { return it }
         return target.successResult {
             put("devicePort", devicePort)
             put("hostPort", hostPort)
@@ -103,6 +103,6 @@ private fun requireDevicePath(value: String) {
 }
 
 @OptIn(ExperimentalJetWhaleApi::class)
-private fun requirePort(name: String, value: Int) {
-    if (value !in 1..65535) throw JetWhaleMcpArgumentException("invalid $name: $value (expected a port between 1 and 65535)")
+private fun requirePort(argumentName: String, value: Int) {
+    if (value !in 1..65535) throw JetWhaleMcpArgumentException("invalid $argumentName: $value (expected a port between 1 and 65535)")
 }

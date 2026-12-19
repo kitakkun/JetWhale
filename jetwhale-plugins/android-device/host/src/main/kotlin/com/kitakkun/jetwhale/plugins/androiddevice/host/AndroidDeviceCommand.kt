@@ -34,12 +34,12 @@ internal abstract class AndroidDeviceCommand(private val adb: JetWhaleAdb) : Jet
     private val serial by stringOrNull(SERIAL_DESCRIPTION)
 
     final override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
-        val run = AdbRun(adb)
+        val recordingAdb = RecordingAdb(adb)
         return try {
-            val device = resolveDevice(run, arguments[serial])
-            executeOnDevice(arguments, DeviceTarget(device, run))
+            val device = resolveDevice(recordingAdb, arguments[serial])
+            executeOnDevice(arguments, DeviceTarget(device, recordingAdb))
         } catch (e: JetWhaleAdbException) {
-            adbFailureResult(e, run.invocations)
+            adbFailureResult(e, recordingAdb.invocations)
         }
     }
 
@@ -53,21 +53,21 @@ internal abstract class AndroidDeviceCommand(private val adb: JetWhaleAdb) : Jet
 @OptIn(ExperimentalJetWhaleApi::class)
 internal class DeviceTarget(
     val device: AdbDevice,
-    private val run: AdbRun,
+    private val recordingAdb: RecordingAdb,
 ) {
     val serial: String get() = device.serial
 
     /** Runs `adb -s <serial> <args>`. */
-    suspend fun adb(vararg args: String, timeout: Duration): JetWhaleAdbResult = run.exec("-s", serial, *args, timeout = timeout)
+    suspend fun adb(vararg args: String, timeout: Duration): JetWhaleAdbResult = recordingAdb.run("-s", serial, *args, timeout = timeout)
 
     /** Runs `adb -s <serial> shell <args>`; the arguments reach the device joined by spaces. */
     suspend fun shell(vararg args: String, timeout: Duration): JetWhaleAdbResult = adb("shell", *args, timeout = timeout)
 
     /** Runs `adb -s <serial> <args>` and hands the caller raw stdout, for binary or unbounded output. */
-    suspend fun <T> stream(vararg args: String, timeout: Duration, consume: suspend (InputStream) -> T): T = run.stream("-s", serial, *args, timeout = timeout, consume = consume)
+    suspend fun <T> stream(vararg args: String, timeout: Duration, consume: suspend (InputStream) -> T): T = recordingAdb.runStreaming("-s", serial, *args, timeout = timeout, consume = consume)
 
     /** The adb argument vectors run so far, oldest first. */
-    val invocations: List<List<String>> get() = run.invocations
+    val invocations: List<List<String>> get() = recordingAdb.invocations
 }
 
 /**
@@ -103,7 +103,7 @@ internal fun DeviceTarget.successResult(build: JsonObjectBuilder.() -> Unit = {}
 
 /** Fails the call unless the adb command succeeded, so a tool body never reads output of a failed command. */
 @OptIn(ExperimentalJetWhaleApi::class)
-internal fun DeviceTarget.requireSuccess(result: JetWhaleAdbResult, error: String): JetWhaleMcpResult? = if (result.exitCode == 0) null else failureResult(result, error)
+internal fun DeviceTarget.failureResultIfFailed(result: JetWhaleAdbResult, error: String): JetWhaleMcpResult? = if (result.exitCode == 0) null else failureResult(result, error)
 
 internal fun List<List<String>>.toJson(): JsonArray = JsonArray(map { invocation -> JsonArray(invocation.map(::JsonPrimitive)) })
 
@@ -125,8 +125,8 @@ internal fun adbFailureResult(e: JetWhaleAdbException, invocations: List<List<St
  * prevent.
  */
 @OptIn(ExperimentalJetWhaleApi::class)
-internal suspend fun resolveDevice(run: AdbRun, serial: String?): AdbDevice {
-    val result = run.exec("devices", "-l", timeout = AdbTimeouts.QUICK)
+internal suspend fun resolveDevice(recordingAdb: RecordingAdb, serial: String?): AdbDevice {
+    val result = recordingAdb.run("devices", "-l", timeout = AdbTimeouts.QUICK)
     if (result.exitCode != 0) {
         throw JetWhaleMcpArgumentException("`adb devices -l` failed with exit code ${result.exitCode}: ${result.errorOutput}")
     }
@@ -136,7 +136,7 @@ internal suspend fun resolveDevice(run: AdbRun, serial: String?): AdbDevice {
         val match = devices.firstOrNull { it.serial == serial }
             ?: throw JetWhaleMcpArgumentException("unknown serial: $serial (${describe(devices)})")
         if (!match.isUsable) {
-            throw JetWhaleMcpArgumentException("device $serial is in state '${match.state}', not '${AdbDevice.USABLE_STATE}'")
+            throw JetWhaleMcpArgumentException("device $serial is in state '${match.connectionState}', not '${AdbDevice.USABLE_CONNECTION_STATE}'")
         }
         return match
     }
@@ -156,5 +156,5 @@ internal suspend fun resolveDevice(run: AdbRun, serial: String?): AdbDevice {
 private fun describe(devices: List<AdbDevice>): String = if (devices.isEmpty()) {
     "`adb devices -l` lists no devices at all"
 } else {
-    "known devices: " + devices.joinToString(", ") { "${it.serial} (${it.state})" }
+    "known devices: " + devices.joinToString(", ") { "${it.serial} (${it.connectionState})" }
 }

@@ -38,9 +38,9 @@ internal class LogcatCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
         val pid = if (packageName == null) {
             null
         } else {
-            val pidof = target.shell("pidof", singleQuoteForShell(packageName), timeout = AdbTimeouts.QUICK)
-            parsePid(pidof.output)
-                ?: return target.failureResult(pidof, "$packageName has no running process, so its log lines cannot be selected by pid; drop packageName to read the whole buffer")
+            val pidofResult = target.shell("pidof", singleQuoteForShell(packageName), timeout = AdbTimeouts.QUICK)
+            parsePid(pidofResult.output)
+                ?: return target.failureResult(pidofResult, "$packageName has no running process, so its log lines cannot be selected by pid; drop packageName to read the whole buffer")
         }
 
         val args = buildList {
@@ -53,8 +53,8 @@ internal class LogcatCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
                 add("--pid")
                 add(pid.toString())
             }
-            // A tag filter alone does not hide the other tags; logcat shows them until a `*:S`
-            // filter silences them.
+            // A tag filter alone does not hide other tags; logcat shows them until `*:S` silences
+            // them.
             if (tag != null) {
                 add(singleQuoteForShell("$tag:${(priority ?: LogPriority.V).name}"))
                 add(singleQuoteForShell("*:S"))
@@ -64,7 +64,7 @@ internal class LogcatCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
         }
 
         val result = target.shell(*args.toTypedArray(), timeout = AdbTimeouts.TRANSFER)
-        target.requireSuccess(result, "logcat was refused")?.let { return it }
+        target.failureResultIfFailed(result, "logcat was refused")?.let { return it }
 
         val log = result.output
         return target.successResult {
@@ -82,7 +82,7 @@ internal class ClearLogcatCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) 
 
     override suspend fun executeOnDevice(arguments: JetWhaleMcpArguments, target: DeviceTarget): JetWhaleMcpResult {
         val result = target.shell("logcat", "-c", timeout = AdbTimeouts.SHELL)
-        target.requireSuccess(result, "logcat -c was refused")?.let { return it }
+        target.failureResultIfFailed(result, "logcat -c was refused")?.let { return it }
         return target.successResult()
     }
 }

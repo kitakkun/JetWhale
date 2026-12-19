@@ -130,15 +130,15 @@ class DeviceTargetingTest {
             put("y", 20)
         }.textJson()
 
-        val ran = assertNotNull(json["adb"]).jsonArray.map { vector -> vector.jsonArray.map { it.jsonPrimitive.content } }
-        assertEquals(listOf("devices", "-l"), ran.first())
-        assertEquals(listOf("-s", TEST_SERIAL, "shell", "input", "tap", "10", "20"), ran.last())
+        val argumentVectors = assertNotNull(json["adb"]).jsonArray.map { vector -> vector.jsonArray.map { it.jsonPrimitive.content } }
+        assertEquals(listOf("devices", "-l"), argumentVectors.first())
+        assertEquals(listOf("-s", TEST_SERIAL, "shell", "input", "tap", "10", "20"), argumentVectors.last())
     }
 
     @Test
     fun `answers an adb call that timed out with a failed result naming the command`() {
-        val timeout = JetWhaleAdbTimeoutException("adb -s $TEST_SERIAL shell input tap 10 20 did not finish within 30s", null)
-        val adb = FakeAdb(listOf(devicesRule(), failWith("input tap", timeout)) + SCREEN_RULES)
+        val timeoutException = JetWhaleAdbTimeoutException("adb -s $TEST_SERIAL shell input tap 10 20 did not finish within 30s", null)
+        val adb = FakeAdb(listOf(devicesRule(), failingReply("input tap", timeoutException)) + SCREEN_RULES)
 
         val result = TapCommand(adb).call {
             put("x", 10)
@@ -147,7 +147,7 @@ class DeviceTargetingTest {
 
         assertTrue(result.isError)
         val json = result.textJson()
-        assertEquals(timeout.message, json["error"]?.jsonPrimitive?.content)
+        assertEquals(timeoutException.message, json["error"]?.jsonPrimitive?.content)
         assertEquals("-s $TEST_SERIAL shell input tap 10 20", assertNotNull(json["adb"]).jsonArray.last().jsonArray.joinToString(" ") { it.jsonPrimitive.content })
     }
 }

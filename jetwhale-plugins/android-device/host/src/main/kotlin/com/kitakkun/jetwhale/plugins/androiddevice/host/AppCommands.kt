@@ -87,7 +87,7 @@ internal class AppInfoCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
     override suspend fun executeOnDevice(arguments: JetWhaleMcpArguments, target: DeviceTarget): JetWhaleMcpResult {
         val packageName = arguments[packageName].also(::requirePackageName)
         val result = target.shell("dumpsys", "package", singleQuoteForShell(packageName), timeout = AdbTimeouts.SHELL)
-        target.requireSuccess(result, "dumpsys package was refused")?.let { return it }
+        target.failureResultIfFailed(result, "dumpsys package was refused")?.let { return it }
 
         val app = parseInstalledApp(result.output, packageName)
         return target.successResult {
@@ -124,10 +124,10 @@ internal class LaunchAppCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
                 singleQuoteForShell(packageName),
                 timeout = AdbTimeouts.SHELL,
             )
-            target.requireSuccess(resolved, "resolve-activity was refused")?.let { return it }
-            val activity = parseResolvedActivity(resolved.output)
+            target.failureResultIfFailed(resolved, "resolve-activity was refused")?.let { return it }
+            val launcherActivity = parseResolvedActivity(resolved.output)
                 ?: return target.failureResult(resolved, "$packageName has no launcher activity (is it installed?)")
-            "${activity.packageName}/${activity.activity}"
+            "${launcherActivity.packageName}/${launcherActivity.activity}"
         }
 
         val started = target.shell("am", "start", "-n", singleQuoteForShell(component), timeout = AdbTimeouts.SHELL)
@@ -152,7 +152,7 @@ internal class StopAppCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(adb) {
     override suspend fun executeOnDevice(arguments: JetWhaleMcpArguments, target: DeviceTarget): JetWhaleMcpResult {
         val packageName = arguments[packageName].also(::requirePackageName)
         val result = target.shell("am", "force-stop", singleQuoteForShell(packageName), timeout = AdbTimeouts.SHELL)
-        target.requireSuccess(result, "am force-stop was refused")?.let { return it }
+        target.failureResultIfFailed(result, "am force-stop was refused")?.let { return it }
         return target.successResult { put("packageName", packageName) }
     }
 }
@@ -194,7 +194,7 @@ internal class PermissionCommand(adb: JetWhaleAdb, private val grant: Boolean) :
         val permission = arguments[permission]
         val verb = if (grant) "grant" else "revoke"
         val result = target.shell("pm", verb, singleQuoteForShell(packageName), singleQuoteForShell(permission), timeout = AdbTimeouts.SHELL)
-        target.requireSuccess(result, "pm $verb failed")?.let { return it }
+        target.failureResultIfFailed(result, "pm $verb failed")?.let { return it }
         return target.successResult {
             put("packageName", packageName)
             put("permission", permission)
@@ -212,7 +212,7 @@ internal class CurrentActivityCommand(adb: JetWhaleAdb) : AndroidDeviceCommand(a
 
     override suspend fun executeOnDevice(arguments: JetWhaleMcpArguments, target: DeviceTarget): JetWhaleMcpResult {
         val result = target.shell("dumpsys", "activity", "activities", timeout = AdbTimeouts.SHELL)
-        target.requireSuccess(result, "dumpsys activity activities was refused")?.let { return it }
+        target.failureResultIfFailed(result, "dumpsys activity activities was refused")?.let { return it }
 
         val top = parseTopActivity(result.output)
         return target.successResult {

@@ -12,10 +12,10 @@ internal fun singleQuoteForShell(value: String): String = "'" + value.replace("'
  * into a space, so a typed string has to survive both: spaces become `%s`, and the whole argument
  * is single-quoted so that nothing in it is expanded, split or dropped as a comment.
  */
-internal fun escapeForInputText(text: String): String = singleQuoteForShell(text.replace(" ", INPUT_TEXT_SPACE))
+internal fun escapeForInputText(text: String): String = singleQuoteForShell(text.replace(" ", INPUT_TEXT_SPACE_PLACEHOLDER))
 
 /** What `input text` turns into a space, so it cannot type this sequence as itself. */
-internal const val INPUT_TEXT_SPACE = "%s"
+internal const val INPUT_TEXT_SPACE_PLACEHOLDER = "%s"
 
 /**
  * `input text` writes its argument through the key character map, which only covers printable
