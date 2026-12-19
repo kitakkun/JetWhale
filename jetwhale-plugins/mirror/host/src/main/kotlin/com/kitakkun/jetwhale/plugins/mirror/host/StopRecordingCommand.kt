@@ -22,23 +22,26 @@ internal class StopRecordingCommand(
     private val deviceIds by stringListOrNull("Device ids whose recordings to stop at once. Not combined with deviceId or all.")
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
-        val single = arguments[deviceId]
-        val several = arguments[deviceIds]
+        val single = arguments[deviceId]?.let(::MirrorDeviceId)
+        val several = arguments[deviceIds]?.map(::MirrorDeviceId)
         val everyDevice = arguments[all] == true
         if (listOf(single != null, several != null, everyDevice).count { it } > 1) {
             throw JetWhaleMcpArgumentException("pass one of deviceId, deviceIds or all=true")
         }
         if (several?.isEmpty() == true) throw JetWhaleMcpArgumentException("deviceIds names no device; pass at least one id, or all=true")
-        if (several == null && !everyDevice) {
-            val capture = deviceOperation { mirror.stopRecording(single) }
-            return JetWhaleMcpResult.json(
-                buildJsonObject {
-                    put("path", capture.file.absolutePath)
-                    capture.info.durationMillis?.let { put("durationMillis", it) }
-                },
-            )
+        return markingAiOperationOn(MirrorUiTarget.RecordingButton) {
+            if (several == null && !everyDevice) {
+                val capture = deviceOperation { mirror.stopRecording(single) }
+                JetWhaleMcpResult.json(
+                    buildJsonObject {
+                        put("path", capture.file.absolutePath)
+                        capture.info.durationMillis?.let { put("durationMillis", it) }
+                    },
+                )
+            } else {
+                val results = mirror.stopRecordings(several)
+                results.toMcpResult(nothingToDoMessage = "there is no recording to stop")
+            }
         }
-        val results = mirror.stopRecordings(several)
-        return results.toMcpResult(nothingToDoMessage = "there is no recording to stop")
     }
 }

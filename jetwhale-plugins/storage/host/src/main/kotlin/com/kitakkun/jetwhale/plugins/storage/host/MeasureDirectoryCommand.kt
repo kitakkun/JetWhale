@@ -18,7 +18,8 @@ internal class MeasureDirectoryCommand(
     private val path by stringOrNull("$PATH_ARGUMENT_DESCRIPTION Omit for the root itself.")
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
-        val measurement = client.measureDirectory(fileLocationOf(arguments[root], arguments[path]))
+        val location = fileLocationOf(arguments[root], arguments[path])
+        val measurement = markingAiOperationOn(StorageUiTarget.FileEntry(location)) { client.measureDirectory(location) }
         return mcpResultOf(measurement, DirectoryMeasurement.serializer(), measurement.error)
     }
 }

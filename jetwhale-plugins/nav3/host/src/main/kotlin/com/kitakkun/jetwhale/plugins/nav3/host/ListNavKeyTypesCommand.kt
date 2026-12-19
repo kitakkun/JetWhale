@@ -23,25 +23,26 @@ internal class ListNavKeyTypesCommand(
         "List only the key types whose serial name contains this text, ignoring case: a simple name such as Detail, or part of a qualified one. Lists every type if omitted or blank.",
     )
 
-    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = markingAiOperationOn(Nav3UiTarget.PushPane) {
         val keyTypes = controller.keyTypes()
         val keyTypeQuery = NavKeyTypeQuery(arguments[query].orEmpty())
         val matchingKeyTypes = keyTypes.filter(keyTypeQuery::matches)
-        val keyTypesJson = buildJsonObject {
-            putJsonArray("keyTypes") { matchingKeyTypes.forEach { add(it.toMcpJson()) } }
-            when {
-                keyTypes.isEmpty() -> put(
-                    "note",
-                    "The app exposed no constructible key types. Keys can still be pushed by copying the `key` object of an existing entry from getBackStack.",
-                )
+        JetWhaleMcpResult.json(
+            buildJsonObject {
+                putJsonArray("keyTypes") { matchingKeyTypes.forEach { add(it.toMcpJson()) } }
+                when {
+                    keyTypes.isEmpty() -> put(
+                        "note",
+                        "The app exposed no constructible key types. Keys can still be pushed by copying the `key` object of an existing entry from getBackStack.",
+                    )
 
-                matchingKeyTypes.isEmpty() -> put(
-                    "note",
-                    "No key type matches \"${keyTypeQuery.text}\". The app has ${keyTypes.size}; call listNavKeyTypes without query to list them all.",
-                )
-            }
-        }
-        return JetWhaleMcpResult.json(keyTypesJson)
+                    matchingKeyTypes.isEmpty() -> put(
+                        "note",
+                        "No key type matches \"${keyTypeQuery.text}\". The app has ${keyTypes.size}; call listNavKeyTypes without query to list them all.",
+                    )
+                }
+            },
+        )
     }
 }
 

@@ -1,10 +1,11 @@
-@file:OptIn(ExperimentalJetWhaleApi::class, ExperimentalSerializationApi::class)
+@file:OptIn(ExperimentalJetWhaleApi::class, ExperimentalSerializationApi::class, InternalJetWhaleHostApi::class)
 
 package com.kitakkun.jetwhale.host.sdk
 
 import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.annotations.McpDescription
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
@@ -49,6 +50,40 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class JetWhaleMcpCommandTest {
+    @Test
+    fun `a marked block outside the host runs its work and returns the work's result`() = runBlocking {
+        val command = MarkingCommand(work = { "done" })
+
+        assertEquals(JetWhaleMcpResult.text("done"), command.run(noArguments))
+    }
+
+    @Test
+    fun `a marked block reports its targets as started before its work and as ended after it`() = runBlocking {
+        val reporter = RecordingReporter()
+        val command = MarkingCommand(
+            work = {
+                reporter.reports.add("work")
+                "done"
+            },
+        )
+
+        withContext(reporter) { command.run(noArguments) }
+
+        assertEquals(listOf("started [Screen, Button(id=home)]", "work", "ended [Screen, Button(id=home)]"), reporter.reports)
+    }
+
+    @Test
+    fun `a marked block reports its targets as ended when its work throws`() = runBlocking {
+        val reporter = RecordingReporter()
+        val command = MarkingCommand(work = { throw JetWhaleMcpArgumentException("no such button") })
+
+        assertFailsWith<JetWhaleMcpArgumentException> {
+            withContext(reporter) { command.run(noArguments) }
+        }
+
+        assertEquals(listOf("started [Screen, Button(id=home)]", "ended [Screen, Button(id=home)]"), reporter.reports)
+    }
+
     @Test
     fun `a declared output advertises its properties and the ones without a default as required`() {
         val schema = assertNotNull(MeasureCommand(DefaultArgumentJson).toDescriptor().outputSchema)
@@ -473,5 +508,30 @@ class JetWhaleMcpCommandTest {
                 byPhase = mapOf(Phase.Started to 4),
             ),
         )
+    }
+
+    private sealed interface TestUiTarget {
+        data object Screen : TestUiTarget
+
+        data class Button(val id: String) : TestUiTarget
+    }
+
+    private class MarkingCommand(private val work: suspend () -> String) : JetWhaleMcpTextCommand() {
+        override val name = "com.example.mark"
+        override val description = "Marks the screen and a button while it works."
+
+        override suspend fun executeText(arguments: JetWhaleMcpArguments): String = markingAiOperationOn(TestUiTarget.Screen, TestUiTarget.Button("home")) { work() }
+    }
+
+    private class RecordingReporter : AiOperatedUiTargetsReporter() {
+        val reports = mutableListOf<String>()
+
+        override fun reportOperationStarted(targets: Set<Any>) {
+            reports.add("started $targets")
+        }
+
+        override fun reportOperationEnded(targets: Set<Any>) {
+            reports.add("ended $targets")
+        }
     }
 }

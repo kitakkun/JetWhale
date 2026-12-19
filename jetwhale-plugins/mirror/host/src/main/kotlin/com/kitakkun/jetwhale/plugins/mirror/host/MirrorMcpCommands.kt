@@ -5,6 +5,7 @@ import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArgumentException
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpResult
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlin.time.Duration.Companion.milliseconds
 
 internal const val TOOL_PREFIX = "com.kitakkun.jetwhale.mirror"
 
@@ -12,12 +13,12 @@ internal const val DEVICE_ID_DESCRIPTION = "Device id from $TOOL_PREFIX.listDevi
 
 /** What the MCP commands can see and do; [DeviceMirror] is the real one. */
 internal interface MirrorDevices {
-    val selectedId: String?
+    val selectedId: MirrorDeviceId?
 
     suspend fun refresh(): List<MirrorDevice>
 
     /** The device [deviceId] names, or the selected one when it is null. */
-    fun resolve(deviceId: String?): MirrorDevice
+    fun resolve(deviceId: MirrorDeviceId?): MirrorDevice
 
     /** Saves a screenshot of [device] into the captures. */
     suspend fun saveScreenshot(device: MirrorDevice): Capture
@@ -28,18 +29,18 @@ internal interface MirrorDevices {
      * Starts recording each of [deviceIds] at once, or, when it is null, every device that can record
      * and is not recording yet. A device that fails to start leaves the others recording.
      */
-    suspend fun startRecordings(deviceIds: List<String>?): List<RecordingResult>
+    suspend fun startRecordings(deviceIds: List<MirrorDeviceId>?): List<RecordingResult>
 
     /**
      * Stops [deviceId]'s recording and adds it to the captures. Null stops the one recording running,
      * and is refused while several run.
      */
-    suspend fun stopRecording(deviceId: String?): Capture
+    suspend fun stopRecording(deviceId: MirrorDeviceId?): Capture
 
     /** Stops each of [deviceIds]' recordings at once, or every running one when it is null. */
-    suspend fun stopRecordings(deviceIds: List<String>?): List<RecordingResult>
+    suspend fun stopRecordings(deviceIds: List<MirrorDeviceId>?): List<RecordingResult>
 
-    fun listCaptures(deviceId: String?, kind: CaptureKind?, sinceEpochMillis: Long?): List<Capture>
+    fun listCaptures(deviceId: MirrorDeviceId?, kind: CaptureKind?, sinceEpochMillis: Long?): List<Capture>
 }
 
 @OptIn(ExperimentalJetWhaleApi::class)
@@ -52,3 +53,15 @@ internal suspend fun <T> deviceOperation(operation: suspend () -> T): T = try {
 } catch (e: DeviceControlException) {
     throw JetWhaleMcpArgumentException(e.message.orEmpty())
 }
+
+/**
+ * How long the XR emulator takes to show its view after a turn or a recenter. The XR view tools wait
+ * this long before they answer, so that a screenshot taken next shows the new view, and a turn sent
+ * next is not undone by a recenter the emulator has yet to apply.
+ */
+internal val XR_VIEW_SETTLE_TIME = 250.milliseconds
+
+/** [device]'s XR view, refusing a device without one. */
+@OptIn(ExperimentalJetWhaleApi::class)
+internal fun requireXrViewController(device: MirrorDevice): XrViewController = device.controller as? XrViewController
+    ?: throw JetWhaleMcpArgumentException("${device.name} has no XR view to move; only an Android XR emulator that takes input has one, and $TOOL_PREFIX.listDevices says why a device takes none")

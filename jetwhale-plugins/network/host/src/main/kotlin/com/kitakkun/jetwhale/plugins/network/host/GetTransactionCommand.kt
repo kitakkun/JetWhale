@@ -17,11 +17,11 @@ internal class GetTransactionCommand(
 
     private val txId by string("The transaction id from listTransactions.")
 
-    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
-        val redactionRules = mcpRedactionRules() ?: return JetWhaleMcpResult.error(MCP_REDACTION_RULES_UNREAD_ERROR)
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = markingAiOperationOn(NetworkUiTarget.TransactionDetail) {
+        val redactionRules = mcpRedactionRules() ?: return@markingAiOperationOn JetWhaleMcpResult.error(MCP_REDACTION_RULES_UNREAD_ERROR)
         val txId = arguments[this.txId]
         val transaction = transactions().firstOrNull { it.txId == txId }
             ?: throw JetWhaleMcpArgumentException("no transaction with txId: $txId")
-        return JetWhaleMcpResult.json(redactionRules.redact(transaction).toDetailJson())
+        JetWhaleMcpResult.json(redactionRules.redact(transaction).toDetailJson())
     }
 }

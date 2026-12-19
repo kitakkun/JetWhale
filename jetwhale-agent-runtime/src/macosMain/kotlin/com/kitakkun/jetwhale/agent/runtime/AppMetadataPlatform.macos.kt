@@ -51,3 +51,5 @@ private fun NSImage.pngBytesOrNull(size: Int): ByteArray? {
     NSGraphicsContext.restoreGraphicsState()
     return representation.representationUsingType(NSBitmapImageFileType.NSBitmapImageFileTypePNG, mapOf<Any?, Any?>())?.toByteArray()
 }
+
+internal actual val appPlatform: String = "desktop"

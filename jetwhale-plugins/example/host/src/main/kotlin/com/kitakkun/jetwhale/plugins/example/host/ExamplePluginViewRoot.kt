@@ -32,7 +32,7 @@ import com.kitakkun.jetwhale.host.ui.JwToolbar
  * input — is owned here, so [ExamplePluginView] itself is a pure function of its arguments.
  */
 @Composable
-fun ExamplePluginViewRoot(
+internal fun ExamplePluginViewRoot(
     eventLogs: List<String>,
     onClickSendPing: () -> Unit,
     modifier: Modifier = Modifier,

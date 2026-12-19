@@ -19,7 +19,7 @@ internal class SetMockingEnabledCommand(
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
         val enabled = arguments[this.enabled]
-        return when (val failure = syncMockingEnabled(enabled)) {
+        return when (val failure = markingAiOperationOn(NetworkUiTarget.MockingSwitch) { syncMockingEnabled(enabled) }) {
             null -> mockingEnabled.result(MockingEnabledResult(enabled = enabled))
             else -> changeNotAppliedResult(failure)
         }

@@ -16,10 +16,10 @@ internal class InputTextCommand(
     private val deviceId by stringOrNull(DEVICE_ID_DESCRIPTION)
     private val text by string("The text to type.")
 
-    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
-        val device = deviceOperation { mirror.resolve(arguments[deviceId]) }
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = markingAiOperationOn(MirrorUiTarget.TextInput) {
+        val device = deviceOperation { mirror.resolve(arguments[deviceId]?.let(::MirrorDeviceId)) }
         device.controller.capabilities.inputRefusal?.let { throw JetWhaleMcpArgumentException(it) }
         deviceOperation { device.controller.inputText(arguments[text]) }
-        return okResult()
+        okResult()
     }
 }

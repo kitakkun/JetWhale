@@ -45,6 +45,7 @@ class DefaultMcpServerServicePluginResultTest {
         mcpPermissionsRepository = FakeMcpPermissionsRepository(),
         builtInTools = emptySet(),
         statusHolder = McpServerStatusHolder(),
+        aiOperatedUiTargetsService = FakeAiOperatedUiTargetsService(),
     )
 
     private val host = "localhost"

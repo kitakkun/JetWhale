@@ -14,5 +14,7 @@ internal class ClearTransactionsCommand(
 
     private val clearedTransactions = serializableOutput<ClearedTransactionsResult>()
 
-    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = clearedTransactions.result(ClearedTransactionsResult(clearedCount = clearTransactions()))
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = markingAiOperationOn(NetworkUiTarget.ClearButton) {
+        clearedTransactions.result(ClearedTransactionsResult(clearedCount = clearTransactions()))
+    }
 }
