@@ -1,5 +1,6 @@
 package com.kitakkun.jetwhale.plugins.mirror.host
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -30,7 +31,7 @@ import kotlin.time.Instant
 
 /**
  * [MirrorScreen] and [DeviceGrid] rather than the Root: the Root drives a live [DeviceMirror],
- * which needs adb or idb and a device. Each device shows [SampleAppScreenPainter]'s made-up app as
+ * which needs adb or Xcode and a device. Each device shows [SampleAppScreenPainter]'s made-up app as
  * its picture.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -68,8 +69,11 @@ class DeviceMirrorDocsScreenshots {
                     thumbnailOf = thumbnails::getValue,
                     poll = { _, _ -> awaitCancellation() },
                     livenessOf = { id -> if (thumbnails.getValue(id).state == ThumbnailState.ScreenOff) DeviceLiveness.ScreenOff else DeviceLiveness.Live },
+                    videoPausedDeviceIds = emptySet(),
                     onOpen = {},
                     onScreenshot = {},
+                    onPauseVideo = {},
+                    onResumeVideo = {},
                     onScreenshotAll = {},
                     clock = DocsScreenshotTimeClock,
                 )
@@ -101,13 +105,16 @@ private fun SkikoComposeUiTest.setMirrorScreenContent(darkTheme: Boolean, showCa
         PluginSceneSurface(darkTheme = darkTheme, storage = InMemoryPluginStorage(emptyMap())) {
             MirrorScreen(
                 devices = DEVICES,
-                capabilities = DeviceCapabilities(inputRefusal = null, buttons = DeviceButton.entries, recording = true, screenPower = true),
+                capabilities = DeviceCapabilities(inputRefusal = null, buttons = listOf(DeviceButton.Home, DeviceButton.Back, DeviceButton.Recents, DeviceButton.Power, DeviceButton.VolumeUp, DeviceButton.VolumeDown), recording = true, screenPower = true),
+                hasXrViewControls = false,
                 missingTools = emptyList(),
                 selectedId = PIXEL_EMULATOR.id,
                 state = MirrorState.Streaming,
                 notices = PreviewNotices(notice = null),
                 screenPower = ScreenPower(awake = true, locked = false),
+                xrPassthrough = null,
                 recordingSinceMillis = null,
+                videoPaused = false,
                 surface = surface,
                 actions = NoMirrorActions,
                 showCaptures = showCaptures,
@@ -131,7 +138,7 @@ private fun SkikoComposeUiTest.setMirrorScreenContent(darkTheme: Boolean, showCa
 }
 
 private object NoMirrorActions : MirrorActions {
-    override fun select(deviceId: String) = Unit
+    override fun select(deviceId: MirrorDeviceId) = Unit
 
     override fun tap(x: Int, y: Int) = Unit
 
@@ -150,6 +157,18 @@ private object NoMirrorActions : MirrorActions {
     override fun wake() = Unit
 
     override fun sleep() = Unit
+
+    override fun turnXrViewWithDrag(dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset) = Unit
+
+    override fun recenterXrView() = Unit
+
+    override fun setXrPassthrough(on: Boolean) = Unit
+
+    override fun retryLiveVideo() = Unit
+
+    override fun pauseVideo(deviceId: MirrorDeviceId) = Unit
+
+    override fun resumeVideo(deviceId: MirrorDeviceId) = Unit
 
     override val developmentTeam: String? get() = null
 
@@ -197,11 +216,11 @@ private object SampleAppThumbnails : ThumbnailSource {
 
 private const val PAGE = "device-mirror"
 
-private val PIXEL_EMULATOR = DeviceListing(id = "emulator-5554", name = "Pixel 9", kind = DeviceKind.AndroidEmulator, osVersion = null)
+private val PIXEL_EMULATOR = DeviceListing(id = MirrorDeviceId("emulator-5554"), name = "Pixel 9", kind = DeviceKind.AndroidEmulator, osVersion = null)
 
-private val IPHONE = DeviceListing(id = "4F1C2B9A-7D3E-4A55-9C10-2B6E8F0A1D34", name = "iPhone 16", kind = DeviceKind.IosSimulator, osVersion = "iOS 18.5")
+private val IPHONE = DeviceListing(id = MirrorDeviceId("4F1C2B9A-7D3E-4A55-9C10-2B6E8F0A1D34"), name = "iPhone 16", kind = DeviceKind.IosSimulator, osVersion = "iOS 18.5")
 
-private val PIXEL_DEVICE = DeviceListing(id = "28241FDH20031K", name = "Pixel 7", kind = DeviceKind.AndroidDevice, osVersion = null)
+private val PIXEL_DEVICE = DeviceListing(id = MirrorDeviceId("28241FDH20031K"), name = "Pixel 7", kind = DeviceKind.AndroidDevice, osVersion = null)
 
 private val DEVICES = listOf(PIXEL_EMULATOR, PIXEL_DEVICE, IPHONE)
 

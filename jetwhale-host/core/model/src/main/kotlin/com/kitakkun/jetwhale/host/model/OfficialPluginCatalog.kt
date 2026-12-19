@@ -78,6 +78,15 @@ object OfficialPluginCatalog {
             guidePath = "debug-actions",
         ),
         OfficialPlugin(
+            pluginId = "com.kitakkun.jetwhale.customviews",
+            displayName = "Custom Views",
+            description = "Show views an AI agent writes in JSON over the topics connected apps offer.",
+            artifactId = "jetwhale-custom-views",
+            agentArtifactId = "jetwhale-custom-views-agent",
+            agentRegistration = null,
+            guidePath = "custom-views",
+        ),
+        OfficialPlugin(
             pluginId = "com.kitakkun.jetwhale.soil",
             displayName = "Soil Inspector",
             description = "Inspect the Soil queries, mutations and subscriptions of connected debug sessions.",
