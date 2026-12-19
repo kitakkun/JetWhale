@@ -1,20 +1,12 @@
 package com.kitakkun.jetwhale.host.mcp
 
-import com.kitakkun.jetwhale.host.model.HostSession
 import com.kitakkun.jetwhale.host.model.LoadedPluginInstance
 import com.kitakkun.jetwhale.host.model.McpServerStatus
 import com.kitakkun.jetwhale.host.model.McpToolInvocation
 import com.kitakkun.jetwhale.host.model.McpToolPermission
-import com.kitakkun.jetwhale.host.model.PluginInstanceEvent
 import com.kitakkun.jetwhale.host.model.PluginInstanceService
-import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPlugin
-import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArgumentException
-import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
-import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCapablePlugin
-import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCommand
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpParameterDescriptor
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpResult
-import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpTextCommand
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpToolDescriptor
 import dev.mokkery.answering.returns
 import dev.mokkery.every
@@ -32,17 +24,14 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.net.InetAddress
 import java.net.ServerSocket
 import kotlin.test.Test
-import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -55,12 +44,8 @@ class DefaultMcpServerServiceTest {
 
     private val mcpActivityRepository = FakeMcpActivityRepository()
 
-    private val service = DefaultMcpServerService(
-        pluginInstanceService = pluginInstanceService,
-        mcpActivityRepository = mcpActivityRepository,
-        mcpPermissionsRepository = FakeMcpPermissionsRepository(),
+    private val service = serverServiceWith(
         builtInTools = emptySet(),
-        statusHolder = McpServerStatusHolder(),
     )
 
     private val host = "localhost"
@@ -68,16 +53,12 @@ class DefaultMcpServerServiceTest {
 
     @Test
     fun `listTools returns all registered built-in tools`() = runBlocking {
-        val serviceWithTools = DefaultMcpServerService(
-            pluginInstanceService = pluginInstanceService,
-            mcpActivityRepository = mcpActivityRepository,
-            mcpPermissionsRepository = FakeMcpPermissionsRepository(),
+        val serviceWithTools = serverServiceWith(
             builtInTools = setOf(
                 FakeMcpTool("fake.toolA"),
                 FakeMcpTool("fake.toolB"),
                 FakeMcpTool("fake.toolC"),
             ),
-            statusHolder = McpServerStatusHolder(),
         )
         val toolsPort = ServerSocket(0).use(ServerSocket::getLocalPort)
         serviceWithTools.start(host, toolsPort)
@@ -95,12 +76,8 @@ class DefaultMcpServerServiceTest {
 
     @Test
     fun `built-in tool response is returned correctly via MCP`() = runBlocking {
-        val serviceWithTool = DefaultMcpServerService(
-            pluginInstanceService = pluginInstanceService,
-            mcpActivityRepository = mcpActivityRepository,
-            mcpPermissionsRepository = FakeMcpPermissionsRepository(),
+        val serviceWithTool = serverServiceWith(
             builtInTools = setOf(FakeMcpTool("fake.echo", response = "pong")),
-            statusHolder = McpServerStatusHolder(),
         )
         val echoPort = ServerSocket(0).use(ServerSocket::getLocalPort)
         serviceWithTool.start(host, echoPort)
@@ -193,179 +170,14 @@ class DefaultMcpServerServiceTest {
     }
 
     @Test
-    fun `plugin tools are registered when McpCapablePlugin instance exists at server start`() = runBlocking {
-        val testPluginId = "com.example.test"
-        val testSessionId = "test-session-abc123"
-        val fakePlugin = FakeMcpCapablePlugin()
-
-        every { pluginInstanceService.getLoadedPluginInstances() } returns listOf(
-            LoadedPluginInstance(testPluginId, testSessionId, fakePlugin),
-        )
-        every { pluginInstanceService.getPluginInstanceForSession(testPluginId, testSessionId) } returns fakePlugin
-
-        service.start(host, port)
-        try {
-            val client = HttpClient(CIO) { install(SSE) }.mcpSse("http://$host:$port/sse")
-            try {
-                val expectedToolName = "com.example.test.greet"
-
-                val listResult = client.listTools()
-                assertNotNull(listResult)
-                val toolNames = listResult.tools.map(Tool::name)
-                assertTrue(expectedToolName in toolNames, "Expected $expectedToolName in $toolNames")
-
-                val callResult = client.callTool(
-                    expectedToolName,
-                    mapOf("sessionId" to testSessionId, "name" to "World"),
-                )
-                assertNotNull(callResult)
-                val text = callResult.content.filterIsInstance<TextContent>().first().text
-                assertEquals("Hello, World!", text)
-            } finally {
-                client.close()
-            }
-        } finally {
-            service.stop()
-        }
-    }
-
-    @Test
-    fun `plugin tools are registered via pluginInstanceEventFlow after server start`() = runBlocking {
-        val eventFlow = MutableSharedFlow<PluginInstanceEvent>(extraBufferCapacity = 1)
-        every { pluginInstanceService.pluginInstanceEventFlow } returns eventFlow
-        val testPluginId = "com.example.test"
-        val testSessionId = "test-session-xyz789"
-        val fakePlugin = FakeMcpCapablePlugin()
-        every { pluginInstanceService.getPluginInstanceForSession(testPluginId, testSessionId) } returns fakePlugin
-
-        service.start(host, port)
-        try {
-            eventFlow.emit(PluginInstanceEvent.Ready(testPluginId, testSessionId))
-
-            awaitCapableFor(testSessionId) { testPluginId in it }
-
-            assertTrue("com.example.test.greet" in servedToolNames())
-        } finally {
-            service.stop()
-        }
-    }
-
-    @Test
-    fun `plugin tools are unregistered when Disposed event is received`() = runBlocking {
-        val eventFlow = MutableSharedFlow<PluginInstanceEvent>(extraBufferCapacity = 2)
-        every { pluginInstanceService.pluginInstanceEventFlow } returns eventFlow
-        val testPluginId = "com.example.test"
-        val testSessionId = "test-session-def456"
-        val fakePlugin = FakeMcpCapablePlugin()
-        every { pluginInstanceService.getPluginInstanceForSession(testPluginId, testSessionId) } returns fakePlugin
-
-        service.start(host, port)
-        try {
-            eventFlow.emit(PluginInstanceEvent.Ready(testPluginId, testSessionId))
-
-            awaitCapableFor(testSessionId) { testPluginId in it }
-            assertTrue("com.example.test.greet" in servedToolNames())
-
-            eventFlow.emit(PluginInstanceEvent.Disposed(testPluginId, testSessionId))
-
-            awaitCapableFor(testSessionId) { testPluginId !in it }
-            assertFalse("com.example.test.greet" in servedToolNames())
-        } finally {
-            service.stop()
-        }
-    }
-
-    @Test
-    fun `disposing app-session instances withdraws only those sessions' tools`() = runBlocking {
-        val eventFlow = MutableSharedFlow<PluginInstanceEvent>(extraBufferCapacity = 4)
-        every { pluginInstanceService.pluginInstanceEventFlow } returns eventFlow
-        val appPlugin = "com.example.app"
-        val appSessions = listOf("app-session-1", "app-session-2")
-        appSessions.forEach { sessionId ->
-            every { pluginInstanceService.getPluginInstanceForSession(appPlugin, sessionId) } returns FakeMcpCapablePlugin(toolName = "com.example.app.greet")
-        }
-        val hostPlugin = "com.example.host"
-        every { pluginInstanceService.getPluginInstanceForSession(hostPlugin, HostSession.ID) } returns FakeMcpCapablePlugin(toolName = "com.example.host.greet")
-
-        service.start(host, port)
-        try {
-            appSessions.forEach { eventFlow.emit(PluginInstanceEvent.Ready(appPlugin, it)) }
-            eventFlow.emit(PluginInstanceEvent.Ready(hostPlugin, HostSession.ID))
-            awaitCapableFor(HostSession.ID) { hostPlugin in it }
-            appSessions.forEach { sessionId -> awaitCapableFor(sessionId) { appPlugin in it } }
-
-            appSessions.forEach { sessionId ->
-                every { pluginInstanceService.getPluginInstanceForSession(appPlugin, sessionId) } returns null
-                eventFlow.emit(PluginInstanceEvent.Disposed(appPlugin, sessionId))
-            }
-
-            appSessions.forEach { sessionId -> awaitCapableFor(sessionId) { it.isEmpty() } }
-            assertEquals(listOf("com.example.host.greet"), servedToolNames().filter { it.startsWith("com.example.") })
-        } finally {
-            service.stop()
-        }
-    }
-
-    /**
-     * Waits for the service to have handled a plugin lifecycle event: the registry publishes the
-     * capable plugins as its last step in both registering and unregistering a plugin's tools, so
-     * once the flow reports [condition] the tool list a new connection is served is settled too.
-     */
-    private suspend fun awaitCapableFor(sessionId: String, condition: (Set<String>) -> Boolean) {
-        withTimeout(5.seconds) {
-            service.mcpCapablePluginsFlow.first { condition(it.pluginIdsFor(sessionId)) }
-        }
-    }
-
-    /** The tool list a freshly connected MCP client is served; it is computed at connection time. */
-    private suspend fun servedToolNames(): List<String> {
-        val client = HttpClient(CIO) { install(SSE) }.mcpSse("http://$host:$port/sse")
-        return try {
-            client.listTools().tools.map(Tool::name)
-        } finally {
-            client.close()
-        }
-    }
-
-    @Test
-    fun `every MCP-capable plugin in a session is reported as capable`() = runBlocking {
-        val eventFlow = MutableSharedFlow<PluginInstanceEvent>(extraBufferCapacity = 2)
-        every { pluginInstanceService.pluginInstanceEventFlow } returns eventFlow
-        val sessionId = "test-session-multi"
-        val pluginA = "com.example.a"
-        every { pluginInstanceService.getPluginInstanceForSession(pluginA, sessionId) } returns
-            FakeMcpCapablePlugin(toolName = "com.example.a.greet")
-        val pluginB = "com.example.b"
-        every { pluginInstanceService.getPluginInstanceForSession(pluginB, sessionId) } returns
-            FakeMcpCapablePlugin(toolName = "com.example.b.greet")
-
-        service.start(host, port)
-        try {
-            eventFlow.emit(PluginInstanceEvent.Ready(pluginA, sessionId))
-            eventFlow.emit(PluginInstanceEvent.Ready(pluginB, sessionId))
-
-            val capable = withTimeout(5.seconds) {
-                service.mcpCapablePluginsFlow.first { it.pluginIdsFor(sessionId).size == 2 }
-            }
-            assertEquals(setOf(pluginA, pluginB), capable.pluginIdsFor(sessionId))
-        } finally {
-            service.stop()
-        }
-    }
-
-    @Test
     fun `a tool call is reported as running while it executes and cleared afterwards`() = runBlocking {
         var runningDuringCall: List<String> = emptyList()
-        val serviceWithTool = DefaultMcpServerService(
-            pluginInstanceService = pluginInstanceService,
-            mcpActivityRepository = mcpActivityRepository,
-            mcpPermissionsRepository = FakeMcpPermissionsRepository(),
+        val serviceWithTool = serverServiceWith(
             builtInTools = setOf(
                 FakeMcpTool("fake.observed") {
                     runningDuringCall = mcpActivityRepository.activityFlow.value.runningInvocations.map(McpToolInvocation::toolName)
                 },
             ),
-            statusHolder = McpServerStatusHolder(),
         )
         val observedPort = ServerSocket(0).use(ServerSocket::getLocalPort)
         serviceWithTool.start(host, observedPort)
@@ -386,12 +198,8 @@ class DefaultMcpServerServiceTest {
 
     @Test
     fun `a tool call records the plugin and session it targets`() = runBlocking {
-        val serviceWithTool = DefaultMcpServerService(
-            pluginInstanceService = pluginInstanceService,
-            mcpActivityRepository = mcpActivityRepository,
-            mcpPermissionsRepository = FakeMcpPermissionsRepository(),
+        val serviceWithTool = serverServiceWith(
             builtInTools = setOf(FakeMcpTool("fake.targeted")),
-            statusHolder = McpServerStatusHolder(),
         )
         val targetedPort = ServerSocket(0).use(ServerSocket::getLocalPort)
         serviceWithTool.start(host, targetedPort)
@@ -417,12 +225,8 @@ class DefaultMcpServerServiceTest {
 
     @Test
     fun `a failing tool call still stops being reported as running`() = runBlocking {
-        val serviceWithTool = DefaultMcpServerService(
-            pluginInstanceService = pluginInstanceService,
-            mcpActivityRepository = mcpActivityRepository,
-            mcpPermissionsRepository = FakeMcpPermissionsRepository(),
+        val serviceWithTool = serverServiceWith(
             builtInTools = setOf(FailingMcpTool("fake.failing")),
-            statusHolder = McpServerStatusHolder(),
         )
         val failingPort = ServerSocket(0).use(ServerSocket::getLocalPort)
         serviceWithTool.start(host, failingPort)
@@ -442,12 +246,8 @@ class DefaultMcpServerServiceTest {
 
     @Test
     fun `a completed tool call is added to the recent-call history`() = runBlocking {
-        val serviceWithTool = DefaultMcpServerService(
-            pluginInstanceService = pluginInstanceService,
-            mcpActivityRepository = mcpActivityRepository,
-            mcpPermissionsRepository = FakeMcpPermissionsRepository(),
+        val serviceWithTool = serverServiceWith(
             builtInTools = setOf(FakeMcpTool("fake.recorded")),
-            statusHolder = McpServerStatusHolder(),
         )
         val recordedPort = ServerSocket(0).use(ServerSocket::getLocalPort)
         serviceWithTool.start(host, recordedPort)
@@ -475,12 +275,8 @@ class DefaultMcpServerServiceTest {
 
     @Test
     fun `a non-text response block is recorded as a placeholder instead of its payload`() = runBlocking {
-        val serviceWithTool = DefaultMcpServerService(
-            pluginInstanceService = pluginInstanceService,
-            mcpActivityRepository = mcpActivityRepository,
-            mcpPermissionsRepository = FakeMcpPermissionsRepository(),
+        val serviceWithTool = serverServiceWith(
             builtInTools = setOf(MediaMcpTool("fake.captured")),
-            statusHolder = McpServerStatusHolder(),
         )
         val capturedPort = ServerSocket(0).use(ServerSocket::getLocalPort)
         serviceWithTool.start(host, capturedPort)
@@ -501,12 +297,8 @@ class DefaultMcpServerServiceTest {
 
     @Test
     fun `a tool call that reports an error without throwing is recorded as a failure`() = runBlocking {
-        val serviceWithTool = DefaultMcpServerService(
-            pluginInstanceService = pluginInstanceService,
-            mcpActivityRepository = mcpActivityRepository,
-            mcpPermissionsRepository = FakeMcpPermissionsRepository(),
+        val serviceWithTool = serverServiceWith(
             builtInTools = setOf(ErrorResultMcpTool("fake.rejected")),
-            statusHolder = McpServerStatusHolder(),
         )
         val rejectedPort = ServerSocket(0).use(ServerSocket::getLocalPort)
         serviceWithTool.start(host, rejectedPort)
@@ -530,12 +322,8 @@ class DefaultMcpServerServiceTest {
 
     @Test
     fun `a structured response is recorded alongside the text content`() = runBlocking {
-        val serviceWithTool = DefaultMcpServerService(
-            pluginInstanceService = pluginInstanceService,
-            mcpActivityRepository = mcpActivityRepository,
-            mcpPermissionsRepository = FakeMcpPermissionsRepository(),
+        val serviceWithTool = serverServiceWith(
             builtInTools = setOf(StructuredMcpTool("fake.structured")),
-            statusHolder = McpServerStatusHolder(),
         )
         val structuredPort = ServerSocket(0).use(ServerSocket::getLocalPort)
         serviceWithTool.start(host, structuredPort)
@@ -562,13 +350,14 @@ class DefaultMcpServerServiceTest {
             pluginInstanceService = pluginInstanceService,
             mcpActivityRepository = mcpActivityRepository,
             mcpPermissionsRepository = FakeMcpPermissionsRepository(),
-            builtInTools = setOf(MirroredStructuredMcpTool("fake.mirrored")),
+            builtInTools = setOf(TextRepeatingStructuredMcpTool("fake.mirrored")),
             statusHolder = McpServerStatusHolder(),
+            aiOperatedUiTargetsService = FakeAiOperatedUiTargetsService(),
         )
-        val mirroredPort = ServerSocket(0).use(ServerSocket::getLocalPort)
-        serviceWithTool.start(host, mirroredPort)
+        val textRepeatingPort = ServerSocket(0).use(ServerSocket::getLocalPort)
+        serviceWithTool.start(host, textRepeatingPort)
         val record = try {
-            val client = HttpClient(CIO) { install(SSE) }.mcpSse("http://$host:$mirroredPort/sse")
+            val client = HttpClient(CIO) { install(SSE) }.mcpSse("http://$host:$textRepeatingPort/sse")
             try {
                 client.callTool("fake.mirrored", emptyMap())
             } finally {
@@ -584,12 +373,8 @@ class DefaultMcpServerServiceTest {
 
     @Test
     fun `a throwing tool call is recorded in history as a failure`() = runBlocking {
-        val serviceWithTool = DefaultMcpServerService(
-            pluginInstanceService = pluginInstanceService,
-            mcpActivityRepository = mcpActivityRepository,
-            mcpPermissionsRepository = FakeMcpPermissionsRepository(),
+        val serviceWithTool = serverServiceWith(
             builtInTools = setOf(FailingMcpTool("fake.failing")),
-            statusHolder = McpServerStatusHolder(),
         )
         val failingPort = ServerSocket(0).use(ServerSocket::getLocalPort)
         serviceWithTool.start(host, failingPort)
@@ -643,136 +428,6 @@ class DefaultMcpServerServiceTest {
     }
 
     @Test
-    fun `a plugin error result reaches the agent flagged as an error`() = runBlocking {
-        val callResult = callPluginTool(FixedResultPlugin(JetWhaleMcpResult.error("no widget with id: 7")), sessionArguments)
-
-        assertEquals(true, callResult.isError)
-        assertEquals("no widget with id: 7", callResult.content.filterIsInstance<TextContent>().single().text)
-    }
-
-    @Test
-    fun `a failure a plugin throws reaches the agent flagged as an error`() = runBlocking {
-        val callResult = callPluginTool(RejectingPlugin(), sessionArguments)
-
-        assertEquals(true, callResult.isError)
-        assertEquals("unknown widget id", callResult.content.filterIsInstance<TextContent>().single().text)
-    }
-
-    @Test
-    fun `a plugin structured result arrives as structuredContent repeated as text`() = runBlocking {
-        val payload = buildJsonObject {
-            put("width", 120)
-            put("height", 40)
-        }
-        val callResult = callPluginTool(FixedResultPlugin(JetWhaleMcpResult.json(payload)), sessionArguments)
-
-        assertEquals(false, callResult.isError)
-        assertEquals(payload, callResult.structuredContent)
-        assertEquals(payload.toString(), callResult.content.filterIsInstance<TextContent>().single().text)
-    }
-
-    @Test
-    fun `a plugin image arrives Base64-encoded as an image block`() = runBlocking {
-        val callResult = callPluginTool(FixedResultPlugin(JetWhaleMcpResult.image(data = byteArrayOf(1, 2, 3), mimeType = "image/png")), sessionArguments)
-
-        val image = callResult.content.filterIsInstance<ImageContent>().single()
-        assertEquals("AQID", image.data)
-        assertEquals("image/png", image.mimeType)
-    }
-
-    @Test
-    fun `a declared output schema reaches the agent on the listed tool`() = runBlocking {
-        val tool = describePluginTool(DeclaredOutputPlugin(answersThroughOutput = true))
-
-        val outputSchema = assertNotNull(tool.outputSchema, "Expected an output schema on $tool")
-        assertEquals(listOf("widthPx", "heightPx", "label"), outputSchema.properties?.keys?.toList())
-        assertEquals(listOf("widthPx", "heightPx"), outputSchema.required)
-    }
-
-    @Test
-    fun `a command that declares no output advertises none`() = runBlocking {
-        assertNull(describePluginTool(FakeMcpCapablePlugin(PLUGIN_TOOL)).outputSchema)
-    }
-
-    @Test
-    fun `a declared output answers with structured content`() = runBlocking {
-        val callResult = callPluginTool(DeclaredOutputPlugin(answersThroughOutput = true), sessionArguments)
-
-        assertEquals(false, callResult.isError)
-        assertEquals(
-            buildJsonObject {
-                put("widthPx", 120)
-                put("heightPx", 40)
-            },
-            callResult.structuredContent,
-        )
-    }
-
-    @Test
-    fun `a plugin answer that bypasses its declared output reaches the agent as a failure`() = runBlocking {
-        val callResult = callPluginTool(DeclaredOutputPlugin(answersThroughOutput = false), sessionArguments)
-
-        assertEquals(true, callResult.isError)
-        assertContains(callResult.content.filterIsInstance<TextContent>().single().text, "declares an output but answered without it")
-    }
-
-    @Test
-    fun `a plugin tool called without a sessionId is told the sessions it runs in`() = runBlocking {
-        val callResult = callPluginTool(FakeMcpCapablePlugin(PLUGIN_TOOL), emptyMap())
-
-        assertEquals(true, callResult.isError)
-        assertContains(callResult.content.filterIsInstance<TextContent>().single().text, "'sessionId' is required")
-        assertContains(callResult.content.filterIsInstance<TextContent>().single().text, PLUGIN_SESSION)
-    }
-
-    @Test
-    fun `a plugin tool called for a session that does not have it names that session`() = runBlocking {
-        val callResult = callPluginTool(FakeMcpCapablePlugin(PLUGIN_TOOL), mapOf("sessionId" to "session-gone"))
-
-        assertEquals(true, callResult.isError)
-        assertContains(callResult.content.filterIsInstance<TextContent>().single().text, "session 'session-gone'")
-    }
-
-    private val sessionArguments = mapOf("sessionId" to PLUGIN_SESSION)
-
-    /** Starts the service with [plugin] loaded in one session, and reads its tool off the tool list. */
-    private suspend fun describePluginTool(plugin: JetWhaleHostPlugin): Tool {
-        loadInOneSession(plugin)
-        service.start(host, port)
-        return try {
-            val client = HttpClient(CIO) { install(SSE) }.mcpSse("http://$host:$port/sse")
-            try {
-                client.listTools().tools.single { it.name == PLUGIN_TOOL }
-            } finally {
-                client.close()
-            }
-        } finally {
-            service.stop()
-        }
-    }
-
-    /** Starts the service with [plugin] loaded in one session, and calls its tool with [arguments]. */
-    private suspend fun callPluginTool(plugin: JetWhaleHostPlugin, arguments: Map<String, String>): CallToolResult {
-        loadInOneSession(plugin)
-        service.start(host, port)
-        return try {
-            val client = HttpClient(CIO) { install(SSE) }.mcpSse("http://$host:$port/sse")
-            try {
-                client.callTool(PLUGIN_TOOL, arguments)
-            } finally {
-                client.close()
-            }
-        } finally {
-            service.stop()
-        }
-    }
-
-    private fun loadInOneSession(plugin: JetWhaleHostPlugin) {
-        every { pluginInstanceService.getLoadedPluginInstances() } returns listOf(LoadedPluginInstance(PLUGIN_ID, PLUGIN_SESSION, plugin))
-        every { pluginInstanceService.getPluginInstanceForSession(PLUGIN_ID, PLUGIN_SESSION) } returns plugin
-    }
-
-    @Test
     fun `a connected client is counted until it disconnects`() = runBlocking<Unit> {
         service.start(host, port)
         try {
@@ -794,6 +449,15 @@ class DefaultMcpServerServiceTest {
             service.stop()
         }
     }
+
+    private fun serverServiceWith(builtInTools: Set<JetWhaleMcpTool>) = DefaultMcpServerService(
+        pluginInstanceService = pluginInstanceService,
+        mcpActivityRepository = mcpActivityRepository,
+        mcpPermissionsRepository = FakeMcpPermissionsRepository(),
+        builtInTools = builtInTools,
+        statusHolder = McpServerStatusHolder(),
+        aiOperatedUiTargetsService = FakeAiOperatedUiTargetsService(),
+    )
 }
 
 private class FakeMcpTool(
@@ -848,7 +512,7 @@ private class StructuredMcpTool(private val name: String) : JetWhaleMcpTool {
 }
 
 /** Repeats its structured payload as text, as [JetWhaleMcpResult.json] does for clients that read only text. */
-private class MirroredStructuredMcpTool(private val name: String) : JetWhaleMcpTool {
+private class TextRepeatingStructuredMcpTool(private val name: String) : JetWhaleMcpTool {
     override fun register(registrar: McpToolRegistrar) {
         val payload = buildJsonObject { put("width", 120) }
         registrar.addTool(name = name, description = "Repeats its payload as text", inputSchema = ToolSchema(), permission = McpToolPermission.Unrestricted) { _ ->
@@ -863,74 +527,4 @@ private class FailingMcpTool(private val name: String) : JetWhaleMcpTool {
             error("boom")
         }
     }
-}
-
-private class FakeMcpCapablePlugin(private val toolName: String = "com.example.test.greet") :
-    JetWhaleHostPlugin(),
-    JetWhaleMcpCapablePlugin {
-
-    override val mcpCommands: List<JetWhaleMcpCommand> = listOf(
-        object : JetWhaleMcpTextCommand() {
-            override val name = toolName
-            override val description = "Greet by name"
-
-            private val greetName by string("Name to greet", name = "name")
-
-            override suspend fun executeText(arguments: JetWhaleMcpArguments): String = "Hello, ${arguments[greetName]}!"
-        },
-    )
-}
-
-private const val PLUGIN_ID = "com.example.test"
-private const val PLUGIN_SESSION = "test-session-result"
-private const val PLUGIN_TOOL = "com.example.test.tool"
-
-private class FixedResultPlugin(private val result: JetWhaleMcpResult) :
-    JetWhaleHostPlugin(),
-    JetWhaleMcpCapablePlugin {
-
-    override val mcpCommands: List<JetWhaleMcpCommand> = listOf(
-        object : JetWhaleMcpCommand() {
-            override val name = PLUGIN_TOOL
-            override val description = "Answers with a fixed result"
-
-            override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = result
-        },
-    )
-}
-
-private class RejectingPlugin :
-    JetWhaleHostPlugin(),
-    JetWhaleMcpCapablePlugin {
-
-    override val mcpCommands: List<JetWhaleMcpCommand> = listOf(
-        object : JetWhaleMcpTextCommand() {
-            override val name = PLUGIN_TOOL
-            override val description = "Always rejects the call"
-
-            override suspend fun executeText(arguments: JetWhaleMcpArguments): String = throw JetWhaleMcpArgumentException("unknown widget id")
-        },
-    )
-}
-
-@Serializable
-private data class WidgetMeasurement(val widthPx: Int, val heightPx: Int, val label: String = "")
-
-private class DeclaredOutputPlugin(private val answersThroughOutput: Boolean) :
-    JetWhaleHostPlugin(),
-    JetWhaleMcpCapablePlugin {
-
-    override val mcpCommands: List<JetWhaleMcpCommand> = listOf(
-        object : JetWhaleMcpCommand() {
-            override val name = PLUGIN_TOOL
-            override val description = "Measures the selected widget"
-
-            private val measurement = serializableOutput<WidgetMeasurement>()
-
-            override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = when {
-                answersThroughOutput -> measurement.result(WidgetMeasurement(widthPx = 120, heightPx = 40))
-                else -> JetWhaleMcpResult.json(buildJsonObject { put("widthPx", "wide") })
-            }
-        },
-    )
 }

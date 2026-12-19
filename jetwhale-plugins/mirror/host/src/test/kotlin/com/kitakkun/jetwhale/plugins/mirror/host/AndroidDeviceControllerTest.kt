@@ -78,6 +78,7 @@ class AndroidDeviceControllerTest {
 
     @Test
     fun `a foldable's panel is named to screencap and screenrecord and its display to input`() = runBlocking {
+        assumeShellScriptsLaunch()
         dumpsysDisplay.writeText(FOLDED)
 
         controller.screenSize()
@@ -86,7 +87,7 @@ class AndroidDeviceControllerTest {
         controller.swipe(fromX = 1, fromY = 2, toX = 3, toY = 4, durationMillis = 250)
         controller.pressButton(DeviceButton.Home)
         controller.inputText("hello")
-        (controller.openVideoStream(wanted = null) as VideoStream.H264).process.waitFor()
+        (controller.openVideoStream(wanted = null) as VideoStream.H264).frames.readAllBytes()
 
         val given = commands.readLines().filterNot { "dumpsys" in it }
         assertEquals(
@@ -104,6 +105,7 @@ class AndroidDeviceControllerTest {
 
     @Test
     fun `a device with one panel is given the commands without a display`() = runBlocking {
+        assumeShellScriptsLaunch()
         dumpsysDisplay.writeText(ONE_PANEL)
 
         controller.screenSize()
@@ -116,6 +118,7 @@ class AndroidDeviceControllerTest {
 
     @Test
     fun `a turned screen has its size turned, as taps and screenshots use it`() = runBlocking {
+        assumeShellScriptsLaunch()
         dumpsysDisplay.writeText(dumpsysDisplayOf("folded-turned"))
 
         assertEquals(IntSize(2364, 1080), controller.screenSize())
@@ -123,6 +126,7 @@ class AndroidDeviceControllerTest {
 
     @Test
     fun `a display reading without a size asks wm for that display's size`() = runBlocking {
+        assumeShellScriptsLaunch()
         dumpsysDisplay.writeText(FOLDED.replace(Regex("""real \d+ x \d+, """), ""))
 
         assertEquals(IntSize(1080, 2364), controller.screenSize())
@@ -139,9 +143,10 @@ class AndroidDeviceControllerTest {
 
     @Test
     fun `an emulator folded through device_state is mirrored through screenrecord rather than its own stream`() = runBlocking {
+        assumeShellScriptsLaunch()
         dumpsysDeviceState.writeText(dumpsysDeviceStateOf("folded-by-override"))
         emulatorWithStream(FOLDED) { emulator, server ->
-            assertIs<VideoStream.H264>(emulator.openVideoStream(wanted = null)).process.waitFor()
+            assertIs<VideoStream.H264>(emulator.openVideoStream(wanted = null)).frames.readAllBytes()
 
             assertEquals(0, server.requestCount)
             assertEquals("-s emulator-5554 exec-out screenrecord --output-format=h264 --display-id $COVER_PANEL --time-limit 180 -", commands.readLines().last())
@@ -150,6 +155,7 @@ class AndroidDeviceControllerTest {
 
     @Test
     fun `an emulator folded by its own posture is mirrored through its own stream`() = runBlocking {
+        assumeShellScriptsLaunch()
         dumpsysDeviceState.writeText(dumpsysDeviceStateOf("folded"))
         emulatorWithStream(FOLDED) { emulator, server ->
             assertIs<VideoStream.EmulatorRgba>(emulator.openVideoStream(wanted = null)).close()
@@ -160,6 +166,7 @@ class AndroidDeviceControllerTest {
 
     @Test
     fun `an emulator with one panel opens its own stream without asking for its posture`() = runBlocking {
+        assumeShellScriptsLaunch()
         dumpsysDeviceState.writeText(dumpsysDeviceStateOf("folded-by-override"))
         emulatorWithStream(ONE_PANEL) { emulator, server ->
             assertIs<VideoStream.EmulatorRgba>(emulator.openVideoStream(wanted = null)).close()
@@ -177,12 +184,13 @@ class AndroidDeviceControllerTest {
             server.start()
             val running = File(folder, "running").apply { mkdirs() }
             File(running, "pid_1.ini").writeText("port.serial=5554\ngrpc.port=${server.port}\n")
-            check(AndroidDeviceController(adbPath = fakeAdb.path, serial = "emulator-5554", emulatorScreens = EmulatorScreens(listOf(running)), ffmpegPath = "ffmpeg"), server)
+            check(AndroidDeviceController(adbPath = fakeAdb.path, serial = "emulator-5554", emulatorScreens = EmulatorScreens(EmulatorGrpcEndpoints(listOf(running))), ffmpegPath = "ffmpeg"), server)
         }
     }
 
     @Test
     fun `reading the screen size follows a fold to the panel that is on`() = runBlocking {
+        assumeShellScriptsLaunch()
         dumpsysDisplay.writeText(UNFOLDED)
         controller.captureScreenshot()
         dumpsysDisplay.writeText(FOLDED)

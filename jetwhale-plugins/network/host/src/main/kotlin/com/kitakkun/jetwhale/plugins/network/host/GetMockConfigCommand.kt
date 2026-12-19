@@ -16,5 +16,7 @@ internal class GetMockConfigCommand(
 
     private val mockConfig = serializableOutput<MockConfigResult>()
 
-    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = mockConfig.result(MockConfigResult(enabled = mockingEnabled(), rules = mockRules()))
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = markingAiOperationOn(NetworkUiTarget.MocksTab) {
+        mockConfig.result(MockConfigResult(enabled = mockingEnabled(), rules = mockRules()))
+    }
 }

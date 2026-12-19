@@ -570,6 +570,61 @@ raised. Masking only in the drawing layer is not enough: the semantics tree woul
 the original string. The interactive window never observes the raised state, so there is no
 on-screen flicker.
 
+### Marking the control an agent is driving
+
+While an agent runs one of your commands, the host marks *which* plugin it is driving. To show
+*what inside* the plugin, name the parts of your UI an agent can operate with values of your own,
+and connect each command to a part through the same value:
+
+- the command wraps the work it does in `markingAiOperationOn(target) { … }`;
+- the UI puts `Modifier.jwAiOperatingRingWhileOperated(target, shape)` from
+  [`jetwhale-host-ui`](#theming-and-components-jetwhale-host-ui) on the control that stands for it.
+
+Neither side references the other: the two values are matched by `equals`, so make targets
+`data object`s, and `data class`es for a target that names an item, such as one widget among many:
+
+```kotlin
+internal sealed interface WidgetUiTarget {
+    data object WidgetList : WidgetUiTarget
+    data class WidgetRow(val widgetId: String) : WidgetUiTarget
+}
+
+@OptIn(ExperimentalJetWhaleApi::class)
+class InspectWidgetCommand(private val widgets: WidgetStore) : JetWhaleMcpCommand() {
+    // name, description and widgetId as above
+
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
+        val id = arguments[widgetId]
+        return markingAiOperationOn(WidgetUiTarget.WidgetRow(id)) {
+            val widget = widgets.find(id) ?: return@markingAiOperationOn JetWhaleMcpResult.error("no widget with id: $id")
+            JetWhaleMcpResult.json(widget.describe(verbose = false))
+        }
+    }
+}
+
+@OptIn(ExperimentalJetWhaleApi::class)
+@Composable
+fun WidgetRow(widget: Widget, onSelect: () -> Unit) {
+    JwListItem(
+        text = widget.name,
+        selected = false,
+        onClick = onSelect,
+        modifier = Modifier.jwAiOperatingRingWhileOperated(WidgetUiTarget.WidgetRow(widget.id), shape = JwShapes.small),
+    )
+}
+```
+
+The ring is on from the moment the block starts until 1.5 seconds after it ends, whether it returns,
+throws or is cancelled, so work that finishes within a frame still shows. Blocks that overlap on one
+target keep it on until the last one ends. A block can name several targets, such as a list command
+that changes two panes, and several controls can stand for one target, such as an item's row and
+the pane that shows the selected item. Outside the host, as in a unit test, the block just runs.
+
+The modifier reads the SDK's `LocalAiOperatedUiTargets`, the targets of this plugin instance that an
+agent is operating now or finished with less than 1.5 seconds ago; read the local directly only for
+an indication of your own. `ExampleHostPlugin` in `jetwhale-plugins/example/host` marks its ping
+button and event log this way.
+
 ### Theming and components: `jetwhale-host-ui`
 
 The host wraps your `Content()` in its theme before calling it: **`JwTheme`** from
@@ -588,6 +643,7 @@ of the same tool rather than a foreign app embedded in it:
 | Structure | `JwToolbar`, `JwTabRow` + `JwTab`, `JwSplitPane`, `JwPanel`, `JwSectionHeader`, `JwStatusLine`, `JwDialog`, `JwHorizontalDivider` / `JwVerticalDivider` |
 | Rows and labels | `JwTable`, `JwListItem`, `JwTreeRow`, `JwKeyValueRow`, `JwCodeBlock`, `JwTag`, `JwCountBadge`, `JwStatusDot`, `JwBanner`, `JwEmptyState` |
 | Spacing and sizes | `JwSpacing`, `JwMetrics`, and each component's `Defaults` object |
+| Marking what an AI agent is operating | `Modifier.jwAiOperatingRingWhileOperated`, `Modifier.jwAiOperatingRing` |
 
 Every component is sized for a desktop tool window — 28dp controls, 13sp body text, 4dp corners —
 and takes its colors from the theme, so it follows the user's light/dark/custom choice without any
@@ -785,9 +841,13 @@ entirely.
 
 The download is cached under `~/.jetwhale/dev-host/<version>/` and reused. A released version is only
 fetched once; a `-SNAPSHOT` `hostVersion` is re-checked against the release asset's ETag on every
-launch, so you pick up a newer snapshot without clearing anything by hand. The supported matrix is
-macOS / Linux / Windows on `arm64` or `x64`; anything else fails with an explicit
-*Unsupported OS/architecture* message.
+launch, so you pick up a newer snapshot without clearing anything by hand.
+
+Releases carry host jars for **macOS on `arm64`, Linux on `x64` and Windows on `x64`**. On any other
+machine (an Intel Mac, Linux or Windows on `arm64`), the download fails with a message saying so:
+build the host from the JetWhale repository with `./gradlew :jetwhale-host:app:packageUberJarForCurrentOS`
+and pass the jar with `-PjetwhaleHostJar=<path>`. An OS or architecture outside macOS / Linux /
+Windows on `arm64` or `x64` fails earlier, with an explicit *Unsupported OS/architecture* message.
 
 ### Isolated sandbox environment
 

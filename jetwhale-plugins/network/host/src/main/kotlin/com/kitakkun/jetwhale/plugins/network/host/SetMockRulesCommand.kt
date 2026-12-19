@@ -22,9 +22,9 @@ internal class SetMockRulesCommand(
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
         val newRules = arguments[rules]
-        return when (val failure = syncMockRules(newRules)) {
+        return when (val failure = markingAiOperationOn(NetworkUiTarget.MockRuleList) { syncMockRules(newRules) }) {
             null -> appliedRules.result(MockRulesResult(rules = newRules))
-            else -> syncErrorResult(failure)
+            else -> changeNotAppliedResult(failure)
         }
     }
 }

@@ -11,6 +11,7 @@ plugins {
     alias(libs.plugins.jetwhalePlugin)
     alias(libs.plugins.jetwhaleHostLaunch)
     alias(libs.plugins.publish)
+    alias(libs.plugins.docsScreenshots)
 }
 
 kotlin {
@@ -35,15 +36,17 @@ dependencies {
     compileOnly(libs.material3)
     compileOnly(libs.kotlinxSerializationJson)
     compileOnly(libs.androidxAnnotation)
-    // okhttp speaks the emulator's gRPC screen stream (plain HTTP/2 with prior knowledge), and its
-    // two messages are encoded by hand rather than pulling in grpc-java. H.264 is decoded by the
-    // ffmpeg installed on the machine.
+    // okhttp speaks the emulator's gRPC endpoint as plain HTTP/2 with prior knowledge; the few
+    // messages are encoded by hand rather than pulling in grpc-java. H.264 is decoded by the ffmpeg
+    // installed on the machine.
     implementation(libs.okhttp)
+    implementation(projects.jetwhalePlugins.iosXctestRunner.client)
     "previewImplementation"(projects.jetwhaleHostUi)
     "previewImplementation"(compose.desktop.currentOs)
     "previewImplementation"(libs.jetbrainsComposePreview)
     testImplementation(projects.jetwhaleHostSdk)
     testImplementation(projects.jetwhaleHostUi)
+    testImplementation(projects.tools.docsScreenshots)
     testImplementation(libs.kotlinTest)
     testImplementation(libs.okhttpMockwebserver)
     testImplementation(libs.kotlinxSerializationJson)
@@ -55,6 +58,10 @@ dependencies {
 
 tasks.named("check") {
     dependsOn("compilePreviewKotlin")
+}
+
+tasks.processResources {
+    from("src/main/swift") { into("com/kitakkun/jetwhale/plugins/mirror/host") }
 }
 
 configure<KotrailExtension> {

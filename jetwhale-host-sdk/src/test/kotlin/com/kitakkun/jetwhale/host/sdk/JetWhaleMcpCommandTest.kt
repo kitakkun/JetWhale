@@ -1,10 +1,11 @@
-@file:OptIn(ExperimentalJetWhaleApi::class, ExperimentalSerializationApi::class)
+@file:OptIn(ExperimentalJetWhaleApi::class, ExperimentalSerializationApi::class, InternalJetWhaleHostApi::class)
 
 package com.kitakkun.jetwhale.host.sdk
 
 import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.annotations.McpDescription
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
@@ -48,132 +49,41 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-@Serializable
-private data class Measurement(
-    @McpDescription("Width in pixels.")
-    val widthPx: Int,
-    val heightPx: Int,
-    val label: String = "",
-)
-
-@Serializable
-private data class Answer(val detail: String?)
-
-private val noArguments = JetWhaleMcpArguments(JsonObject(emptyMap()))
-
-private class MeasureCommand(json: Json) : JetWhaleMcpCommand(json) {
-    override val name = "test.measure"
-    override val description = "answers with a measurement"
-    private val measurement = serializableOutput<Measurement>()
-    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = measurement.result(Measurement(widthPx = 120, heightPx = 40))
-}
-
-private class AnswerCommand(json: Json) : JetWhaleMcpCommand(json) {
-    override val name = "test.answer"
-    override val description = "answers with a possibly null detail"
-    private val answer = serializableOutput<Answer>()
-    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = answer.result(Answer(detail = null))
-}
-
-private object ArrayAnswerSerializer : KSerializer<Answer> {
-    private val wire = ListSerializer(String.serializer())
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("ArrayAnswer") { element<String>("detail") }
-    override fun serialize(encoder: Encoder, value: Answer) = encoder.encodeSerializableValue(wire, listOf(value.detail.orEmpty()))
-    override fun deserialize(decoder: Decoder): Answer = Answer(decoder.decodeSerializableValue(wire).single())
-}
-
-@Serializable
-private data class Inner(val value: String)
-
-@Serializable
-private data class Outer(val inner: Inner, val note: String?)
-
-private class Stamp(val epochSeconds: Long)
-
-private object StampAsStringSerializer : KSerializer<Stamp> {
-    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("test.Stamp", PrimitiveKind.STRING)
-    override fun serialize(encoder: Encoder, value: Stamp) = encoder.encodeString(value.epochSeconds.toString())
-    override fun deserialize(decoder: Decoder): Stamp = Stamp(decoder.decodeString().toLong())
-}
-
-@Serializable
-private sealed interface Outcome {
-    @Serializable
-    data class Ok(val value: Int) : Outcome
-
-    @Serializable
-    data class Partial(val value: Int, val note: String? = null) : Outcome
-}
-
-@Serializable
-private data class Report(
-    @Contextual val at: Stamp,
-    val payload: JsonObject,
-    val anything: JsonElement,
-    val scalar: JsonPrimitive,
-    val nothing: JsonNull,
-    val inner: Inner?,
-    val outcome: Outcome,
-)
-
-private class ReportCommand(json: Json) : JetWhaleMcpCommand(json) {
-    override val name = "test.report"
-    override val description = "answers with a report"
-    private val report = serializableOutput<Report>()
-    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = report.result(
-        Report(
-            at = Stamp(epochSeconds = 5),
-            payload = buildJsonObject { put("count", 1) },
-            anything = buildJsonArray {
-                add(1)
-                add("two")
-            },
-            scalar = JsonPrimitive(3),
-            nothing = JsonNull,
-            inner = Inner(value = "x"),
-            outcome = Outcome.Ok(value = 1),
-        ),
-    )
-}
-
-@JvmInline
-@Serializable
-private value class Code(val value: String)
-
-private enum class Phase { Started }
-
-private interface Tag
-
-@Serializable
-private data class NamedTag(val name: String) : Tag
-
-@Serializable
-private data class Ledger(
-    val outcome: Outcome,
-    val tag: Tag,
-    val byInner: Map<Inner, Int>,
-    val byCode: Map<Code, Int>,
-    val byStamp: Map<@Contextual Stamp, Int>,
-    val byPhase: Map<Phase, Int>,
-)
-
-private class LedgerCommand(json: Json) : JetWhaleMcpCommand(json) {
-    override val name = "test.ledger"
-    override val description = "answers with a ledger"
-    private val ledger = serializableOutput<Ledger>()
-    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = ledger.result(
-        Ledger(
-            outcome = Outcome.Ok(value = 1),
-            tag = NamedTag(name = "a"),
-            byInner = mapOf(Inner(value = "x") to 1),
-            byCode = mapOf(Code("c") to 2),
-            byStamp = mapOf(Stamp(epochSeconds = 5) to 3),
-            byPhase = mapOf(Phase.Started to 4),
-        ),
-    )
-}
-
 class JetWhaleMcpCommandTest {
+    @Test
+    fun `a marked block outside the host runs its work and returns the work's result`() = runBlocking {
+        val command = MarkingCommand(work = { "done" })
+
+        assertEquals(JetWhaleMcpResult.text("done"), command.run(noArguments))
+    }
+
+    @Test
+    fun `a marked block reports its targets as started before its work and as ended after it`() = runBlocking {
+        val reporter = RecordingReporter()
+        val command = MarkingCommand(
+            work = {
+                reporter.reports.add("work")
+                "done"
+            },
+        )
+
+        withContext(reporter) { command.run(noArguments) }
+
+        assertEquals(listOf("started [Screen, Button(id=home)]", "work", "ended [Screen, Button(id=home)]"), reporter.reports)
+    }
+
+    @Test
+    fun `a marked block reports its targets as ended when its work throws`() = runBlocking {
+        val reporter = RecordingReporter()
+        val command = MarkingCommand(work = { throw JetWhaleMcpArgumentException("no such button") })
+
+        assertFailsWith<JetWhaleMcpArgumentException> {
+            withContext(reporter) { command.run(noArguments) }
+        }
+
+        assertEquals(listOf("started [Screen, Button(id=home)]", "ended [Screen, Button(id=home)]"), reporter.reports)
+    }
+
     @Test
     fun `a declared output advertises its properties and the ones without a default as required`() {
         val schema = assertNotNull(MeasureCommand(DefaultArgumentJson).toDescriptor().outputSchema)
@@ -208,8 +118,8 @@ class JetWhaleMcpCommandTest {
 
     @Test
     fun `the command's format names the output's properties`() {
-        val snakeCase = Json(from = DefaultArgumentJson) { namingStrategy = JsonNamingStrategy.SnakeCase }
-        val command = MeasureCommand(snakeCase)
+        val snakeCaseJson = Json(from = DefaultArgumentJson) { namingStrategy = JsonNamingStrategy.SnakeCase }
+        val command = MeasureCommand(snakeCaseJson)
 
         assertEquals(listOf("width_px", "height_px", "label"), (assertNotNull(command.toDescriptor().outputSchema).getValue("properties") as JsonObject).keys.toList())
         assertEquals(setOf("width_px", "height_px"), assertNotNull(runBlocking { command.run(noArguments) }.structuredContent).keys)
@@ -426,7 +336,7 @@ class JetWhaleMcpCommandTest {
     }
 
     private fun assertConforms(value: JsonElement, schema: JsonObject) {
-        val violations = violations(value, schema, path = "$")
+        val violations = findSchemaViolations(value, schema, path = "$")
         assertTrue(violations.isEmpty(), "$value does not conform to $schema: $violations")
     }
 
@@ -434,34 +344,34 @@ class JetWhaleMcpCommandTest {
      * Checks [value] against the part of JSON Schema the walker emits. A keyword outside that part
      * is reported rather than skipped, so a schema passes only when every constraint in it was checked.
      */
-    private fun violations(value: JsonElement, schema: JsonObject, path: String): List<String> {
+    private fun findSchemaViolations(value: JsonElement, schema: JsonObject, path: String): List<String> {
         val unknownKeywords = schema.keys - setOf("type", "properties", "required", "additionalProperties", "items", "enum", "const", "oneOf", "anyOf", "description")
         if (unknownKeywords.isNotEmpty()) return listOf("$path: unchecked keywords $unknownKeywords")
-        val problems = mutableListOf<String>()
+        val violations = mutableListOf<String>()
         schema["type"]?.let { type ->
             val allowed = (type as? JsonArray)?.map { it.jsonPrimitive.content } ?: listOf(type.jsonPrimitive.content)
-            if (allowed.none { value.hasJsonSchemaType(it) }) problems += "$path: $value is none of $allowed"
+            if (allowed.none { value.hasJsonSchemaType(it) }) violations += "$path: $value is none of $allowed"
         }
-        schema["enum"]?.let { if (value !in it.jsonArray) problems += "$path: $value is not in $it" }
-        schema["const"]?.let { if (value != it) problems += "$path: $value is not $it" }
+        schema["enum"]?.let { if (value !in it.jsonArray) violations += "$path: $value is not in $it" }
+        schema["const"]?.let { if (value != it) violations += "$path: $value is not $it" }
         schema["oneOf"]?.let { variants ->
-            val matching = variants.jsonArray.count { violations(value, it.jsonObject, path).isEmpty() }
-            if (matching != 1) problems += "$path: $value matches $matching oneOf variants instead of one"
+            val matching = variants.jsonArray.count { findSchemaViolations(value, it.jsonObject, path).isEmpty() }
+            if (matching != 1) violations += "$path: $value matches $matching oneOf variants instead of one"
         }
         schema["anyOf"]?.let { variants ->
-            if (variants.jsonArray.none { violations(value, it.jsonObject, path).isEmpty() }) problems += "$path: $value matches no anyOf variant"
+            if (variants.jsonArray.none { findSchemaViolations(value, it.jsonObject, path).isEmpty() }) violations += "$path: $value matches no anyOf variant"
         }
         if (value is JsonObject) {
-            schema["required"]?.jsonArray?.map { it.jsonPrimitive.content }?.filterNot(value::containsKey)?.forEach { problems += "$path: $it is missing" }
-            for ((key, item) in value) {
-                val itemSchema = schema["properties"]?.jsonObject?.get(key) ?: schema["additionalProperties"] ?: continue
-                problems += violations(item, itemSchema.jsonObject, "$path.$key")
+            schema["required"]?.jsonArray?.map { it.jsonPrimitive.content }?.filterNot(value::containsKey)?.forEach { violations += "$path: $it is missing" }
+            for ((key, propertyValue) in value) {
+                val propertySchema = schema["properties"]?.jsonObject?.get(key) ?: schema["additionalProperties"] ?: continue
+                violations += findSchemaViolations(propertyValue, propertySchema.jsonObject, "$path.$key")
             }
         }
         if (value is JsonArray) {
-            schema["items"]?.let { items -> value.forEachIndexed { index, item -> problems += violations(item, items.jsonObject, "$path[$index]") } }
+            schema["items"]?.let { items -> value.forEachIndexed { index, item -> violations += findSchemaViolations(item, items.jsonObject, "$path[$index]") } }
         }
-        return problems
+        return violations
     }
 
     private fun JsonElement.hasJsonSchemaType(type: String): Boolean = when (type) {
@@ -473,5 +383,155 @@ class JetWhaleMcpCommandTest {
         "integer" -> this is JsonPrimitive && !isString && longOrNull != null
         "number" -> this is JsonPrimitive && !isString && doubleOrNull != null
         else -> error("unknown JSON Schema type $type")
+    }
+
+    @Serializable
+    private data class Measurement(
+        @McpDescription("Width in pixels.")
+        val widthPx: Int,
+        val heightPx: Int,
+        val label: String = "",
+    )
+
+    @Serializable
+    private data class Answer(val detail: String?)
+
+    private val noArguments = JetWhaleMcpArguments(JsonObject(emptyMap()))
+
+    private class MeasureCommand(json: Json) : JetWhaleMcpCommand(json) {
+        override val name = "test.measure"
+        override val description = "answers with a measurement"
+        private val measurement = serializableOutput<Measurement>()
+        override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = measurement.result(Measurement(widthPx = 120, heightPx = 40))
+    }
+
+    private class AnswerCommand(json: Json) : JetWhaleMcpCommand(json) {
+        override val name = "test.answer"
+        override val description = "answers with a possibly null detail"
+        private val answer = serializableOutput<Answer>()
+        override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = answer.result(Answer(detail = null))
+    }
+
+    private object ArrayAnswerSerializer : KSerializer<Answer> {
+        private val stringListSerializer = ListSerializer(String.serializer())
+        override val descriptor: SerialDescriptor = buildClassSerialDescriptor("ArrayAnswer") { element<String>("detail") }
+        override fun serialize(encoder: Encoder, value: Answer) = encoder.encodeSerializableValue(stringListSerializer, listOf(value.detail.orEmpty()))
+        override fun deserialize(decoder: Decoder): Answer = Answer(decoder.decodeSerializableValue(stringListSerializer).single())
+    }
+
+    @Serializable
+    private data class Inner(val value: String)
+
+    @Serializable
+    private data class Outer(val inner: Inner, val note: String?)
+
+    private class Stamp(val epochSeconds: Long)
+
+    private object StampAsStringSerializer : KSerializer<Stamp> {
+        override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("test.Stamp", PrimitiveKind.STRING)
+        override fun serialize(encoder: Encoder, value: Stamp) = encoder.encodeString(value.epochSeconds.toString())
+        override fun deserialize(decoder: Decoder): Stamp = Stamp(decoder.decodeString().toLong())
+    }
+
+    @Serializable
+    private sealed interface Outcome {
+        @Serializable
+        data class Ok(val value: Int) : Outcome
+
+        @Serializable
+        data class Partial(val value: Int, val note: String? = null) : Outcome
+    }
+
+    @Serializable
+    private data class Report(
+        @Contextual val at: Stamp,
+        val payload: JsonObject,
+        val anything: JsonElement,
+        val scalar: JsonPrimitive,
+        val nothing: JsonNull,
+        val inner: Inner?,
+        val outcome: Outcome,
+    )
+
+    private class ReportCommand(json: Json) : JetWhaleMcpCommand(json) {
+        override val name = "test.report"
+        override val description = "answers with a report"
+        private val report = serializableOutput<Report>()
+        override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = report.result(
+            Report(
+                at = Stamp(epochSeconds = 5),
+                payload = buildJsonObject { put("count", 1) },
+                anything = buildJsonArray {
+                    add(1)
+                    add("two")
+                },
+                scalar = JsonPrimitive(3),
+                nothing = JsonNull,
+                inner = Inner(value = "x"),
+                outcome = Outcome.Ok(value = 1),
+            ),
+        )
+    }
+
+    @JvmInline
+    @Serializable
+    private value class Code(val value: String)
+
+    private enum class Phase { Started }
+
+    private interface Tag
+
+    @Serializable
+    private data class NamedTag(val name: String) : Tag
+
+    @Serializable
+    private data class Ledger(
+        val outcome: Outcome,
+        val tag: Tag,
+        val byInner: Map<Inner, Int>,
+        val byCode: Map<Code, Int>,
+        val byStamp: Map<@Contextual Stamp, Int>,
+        val byPhase: Map<Phase, Int>,
+    )
+
+    private class LedgerCommand(json: Json) : JetWhaleMcpCommand(json) {
+        override val name = "test.ledger"
+        override val description = "answers with a ledger"
+        private val ledger = serializableOutput<Ledger>()
+        override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = ledger.result(
+            Ledger(
+                outcome = Outcome.Ok(value = 1),
+                tag = NamedTag(name = "a"),
+                byInner = mapOf(Inner(value = "x") to 1),
+                byCode = mapOf(Code("c") to 2),
+                byStamp = mapOf(Stamp(epochSeconds = 5) to 3),
+                byPhase = mapOf(Phase.Started to 4),
+            ),
+        )
+    }
+
+    private sealed interface TestUiTarget {
+        data object Screen : TestUiTarget
+
+        data class Button(val id: String) : TestUiTarget
+    }
+
+    private class MarkingCommand(private val work: suspend () -> String) : JetWhaleMcpTextCommand() {
+        override val name = "com.example.mark"
+        override val description = "Marks the screen and a button while it works."
+
+        override suspend fun executeText(arguments: JetWhaleMcpArguments): String = markingAiOperationOn(TestUiTarget.Screen, TestUiTarget.Button("home")) { work() }
+    }
+
+    private class RecordingReporter : AiOperatedUiTargetsReporter() {
+        val reports = mutableListOf<String>()
+
+        override fun reportOperationStarted(targets: Set<Any>) {
+            reports.add("started $targets")
+        }
+
+        override fun reportOperationEnded(targets: Set<Any>) {
+            reports.add("ended $targets")
+        }
     }
 }

@@ -18,7 +18,6 @@ import kotlinx.serialization.descriptors.getContextualDescriptor
 import kotlinx.serialization.descriptors.nonNullOriginal
 import kotlinx.serialization.json.ClassDiscriminatorMode
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonClassDiscriminator
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNamingStrategy
@@ -91,7 +90,7 @@ private class SchemaContext(
 )
 
 private fun SerialDescriptor.buildSchema(context: SchemaContext, enclosingTypes: MutableSet<String>): JsonObject {
-    // A nullable descriptor's serial name ends in "?", but Json writes the non-null type's name, a
+    // A nullable descriptor's serial name ends in "?", but Json writes the non-null type's name,
     // class discriminator included.
     val schema = nonNullOriginal.nonNullSchema(context, enclosingTypes)
     return if (isNullable) schema.allowingNull() else schema
@@ -100,16 +99,16 @@ private fun SerialDescriptor.buildSchema(context: SchemaContext, enclosingTypes:
 private fun SerialDescriptor.nonNullSchema(context: SchemaContext, enclosingTypes: MutableSet<String>): JsonObject {
     // A value class is transparent on the wire: it encodes as its single underlying element.
     if (isInline) return getElementDescriptor(0).buildSchema(context, enclosingTypes)
-    if (serialName in UNCONSTRAINED_JSON_ELEMENTS) return ANY_VALUE
+    if (serialName in UNCONSTRAINED_JSON_ELEMENT_SERIAL_NAMES) return ANY_VALUE_SCHEMA
 
     val schema = when (kind) {
-        is PrimitiveKind.STRING, is PrimitiveKind.CHAR -> typeOnly("string")
+        is PrimitiveKind.STRING, is PrimitiveKind.CHAR -> typeOnlySchema("string")
 
-        is PrimitiveKind.BYTE, is PrimitiveKind.SHORT, is PrimitiveKind.INT, is PrimitiveKind.LONG -> typeOnly("integer")
+        is PrimitiveKind.BYTE, is PrimitiveKind.SHORT, is PrimitiveKind.INT, is PrimitiveKind.LONG -> typeOnlySchema("integer")
 
-        is PrimitiveKind.FLOAT, is PrimitiveKind.DOUBLE -> typeOnly("number")
+        is PrimitiveKind.FLOAT, is PrimitiveKind.DOUBLE -> typeOnlySchema("number")
 
-        is PrimitiveKind.BOOLEAN -> typeOnly("boolean")
+        is PrimitiveKind.BOOLEAN -> typeOnlySchema("boolean")
 
         is SerialKind.ENUM -> buildJsonObject {
             put("type", "string")
@@ -123,13 +122,13 @@ private fun SerialDescriptor.nonNullSchema(context: SchemaContext, enclosingType
 
         // Element 0 is the key descriptor, element 1 the value descriptor.
         is StructureKind.MAP -> {
-            // A contextual key's provider that needs type arguments throws when asked without them,
+            // A contextual key provider that needs type arguments throws when asked without them,
             // and Json asks the same way, so it cannot read or write such a map at all.
             val keyKind = runCatching { getElementDescriptor(0).carrierDescriptor(context.serializersModule).kind }.getOrNull()
             when {
-                keyKind == null -> ANY_VALUE
+                keyKind == null -> ANY_VALUE_SCHEMA
 
-                keyKind !is PrimitiveKind && keyKind != SerialKind.ENUM -> typeOnly("array")
+                keyKind !is PrimitiveKind && keyKind != SerialKind.ENUM -> typeOnlySchema("array")
 
                 else -> buildJsonObject {
                     put("type", "object")
@@ -145,9 +144,9 @@ private fun SerialDescriptor.nonNullSchema(context: SchemaContext, enclosingType
 
         is PolymorphicKind.SEALED -> guarded(enclosingTypes) { sealedSchema(context, enclosingTypes) }
 
-        is PolymorphicKind.OPEN -> typeOnly(if (context.writesPolymorphismAsArrays) "array" else "object")
+        is PolymorphicKind.OPEN -> typeOnlySchema(if (context.writesPolymorphismAsArrays) "array" else "object")
 
-        is SerialKind.CONTEXTUAL -> context.serializersModule.plainContextualDescriptor(this)?.buildSchema(context, enclosingTypes) ?: ANY_VALUE
+        is SerialKind.CONTEXTUAL -> context.serializersModule.plainContextualDescriptor(this)?.buildSchema(context, enclosingTypes) ?: ANY_VALUE_SCHEMA
     }
 
     val classDescription = annotations.mcpDescription() ?: return schema
@@ -165,17 +164,17 @@ private fun SerialDescriptor.carrierDescriptor(module: SerializersModule): Seria
 }
 
 /**
- * The descriptor of the serializer this module registers as is for [contextual]'s class. A class
+ * The descriptor of the serializer this module registers as is for [contextualDescriptor]'s class. A class
  * registered through a provider is left unresolved: the provider needs the serializers of the type
  * arguments, which a contextual descriptor does not carry.
  */
-private fun SerializersModule.plainContextualDescriptor(contextual: SerialDescriptor): SerialDescriptor? {
-    val contextualClass = contextual.capturedKClass ?: return null
-    var registered: SerialDescriptor? = null
+private fun SerializersModule.plainContextualDescriptor(contextualDescriptor: SerialDescriptor): SerialDescriptor? {
+    val contextualClass = contextualDescriptor.capturedKClass ?: return null
+    var registeredDescriptor: SerialDescriptor? = null
     dumpTo(
         object : SerializersModuleCollector {
             override fun <T : Any> contextual(kClass: KClass<T>, serializer: KSerializer<T>) {
-                if (kClass == contextualClass) registered = serializer.descriptor
+                if (kClass == contextualClass) registeredDescriptor = serializer.descriptor
             }
 
             override fun <T : Any> contextual(kClass: KClass<T>, provider: (typeArgumentsSerializers: List<KSerializer<*>>) -> KSerializer<*>) = Unit
@@ -187,11 +186,11 @@ private fun SerializersModule.plainContextualDescriptor(contextual: SerialDescri
             override fun <Base : Any> polymorphicDefaultDeserializer(baseClass: KClass<Base>, defaultDeserializerProvider: (className: String?) -> DeserializationStrategy<Base>?) = Unit
         },
     )
-    return registered
+    return registeredDescriptor
 }
 
 private inline fun SerialDescriptor.guarded(enclosingTypes: MutableSet<String>, build: () -> JsonObject): JsonObject {
-    if (!enclosingTypes.add(serialName)) return typeOnly("object")
+    if (!enclosingTypes.add(serialName)) return typeOnlySchema("object")
     try {
         return build()
     } finally {
@@ -228,8 +227,8 @@ private fun SerialDescriptor.classSchema(context: SchemaContext, enclosingTypes:
  * that serializer writes the subclass' own form even under array polymorphism.
  */
 private fun SerialDescriptor.sealedSchema(context: SchemaContext, enclosingTypes: MutableSet<String>): JsonObject {
-    if (elementsCount != 2 || getElementDescriptor(1).kind != SerialKind.CONTEXTUAL) return ANY_VALUE
-    if (context.writesPolymorphismAsArrays) return typeOnly("array")
+    if (elementsCount != 2 || getElementDescriptor(1).kind != SerialKind.CONTEXTUAL) return ANY_VALUE_SCHEMA
+    if (context.writesPolymorphismAsArrays) return typeOnlySchema("array")
     val discriminator = annotations.classDiscriminatorOr(context.classDiscriminator)
     val subclasses = getElementDescriptor(1)
     return buildJsonObject {
@@ -258,35 +257,6 @@ private fun SerialDescriptor.variantSchema(discriminator: String?, serialName: S
     return schema.withoutProperty(ownDiscriminator).withDiscriminator(discriminator, serialName)
 }
 
-private fun JsonObject.withoutProperty(name: String): JsonObject {
-    val properties = (this["properties"] as? JsonObject).orEmpty() - name
-    val required = (this["required"] as? JsonArray).orEmpty().filterNot { (it as JsonPrimitive).content == name }
-    return buildJsonObject {
-        for ((key, value) in this@withoutProperty) {
-            when (key) {
-                "properties" -> put(key, JsonObject(properties))
-                "required" -> if (required.isNotEmpty()) put(key, JsonArray(required))
-                else -> put(key, value)
-            }
-        }
-    }
-}
-
-private fun JsonObject.withDiscriminator(discriminator: String, serialName: String): JsonObject {
-    val properties = this["properties"] as? JsonObject ?: JsonObject(emptyMap())
-    val required = (this["required"] as? JsonArray).orEmpty().map { (it as JsonPrimitive).content }
-    val discriminatorSchema = buildJsonObject {
-        put("type", "string")
-        put("const", serialName)
-    }
-    return buildJsonObject {
-        put("type", "object")
-        put("properties", JsonObject(mapOf(discriminator to discriminatorSchema) + properties))
-        putJsonArray("required") { (listOf(discriminator) + required).forEach { add(it) } }
-        this@withDiscriminator["description"]?.let { put("description", it) }
-    }
-}
-
 private fun List<Annotation>.classDiscriminatorOr(default: String): String = filterIsInstance<JsonClassDiscriminator>().firstOrNull()?.discriminator ?: default
 
 private fun SerialDescriptor.elementSchema(index: Int, context: SchemaContext, enclosingTypes: MutableSet<String>): JsonObject {
@@ -302,37 +272,9 @@ private fun SchemaContext.jsonNameOf(descriptor: SerialDescriptor, index: Int): 
 
 private fun List<Annotation>.mcpDescription(): String? = filterIsInstance<McpDescription>().firstOrNull()?.value
 
-private fun JsonObject.withDescription(description: String): JsonObject = JsonObject(this + ("description" to JsonPrimitive(description)))
+private val ANY_VALUE_SCHEMA = JsonObject(emptyMap())
 
-/**
- * Widens a schema so that JSON `null` validates against it, in the form each shape supports: `type`
- * gains `"null"`, an `enum` gains the `null` entry, and a `oneOf` or `anyOf` gains a null variant.
- */
-private fun JsonObject.allowingNull(): JsonObject {
-    val type = this["type"]
-    val variantsKeyword = listOf("oneOf", "anyOf").firstOrNull { it in this }
-    return when {
-        type is JsonPrimitive -> JsonObject(
-            mapValues { (key, value) ->
-                when (key) {
-                    "type" -> JsonArray(listOf(type, JsonPrimitive("null")))
-                    "enum" -> JsonArray(value as JsonArray + JsonNull)
-                    else -> value
-                }
-            },
-        )
-
-        variantsKeyword != null -> JsonObject(this + (variantsKeyword to JsonArray(getValue(variantsKeyword) as JsonArray + typeOnly("null"))))
-
-        else -> this
-    }
-}
-
-private fun typeOnly(type: String): JsonObject = buildJsonObject { put("type", type) }
-
-private val ANY_VALUE = JsonObject(emptyMap())
-
-private val UNCONSTRAINED_JSON_ELEMENTS = setOf(
+private val UNCONSTRAINED_JSON_ELEMENT_SERIAL_NAMES = setOf(
     JsonElement.serializer().descriptor.serialName,
     JsonPrimitive.serializer().descriptor.serialName,
     JsonNull.serializer().descriptor.serialName,

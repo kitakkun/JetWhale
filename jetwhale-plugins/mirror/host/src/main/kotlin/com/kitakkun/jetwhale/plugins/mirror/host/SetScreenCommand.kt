@@ -19,13 +19,13 @@ internal class SetScreenCommand(
     private val deviceId by stringOrNull(DEVICE_ID_DESCRIPTION)
     private val on by boolean("true to turn the screen on, false to turn it off.")
 
-    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
-        val device = deviceOperation { mirror.resolve(arguments[deviceId]) }
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = markingAiOperationOn(MirrorUiTarget.ScreenPowerButton) {
+        val device = deviceOperation { mirror.resolve(arguments[deviceId]?.let(::MirrorDeviceId)) }
         val power = deviceOperation {
             if (arguments[on]) device.controller.wake() else device.controller.sleep()
             device.controller.screenPower()
         }
-        return JetWhaleMcpResult.json(
+        JetWhaleMcpResult.json(
             buildJsonObject {
                 put("screenOn", power.awake)
                 put("locked", power.locked)
