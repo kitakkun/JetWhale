@@ -2,6 +2,7 @@ package com.kitakkun.jetwhale.host.data.adb
 
 import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.host.data.util.AdbLocator
+import com.kitakkun.jetwhale.host.model.HostOs
 import com.kitakkun.jetwhale.host.sdk.JetWhaleAdbCommandException
 import com.kitakkun.jetwhale.host.sdk.JetWhaleAdbResult
 import com.kitakkun.jetwhale.host.sdk.JetWhaleAdbTimeoutException
@@ -16,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.junit.Assume.assumeFalse
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -291,6 +293,7 @@ class DefaultJetWhaleAdbTest {
     }
 
     private fun installFakeAdb() {
+        assumeFalse("the fake adb is a /bin/sh script, which Windows cannot launch", HostOs.current == HostOs.WINDOWS)
         File(bin, "adb").apply {
             writeText(
                 """
