@@ -98,6 +98,8 @@ app and register it in `startJetWhale { }`:
   views an AI agent writes in JSON over the topics the app answers and sends, with no new plugin
 - **[Storage Inspector](https://kitakkun.github.io/JetWhale/guide/storage-inspector)** — the app's
   files, caches and key-value stores, with previews and deletion
+- **[Coroutine Inspector](https://kitakkun.github.io/JetWhale/guide/coroutine-inspector)** — the
+  app's live coroutines, how long its dispatchers keep the main thread busy, and what its flows emit
 - **[Device Mirror](https://kitakkun.github.io/JetWhale/guide/device-mirror)** *(experimental)* — the
   live screens of Android devices and emulators, iOS simulators and iPhones, one at a time or in a
   grid, with screenshots and recordings per device; Android devices and simulators also take input.
