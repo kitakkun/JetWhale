@@ -44,9 +44,9 @@ class DefaultClientSessionNegotiationStrategyTest {
             contentConverter = KotlinxWebsocketSerializationConverter(json)
         }
         routing {
-            webSocket { acceptNegotiation(sessionId = "assigned-session") }
+            webSocket { acceptNegotiation(sessionId = "assigned-session", capabilityRequests = mutableListOf()) }
         }
-        val client = createClient { configureWebSocketClient(json) }
+        val client = createClient { installWebSocketsAndLogging(json) }
         val strategy = DefaultClientSessionNegotiationStrategy(plugins = emptyList(), appMetadata = JetWhaleAppMetadata(deviceName = "test-device"))
 
         repeat(2) { client.webSocket("/") { with(strategy) { negotiate() } } }
@@ -57,12 +57,29 @@ class DefaultClientSessionNegotiationStrategyTest {
         )
     }
 
-    private suspend fun WebSocketServerSession.acceptNegotiation(sessionId: String) {
+    @Test
+    fun `the capabilities exchange reports the app's platform, desktop on the JVM`() = testApplication {
+        install(WebSockets) {
+            contentConverter = KotlinxWebsocketSerializationConverter(json)
+        }
+        val capabilityRequests = CopyOnWriteArrayList<Map<String, String>>()
+        routing {
+            webSocket { acceptNegotiation(sessionId = "assigned-session", capabilityRequests = capabilityRequests) }
+        }
+        val client = createClient { installWebSocketsAndLogging(json) }
+        val strategy = DefaultClientSessionNegotiationStrategy(plugins = emptyList(), appMetadata = JetWhaleAppMetadata(deviceName = "test-device"))
+
+        client.webSocket("/") { with(strategy) { negotiate() } }
+
+        assertEquals(listOf(mapOf("platform" to "desktop")), capabilityRequests.toList())
+    }
+
+    private suspend fun WebSocketServerSession.acceptNegotiation(sessionId: String, capabilityRequests: MutableList<Map<String, String>>) {
         val version = receiveDeserialized<JetWhaleAgentNegotiationRequest.ProtocolVersion>().version
         sendSerialized(JetWhaleHostNegotiationResponse.ProtocolVersionResponse.Accept(version))
         receiveDeserialized<JetWhaleAgentNegotiationRequest.Session>()
         sendSerialized(JetWhaleHostNegotiationResponse.AcceptSession(sessionId))
-        receiveDeserialized<JetWhaleAgentNegotiationRequest.Capabilities>()
+        capabilityRequests += receiveDeserialized<JetWhaleAgentNegotiationRequest.Capabilities>().capabilities
         sendSerialized(JetWhaleHostNegotiationResponse.CapabilitiesResponse(capabilities = emptyMap()))
         receiveDeserialized<JetWhaleAgentNegotiationRequest.AvailablePlugins>()
         sendSerialized(JetWhaleHostNegotiationResponse.AvailablePluginsResponse(availablePlugins = emptyList(), incompatiblePlugins = emptyList()))

@@ -1,5 +1,8 @@
 package com.kitakkun.jetwhale.plugins.mirror.host
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Surface
@@ -20,8 +23,8 @@ import kotlin.test.assertTrue
 class CaptureLibraryTest {
     private val root: File = Files.createTempDirectory("mirror-captures").toFile()
     private val library = CaptureLibrary(root, ZoneOffset.UTC)
-    private val pixel = DeviceListing(id = "emulator-5554", name = "Pixel 9 / Pro", kind = DeviceKind.AndroidEmulator, osVersion = null)
-    private val iphone = DeviceListing(id = "00008110-0016", name = "iPhone 13", kind = DeviceKind.IosDevice, osVersion = "iOS 26.6.1")
+    private val pixel = DeviceListing(id = MirrorDeviceId("emulator-5554"), name = "Pixel 9 / Pro", kind = DeviceKind.AndroidEmulator, osVersion = null)
+    private val iphone = DeviceListing(id = MirrorDeviceId("00008110-0016"), name = "iPhone 13", kind = DeviceKind.IosDevice, osVersion = "iOS 26.6.1")
     private val noon = Instant.parse("2026-09-25T12:30:05Z")
 
     @AfterTest
@@ -33,13 +36,13 @@ class CaptureLibraryTest {
     fun `a capture goes under its device folder and the day it was taken`() {
         val file = library.newFile(pixel, CaptureKind.Screenshot, noon)
 
-        assertEquals("2026-09-25/123005-screenshot.png", file.relativeTo(library.deviceFolder(pixel)).path)
+        assertEquals("2026-09-25/123005-screenshot.png", file.relativeTo(library.deviceFolder(pixel)).invariantSeparatorsPath)
         assertTrue(library.deviceFolder(pixel).name.startsWith("Pixel-9-Pro-"))
     }
 
     @Test
     fun `two devices of one name get their own folders`() {
-        val twin = pixel.copy(id = "emulator-5556")
+        val twin = pixel.copy(id = MirrorDeviceId("emulator-5556"))
 
         assertNotEquals(library.deviceFolder(pixel), library.deviceFolder(twin))
     }
@@ -85,6 +88,15 @@ class CaptureLibraryTest {
         library.record(file, info)
 
         assertEquals(listOf(Capture(file, info)), library.list(deviceId = null, kind = null, sinceEpochMillis = null))
+    }
+
+    @Test
+    fun `a sidecar holds the device id as a plain JSON string`() {
+        val capture = save(pixel, CaptureKind.Screenshot, noon)
+
+        val sidecar = Json.parseToJsonElement(File("${capture.file.path}.json").readText()).jsonObject
+
+        assertEquals(JsonPrimitive("emulator-5554"), sidecar.getValue("deviceId"))
     }
 
     @Test
@@ -134,6 +146,7 @@ class CaptureLibraryTest {
 
     @Test
     fun `a sidecar that cannot be read is left out of the list instead of failing it`() {
+        assumePosixPermissions()
         val kept = save(pixel, CaptureKind.Screenshot, noon)
         val unreadable = save(pixel, CaptureKind.Screenshot, noon.plusSeconds(60))
         File("${unreadable.file.path}.json").setReadable(false)

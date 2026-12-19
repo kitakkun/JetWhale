@@ -32,6 +32,7 @@ class DefaultDebugSessionRepository : DebugSessionRepository {
         transportSecurity: SessionTransportSecurity,
         installedPlugins: List<JetWhalePluginInfo>,
         appMetadata: JetWhaleAppMetadata,
+        appPlatform: String?,
     ) {
         mutableDebugSessions.update { sessions ->
             sessions.toMutableMap().apply {
@@ -47,6 +48,7 @@ class DefaultDebugSessionRepository : DebugSessionRepository {
                         deviceId = appMetadata.deviceId,
                         deviceName = appMetadata.deviceName,
                         appIconPngBase64 = appMetadata.appIconPngBase64,
+                        appPlatform = appPlatform,
                     ),
                 )
             }.toPersistentMap()
