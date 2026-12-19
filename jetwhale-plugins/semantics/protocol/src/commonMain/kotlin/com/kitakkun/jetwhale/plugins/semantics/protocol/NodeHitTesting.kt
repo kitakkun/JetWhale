@@ -83,14 +83,21 @@ object NodeHitTesting {
  * Compose guarantees the order this relies on: its semantics children come from the layout's
  * z-sorted children, so `Modifier.zIndex` is already accounted for. An Android `ViewGroup` is
  * captured in child order instead, which is paint order until a view is raised by `elevation` or
- * `translationZ` — a raised sibling can therefore be missed as an obstruction.
+ * `translationZ` — a raised sibling can therefore be missed as an obstruction. HTML elements are
+ * captured in document order, which is paint order until CSS positioning or `z-index` raises one,
+ * with the same caveat.
+ *
+ * An HTML element's children are searched even where the element itself does not reach the point:
+ * a child laid out outside its parent's box, or inside a `display: contents` element with no box at
+ * all, still takes the tap, and each child's screen bounds already carry its ancestors' clipping.
  */
 private fun UiNode.topmostAt(screenX: Float, screenY: Float): UiNode? {
-    if (!isVisible || !boundsInScreen.contains(screenX, screenY)) return null
+    val reachesPoint = isVisible && boundsInScreen.contains(screenX, screenY)
+    if (!reachesPoint && this !is HtmlNode) return null
     for (index in children.indices.reversed()) {
         children[index].topmostAt(screenX, screenY)?.let { return it }
     }
-    return takeIf(UiNode::acceptsTouch)
+    return takeIf { reachesPoint && it.acceptsTouch }
 }
 
 private fun UiNode.resolveHits(rootId: String, winnerAt: (x: Float, y: Float) -> NodeHitTesting.TouchTarget): UiNode {
@@ -107,7 +114,7 @@ private fun UiNode.resolveHits(rootId: String, winnerAt: (x: Float, y: Float) ->
     val centerY = boundsInScreen.centerY
     return when (val winner = winnerAt(centerX, centerY)) {
         is NodeHitTesting.TouchTarget.Node -> {
-            val reached = winner.ref == self || (isScrollable && winner.ref == descendantWinnerAt(rootId, centerX, centerY))
+            val reached = winner.ref == self || ((isScrollable || this is HtmlNode) && winner.ref == descendantWinnerAt(rootId, centerX, centerY))
             withHits(
                 isHittable = reached,
                 obscuredBy = winner.ref.takeUnless { reached },
@@ -129,7 +136,9 @@ private fun UiNode.resolveHits(rootId: String, winnerAt: (x: Float, y: Float) ->
  * pointer events to every pointer-input node from the root down to the hit leaf, and an Android
  * `ViewGroup` sees them first in `onInterceptTouchEvent`. A drag that starts on a row still scrolls
  * the list around it, so a descendant taking the touch obstructs nothing. A click is different: a
- * clickable descendant consumes the tap and the ancestor's click never fires.
+ * clickable descendant consumes the tap and the ancestor's click never fires. Except in HTML, where
+ * a click bubbles from the element it lands on up through every ancestor, so an HTML element asks
+ * this too; a handler that stops the propagation is not in the capture.
  */
 private fun UiNode.descendantWinnerAt(rootId: String, screenX: Float, screenY: Float): NodeRef? = topmostAt(screenX, screenY)?.let { NodeRef(rootId, it.id) }
 
@@ -137,6 +146,7 @@ private fun UiNode.withHits(isHittable: Boolean, obscuredBy: NodeRef?, children:
     is ComposeNode -> copy(isHittable = isHittable, obscuredBy = obscuredBy, children = children)
     is ViewNode -> copy(isHittable = isHittable, obscuredBy = obscuredBy, children = children)
     is AppleNode -> copy(isHittable = isHittable, obscuredBy = obscuredBy, children = children)
+    is HtmlNode -> copy(isHittable = isHittable, obscuredBy = obscuredBy, children = children)
 }
 
 /**

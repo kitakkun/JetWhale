@@ -4,16 +4,11 @@ import com.kitakkun.jetwhale.plugins.semantics.protocol.ComposeRoot
 import com.kitakkun.jetwhale.plugins.semantics.protocol.HighlightResult
 import com.kitakkun.jetwhale.plugins.semantics.protocol.NodeAction
 import com.kitakkun.jetwhale.plugins.semantics.protocol.NodeActionResult
-import com.kitakkun.jetwhale.plugins.semantics.protocol.NodeBounds
 import com.kitakkun.jetwhale.plugins.semantics.protocol.NodeTreeCaptureOptions
 import com.kitakkun.jetwhale.plugins.semantics.protocol.PerformNodeAction
-import kotlinx.browser.document
-import kotlinx.browser.window
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
-import org.w3c.dom.ShadowRoot
 import kotlin.time.Duration
 
 /**
@@ -24,6 +19,9 @@ import kotlin.time.Duration
  * takes, and the root's density is `1`: a CSS pixel is what Compose for Web calls a dp. On screen
  * means in the browser's viewport.
  *
+ * The HTML elements the app embeds with `HtmlElementView` follow the Compose content as the root
+ * node's last children, read from [htmlInteropContainer] when the viewport has one.
+ *
  * Everything runs on the page's one thread, so no call hops anywhere.
  */
 internal class ComposeViewportNodeSource(
@@ -31,12 +29,13 @@ internal class ComposeViewportNodeSource(
     private val label: String,
     private val canvas: HTMLElement,
     accessibilityRoot: HTMLElement,
+    private val htmlInteropContainer: HtmlInteropContainer?,
 ) : RegistryAwareNodeSource,
     NodeHighlightSource {
     private val accessibilityDom = AccessibilityDom(accessibilityRoot)
     private val elementIds = AccessibilityElementIds(accessibilityDom)
     private val changeWatcher = AccessibilityDomChangeWatcher(accessibilityDom)
-    private val highlightOverlay = NodeHighlightOverlay(accessibilityDom)
+    private val highlightOverlay = NodeHighlightOverlay(accessibilityDom, htmlInteropContainer)
     private val canvasPointerInput = CanvasPointerInput(canvas, accessibilityDom, changeWatcher)
     private val fieldTextInput = FieldTextInput(accessibilityDom, changeWatcher)
     private val actionMutex = Mutex()
@@ -61,13 +60,15 @@ internal class ComposeViewportNodeSource(
             elementIds = elementIds,
             canvasPlacement = canvasPlacement,
         )
+        val rootNode = accessibilityDom.semanticsRootElement?.let { capture.composeNodeOf(it, depth = 0) }
+        val embeddedHtmlNodes = htmlInteropContainer?.htmlNodes(options = options, depth = 1, canvasPlacement = canvasPlacement).orEmpty()
         return ComposeRoot(
             rootId = sourceId,
             label = label,
             density = 1f,
             windowOffsetX = canvasPlacement.left,
             windowOffsetY = canvasPlacement.top,
-            node = accessibilityDom.semanticsRootElement?.let { capture.composeNodeOf(it, depth = 0) },
+            node = rootNode?.copy(children = rootNode.children + embeddedHtmlNodes),
         )
     }
 
@@ -76,6 +77,12 @@ internal class ComposeViewportNodeSource(
      * holds them across suspensions, as a long click holds the button down.
      */
     override suspend fun performAction(request: PerformNodeAction): NodeActionResult = actionMutex.withLock {
+        if (request.nodeId < 0 && htmlInteropContainer != null) {
+            if (!accessibilityDom.isConnected) return NodeActionResult(performed = false, message = VIEWPORT_GONE)
+            val result = htmlInteropContainer.performAction(request)
+            if (result.performed) changeWatcher.expectChangeFromAction()
+            return result
+        }
         // A node keeps its old place in the DOM until Compose writes it again, and until an earlier
         // scroll ends Compose hands every wheel event to the scrollable it moved.
         if (request.action in ACTIONS_AIMED_BY_NODE_BOUNDS) changeWatcher.awaitSettled()
@@ -144,6 +151,10 @@ internal class ComposeViewportNodeSource(
 
     /** Where node [nodeId] is now, visible exactly when a capture would report it visible. */
     private fun highlightedNodePositionOf(nodeId: Int): HighlightedNodePosition {
+        if (nodeId < 0 && htmlInteropContainer != null) {
+            val visibleBounds = htmlInteropContainer.visibleBoundsOf(nodeId, canvas) ?: return HighlightedNodePosition.Gone
+            return if (visibleBounds.isEmpty) HighlightedNodePosition.Invisible else HighlightedNodePosition.Visible(visibleBounds)
+        }
         val bounds = elementIds.elementOf(nodeId)?.let(accessibilityDom::boundsOf) ?: return HighlightedNodePosition.Gone
         return if (measureCanvasPlacement().boundsInScreenOf(bounds).isEmpty) HighlightedNodePosition.Invisible else HighlightedNodePosition.Visible(bounds)
     }
@@ -159,49 +170,5 @@ internal class ComposeViewportNodeSource(
  * center, and text goes to the input Compose places over it.
  */
 private val ACTIONS_AIMED_BY_NODE_BOUNDS: Set<NodeAction> = setOf(NodeAction.LongClick, NodeAction.ScrollBy, NodeAction.SetText, NodeAction.InsertText)
-
-/**
- * Where this element can be seen right now, in CSS pixels from the browser viewport's corner: the
- * browser viewport, cut down by every ancestor that clips its overflow, through the viewport's
- * shadow root and up the app's own elements. Empty while CSS hides the element.
- *
- * The walk stops below `<body>`: the document's own overflow is the browser viewport's, which a
- * `<body>` with `overflow: hidden` hands on to it rather than clipping itself.
- */
-private fun HTMLElement.clipBounds(): NodeBounds {
-    if (window.getComputedStyle(this).visibility != "visible") return NodeBounds(left = 0f, top = 0f, right = 0f, bottom = 0f)
-    var area = NodeBounds(left = 0f, top = 0f, right = window.innerWidth.toFloat(), bottom = window.innerHeight.toFloat())
-    var ancestor = parentElementOrShadowHost()
-    while (ancestor != null && ancestor != document.body && ancestor != document.documentElement) {
-        area = area.clippedByOverflowOf(ancestor)
-        ancestor = ancestor.parentElementOrShadowHost()
-    }
-    return area
-}
-
-/**
- * These bounds cut down to what [element] lets its overflow show, axis by axis: an axis whose
- * overflow is `visible` is not clipped, which `overflow: clip` allows on one axis alone. The clip is
- * the element's padding box, inside its borders and scrollbars.
- */
-private fun NodeBounds.clippedByOverflowOf(element: Element): NodeBounds {
-    val style = window.getComputedStyle(element)
-    val clipsX = style.getPropertyValue("overflow-x") != "visible"
-    val clipsY = style.getPropertyValue("overflow-y") != "visible"
-    if (!clipsX && !clipsY) return this
-    val rect = element.getBoundingClientRect()
-    val paddingBoxLeft = (rect.left + element.clientLeft).toFloat()
-    val paddingBoxTop = (rect.top + element.clientTop).toFloat()
-    return intersect(
-        NodeBounds(
-            left = if (clipsX) paddingBoxLeft else left,
-            top = if (clipsY) paddingBoxTop else top,
-            right = if (clipsX) paddingBoxLeft + element.clientWidth else right,
-            bottom = if (clipsY) paddingBoxTop + element.clientHeight else bottom,
-        ),
-    )
-}
-
-private fun Element.parentElementOrShadowHost(): Element? = parentElement ?: (parentNode as? ShadowRoot)?.host
 
 private const val VIEWPORT_GONE: String = "the viewport is no longer in the page"
