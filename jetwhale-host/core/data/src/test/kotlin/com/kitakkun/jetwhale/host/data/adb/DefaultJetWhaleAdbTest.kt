@@ -50,7 +50,7 @@ class DefaultJetWhaleAdbTest {
     )
 
     @AfterTest
-    fun cleanUp() {
+    fun deleteFolder() {
         folder.deleteRecursively()
     }
 
@@ -131,11 +131,11 @@ class DefaultJetWhaleAdbTest {
             }
         }
         reading.await()
-        val cancelled = TimeSource.Monotonic.markNow()
+        val cancelledAt = TimeSource.Monotonic.markNow()
 
         call.cancelAndJoin()
 
-        assertTrue(cancelled.elapsedNow() < 10.seconds)
+        assertTrue(cancelledAt.elapsedNow() < 10.seconds)
     }
 
     @Test

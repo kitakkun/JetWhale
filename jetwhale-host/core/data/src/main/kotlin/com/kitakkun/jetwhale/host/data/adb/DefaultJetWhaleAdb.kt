@@ -43,6 +43,8 @@ internal class DefaultJetWhaleAdb(private val locator: AdbLocator) : JetWhaleAdb
         } catch (e: Exception) {
             Result.failure(e)
         }
+        // A consumer that stops before the end leaves adb running, so waiting for its exit code
+        // would block until the deadline ends it.
         if (stdout.reachedEnd) {
             val exitCode = process.waitFor()
             if (exitCode != 0) {
@@ -66,11 +68,11 @@ internal class DefaultJetWhaleAdb(private val locator: AdbLocator) : JetWhaleAdb
             throw JetWhaleAdbUnavailableException("adb could not be launched from ${executable.path}: ${e.message}", e)
         }
         val timedOut = AtomicBoolean(false)
-        // A blocking read of adb's output ignores cancellation, so adb is ended from this
-        // coroutine. A coroutine cancelled before it is dispatched never runs its block, so this
-        // one starts undispatched to always reach its finally. It resumes on Default because the
-        // reads it ends can hold every IO thread.
-        val lifetime = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+        // A blocking read of adb's output ignores cancellation, so this coroutine ends adb. A
+        // coroutine cancelled before it is dispatched never runs its block, so it starts
+        // undispatched to always reach its finally. It resumes on Default because the reads it ends
+        // can hold every IO thread.
+        val adbWatchdog = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
             try {
                 delay(timeout)
                 timedOut.set(true)
@@ -101,7 +103,7 @@ internal class DefaultJetWhaleAdb(private val locator: AdbLocator) : JetWhaleAdb
             if (timedOut.get()) throw timeoutException(args, timeout, e)
             throw e
         } finally {
-            lifetime.cancel()
+            adbWatchdog.cancel()
         }
         ensureActive()
         if (timedOut.get()) throw timeoutException(args, timeout, null)
