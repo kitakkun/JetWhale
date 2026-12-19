@@ -14,9 +14,10 @@ does, carrying its label and its `OnClick` action.
 | Android | Compose, plus the Android `View`s around and inside the composition | One window; a dialog or popup is a root of its own | pixels (`"px"`) |
 | Desktop (JVM) | Compose, through the window's `SemanticsOwner`s | One composition; a dialog or popup is a root of its own | pixels |
 | iOS | The accessibility protocol, which UIKit, SwiftUI and Compose all publish into | One `UIWindow`; a sheet or alert stays inside the window that showed it | points (`"pt"`) |
+| Web (JS and Wasm) | The accessibility DOM Compose keeps in the page for screen readers, plus the HTML elements embedded with `HtmlElementView` | One `ComposeViewport` | CSS pixels (`"px"`) |
 
 Every node in the MCP JSON names its `unit`, and every root reports its own `windowOffset`. A node's
-`type` is `"compose"`, `"view"` or `"apple"`; all three fill the same fields — `text`,
+`type` is `"compose"`, `"view"`, `"apple"` or `"html"`; all four fill the same fields — `text`,
 `contentDescription`, `bounds`, `actions`, and the `enabled` / `clickable` / `editable` /
 `scrollable` flags — so a consumer that only reads the tree needs no special cases. Host and agent
 have to be built against the same protocol version: a node type the other side does not know fails
@@ -147,7 +148,141 @@ that has one:
 | `LongClick` | not available | | |
 
 A secure field's contents are never captured: a password field stays `isEditable` with no
-`editableText`, on Android as on iOS.
+`editableText`, on Android as on iOS, and in [HTML](#html-elements) on the web.
+
+## Web nodes
+
+Compose for Web hands out no `SemanticsOwner` either, so on JS and Wasm the capture reads what a
+`ComposeViewport` writes into the page for screen readers: the **accessibility DOM** in the
+viewport's shadow root, one element per node of the merged semantics tree, nested as the nodes are.
+Every viewport in the page is a root of its own. Its nodes are `"compose"` nodes, followed by the
+[HTML elements](#html-elements) the app embeds:
+
+```
+ComposeViewport <body>                    ← the root; one per ComposeViewport
+└─ node                                   ← the semantics tree's root node
+   ├─ node "Hello" · greeting             ← a Text, testTag and all
+   ├─ Button · desc="Send"                ← any clickable node reads as a Button
+   └─ input#email.field                   ← an HtmlElementView's element, after the Compose content
+```
+
+| | on the web |
+|---|---|
+| `id` | **non-negative**, assigned by the agent because the page carries no semantics id, and stable while the node stays composed |
+| `text` | the element's own text; a line break comes back as `\n` |
+| `contentDescription` | the element's `aria-label` |
+| `testTag` | the element's `id`, where Compose writes `Modifier.testTag` |
+| `role` | the ARIA role read back as a Compose role: `Button`, `Checkbox`, `Switch`, `RadioButton`, `Tab`, `Image` or `DropdownList`. Compose marks every clickable node `button`, so `Button` stands for any clickable one, a toggleable `Checkbox` included; `Checkbox`, `Switch`, `RadioButton` and `Tab` come back only for a node that sets the role and has no click |
+| `clickable` / `editable` | from the role and `contenteditable` |
+
+Coordinates are **CSS pixels**, the unit browser tools such as Playwright and the Chrome DevTools
+Protocol take, and the root's `density` is `1`: a CSS pixel is what Compose for Web calls a dp. A
+node's `bounds` are measured from the composition's corner, the root's `windowOffset` is where the
+canvas sits in the browser's viewport, and a node's screen bounds are clipped to that viewport and to
+any element around the canvas that clips it, and are empty while CSS hides the viewport: a node
+scrolled out of sight is neither visible nor hittable. `merged` has no effect: the page holds the merged tree
+only.
+
+That is all Compose 1.11 writes, so everything else reads as its default: as far as a capture can
+tell, no Compose node is disabled, focused, selected, toggled or scrollable. And:
+
+- **A field's content is not read.** Compose 1.11 writes a password field's text into the page in
+  plain text without marking the field as one, so the only way to capture no password is to capture
+  no field's content: a field is `editable`, with no `text` or `editableText`.
+- **A clickable heading or collection does not read as clickable.** Compose marks it `heading`,
+  `list` or `grid` instead of `button`, so a capture cannot tell. `Click` is still sent to such a
+  node, with a message saying it does nothing if the node has no `OnClick`.
+- **A `Dialog` or `Popup` takes the capture over.** Compose 1.11 writes only the newest layer into
+  the page: while a dialog is open the capture shows its content alone, and once it closes Compose
+  stops writing, so captures come back empty from then on.
+- **A `ComposeViewport` inside another component's shadow root is not found.** The probe looks
+  through the document, which a shadow root keeps its content out of.
+- **A viewport created with `isA11YEnabled = false` keeps no accessibility DOM.** It is registered
+  all the same, and its captures come back with a warning saying so.
+
+`performNodeAction` drives a node through what the page offers: the click listener Compose put on
+its element, and otherwise the input Compose reads from the canvas and from the field it focuses,
+which the agent synthesizes:
+
+| Action | On the web |
+|---|---|
+| `Click` | the listener Compose put on the element: that node's `OnClick` alone, not those of the clickable nodes around it. The listener does not check whether the node is enabled and the page does not say, so **`Click` runs a disabled node's `onClick`**, as a screen reader's activation would |
+| `LongClick` | the mouse's primary button pressed on the canvas at the node's center, held for 750 ms, past Compose's 500 ms, and released |
+| `ScrollBy` | the mouse wheel turned on the canvas at the node's center, by `scrollX` and `scrollY` CSS pixels, which Compose scrolls by as many dp. A scroll on both axes takes two turns: the horizontal one waits for Compose to write the DOM after the vertical one, and goes to the node's center as that left it |
+| `SetText` / `InsertText` | listed on every field. The agent clicks the field to focus it and types into the `<input>` or `<textarea>` Compose opens beside the canvas for the focused field, with a `beforeinput` event; `SetText` selects the whole input first, which reads nothing of it. A read-only or disabled field opens none, and after waiting up to 1.2 s for one the action comes back `performed: false` |
+| `BringIntoView` | not available: the page gives a node's bounds only as far as they show, which does not tell how far its containers would have to scroll. Scroll a container with `ScrollBy` and capture again |
+| any other | not available |
+
+The page does not say which nodes take a long click or scroll, so no node lists `OnLongClick` or
+reads `scrollable`, and `LongClick` and `ScrollBy` go to any node with an area, saying so in their
+`message`. Being pointer input, they reach whatever Compose draws at the node's center: the node, a
+child of it that handles the input itself, or a container around it, so `ScrollBy` on a list item
+scrolls the list. A node with `OnClick` alone takes a long press as a click. Unlike `Click`, they
+can land on a node drawn over the one asked for.
+
+Compose does not write the DOM as the semantics change: it waits until they have been still for
+100 ms, and while they keep changing it writes once a second. So a capture waits until the DOM has
+been still for 150 ms and, after an action, until Compose has written it again, for at most 1.2 s.
+`LongClick`, `ScrollBy`, `SetText` and `InsertText` wait the same way before they act, so the
+pointer or the text lands where the node is now rather than where the previous action left the DOM,
+and actions on one viewport run one at a time. A capture just after a change takes that much
+longer, an action that changes nothing makes the next capture wait the full 1.2 s, and a screen in
+constant motion is read as Compose last wrote it, up to a second old.
+
+The [highlight](/guide/compose-semantics-inspector#highlighting-on-the-device) is an element over the
+canvas in the viewport's shadow root, outside the accessibility DOM, so it never appears in a
+capture. It moves each time Compose rewrites its node, and goes then if the node is gone or a capture
+would report it not visible.
+
+### HTML elements
+
+An element the app embeds with `HtmlElementView` sits over the canvas, outside the accessibility
+DOM, and is reported as an `"html"` node with the elements inside it as its children. It is a child
+of the viewport's **root node**, after the Compose content, and not of the composable that hosts it:
+Compose gives an `HtmlElementView` no semantics node of its own on the web, and nothing in the page
+links the element to one. The elements follow one another in the order Compose stacks them, the
+last on top, which is also how they take a tap ahead of the canvas. The `div` Compose wraps each
+element in is left out.
+
+| | an HTML element |
+|---|---|
+| `id` | **negative**, assigned by the agent, and stable while the element stays in the page |
+| `tagName` | the tag in lower case, such as `input` |
+| `elementId` | the element's `id` attribute; a `testTag` query matches it |
+| `cssClasses` | the element's classes |
+| `attributes` | whichever of `type`, `name`, `href`, `role`, `placeholder`, `title` and `alt` it has; a `role` query matches `role` |
+| `text` | the element's own text, not its children's, with runs of whitespace read as one space |
+| `editableText` | what an `<input>` of a text type, a `<textarea>` or a `contenteditable` element holds |
+| `contentDescription` | `aria-label` |
+| `toggleableState` | a checkbox's or radio button's state, or `aria-checked` |
+| `enabled` / `focused` / `selected` | `:disabled`, the focused element, and `aria-selected` |
+| `clickable` | an interactive tag (a link, a button, a form control, `<label>`, `<summary>`), a clickable ARIA role, `contenteditable`, or an `onclick` handler |
+| `scrollable` | the element scrolls its overflow and has some to scroll |
+
+Bounds are CSS pixels like the rest of the viewport, and a node's screen bounds are clipped to what
+Compose shows of the element as well, so one scrolled partly out of a list reads as partly visible.
+
+- **A field's content is read, unless the page masks it.** An `<input type="password">`, and a
+  field drawn as discs through `-webkit-text-security`, stay `editable` with no `editableText`; any
+  other field's content is captured, as an Android `EditText`'s is. Compose fields are treated
+  differently because Compose does not mark its password fields in the page, as described above;
+  HTML does. A field's child elements are its content and are not reported as nodes of their own,
+  and neither are the shapes inside an `<svg>`.
+- **`Click` calls the element's `click()`.** It bubbles, so a handler a framework put on an ancestor
+  runs, and the element does what a click does: a checkbox toggles, a link is followed. A disabled
+  element is refused. A listener added with `addEventListener`, which is how most frameworks handle
+  clicks, cannot be seen from the page, so `Click` is advertised only where the element is clickable
+  by the table above, but it is sent to any element, with a note when the page shows no handler.
+- **`SetText` and `InsertText` type into a field.** The field takes focus, its content changes —
+  `InsertText` puts the text in at the cursor (in a `contenteditable` element, at the page's
+  selection when it lies inside), or at the end of a field that keeps none — and an `input` event
+  follows, then a `change` event on an `<input>` or `<textarea>`. The value is written through
+  `HTMLInputElement`'s or `HTMLTextAreaElement`'s own setter, so React's `onChange` sees it. A
+  disabled or read-only field is refused. Every other action comes back `performed: false`.
+- **The highlight covers the part of the element that shows**, and moves when anything under the
+  embedded elements changes or scrolls, as well as when Compose rewrites its own DOM.
+- **A capture is bounded**: at most 1,000 elements per viewport, and nothing deeper than 32 levels
+  in the tree.
 
 ## Reachability
 
@@ -171,9 +306,11 @@ window, the last-drawn node first, the way the platform dispatches a touch:
 | under a later sibling that takes touches | `hittable: false`, `obscuredBy` that sibling |
 | a clickable row whose center is its own button | `hittable: false`, `obscuredBy` that button: the tap is consumed there |
 | a list whose center is one of its own rows | `hittable: true`: a drag starting on the row still scrolls the list |
+| an HTML element whose center is an HTML element inside it | `hittable: true`: the click bubbles up to it |
 
-The last two differ because the gesture does: a tap stops at the deepest node that takes it, while a
-drag is seen by every scrollable on the way down. So `obscuredBy` on a scrollable only names
+The two before the last differ because the gesture does: a tap stops at the deepest node that takes
+it, while a drag is seen by every scrollable on the way down. In HTML a click goes on to every
+ancestor of the element it lands on, unless a handler stops it, which a capture cannot see. So `obscuredBy` on a scrollable only names
 something outside it, and a node that is both scrollable and clickable reads `hittable: true` when
 either gesture gets through.
 
@@ -203,7 +340,8 @@ match case-insensitively by substring unless `exact` is set; `resourceId` is alw
 because it is an identifier rather than a label. With no criteria it lists everything interactive on
 screen, a good way to answer "what can I do here?". Add `operableOnly: true` to narrow that to what
 the user could operate right now. An Android `View` node is marked `"kind": "View"` and carries its
-`viewClass` and `resourceId`.
+`viewClass` and `resourceId`; an HTML element is marked `"kind": "HTML"` and carries its `tagName`,
+`elementId`, `cssClasses` and `attributes`.
 
 ### `com.kitakkun.jetwhale.semantics.getNodeTree`
 
@@ -232,9 +370,10 @@ root compose-root-1f2e "MainActivity" unit=px density=2.0
 ```
 
 Each line starts with the node's role (a Compose node), its class (an Android View or an iOS node),
-or `node` when it has neither, then `#id`; with the root line's `rootId`, that is the pair
-`performNodeAction` takes. What follows is only what is present: the text in quotes, `desc=`,
-`input=` (a text field's content), `toggle=`, `tag=` / `resId=` / `axId=`, the surprising side of each
+its tag name (an HTML element), or `node` when it has none of these, then `#id`; with the root
+line's `rootId`, that is the pair `performNodeAction` takes. What follows is only what is present:
+the text in quotes, `desc=`, `input=` (a text field's content), `toggle=`, `tag=` / `resId=` /
+`axId=` / `elementId=`, an HTML element's `class=` and attributes, the surprising side of each
 flag in brackets (`[clickable]`, `[disabled]`, `[unhittable]`, …), `actions=` (the names
 `performNodeAction` accepts), and the `tap` point in the root's `unit`. Text is quoted as a JSON
 string, so a quote or a line break in it cannot break the line. Bounds are left out; ask for JSON
@@ -255,7 +394,10 @@ Invokes a node's own semantics action: `Click`, `LongClick`, `SetText`, `InsertT
 `ScrollBy`, `ScrollToIndex`, `RequestFocus`, `Dismiss`, `Expand`, `Collapse`, plus `BringIntoView`,
 which works on any node. Only what a node lists in `actions` can be invoked, except `BringIntoView`.
 On an Android `View` node it runs the [view's own equivalent](#android-view-nodes); on iOS, the
-[accessibility protocol's](#ios-nodes).
+[accessibility protocol's](#ios-nodes); on the web, the element's click or input the agent
+synthesizes on a Compose node, where `LongClick` and `ScrollBy` work on any node too (see
+[Web nodes](#web-nodes)), and `Click`, `SetText` and `InsertText` on an
+[HTML element](#html-elements).
 
 It needs no coordinates and cannot land on whatever moved into that spot meanwhile, so prefer it
 over `adb shell input tap`. It is also the more reliable route: on the emulator used for the
@@ -326,13 +468,14 @@ setViewAttribute(rootId: "android-window-1f2e", nodeId: -4, attributeId: "textCo
 
 ## Custom scenes and threading
 
-There is no probe on JS or Wasm: `ComposeViewport` builds its scene internally, as iOS does, and the
-browser has no accessibility tree the agent could read instead. Desktop was in the same position
-until Compose Multiplatform 1.10 exposed `ComposeWindow.semanticsOwners`. The capture and action
-layer is common code, so a probe is a small addition once an owner can be reached.
+On iOS and the web the probes read the platform's accessibility tree, because the iOS view controller
+and `ComposeViewport` build their scenes internally and hand out no owner. Desktop was in the same
+position until Compose Multiplatform 1.10 exposed `ComposeWindow.semanticsOwners`. The capture and
+action layer for an owner is common code, so a probe that reads one is a small addition once an
+owner can be reached.
 
-Until then, `registerSemanticsOwner` is the seam for any host you build yourself on top of
-`ComposeScene`, including `ImageComposeScene`, whose `semanticsOwners` *is* available there:
+`registerSemanticsOwner` is the seam for any host you build yourself on top of `ComposeScene`,
+including `ImageComposeScene`, whose `semanticsOwners` *is* available there:
 
 ```kotlin
 import com.kitakkun.jetwhale.plugins.semantics.agent.ComposeNodeSourceRegistry

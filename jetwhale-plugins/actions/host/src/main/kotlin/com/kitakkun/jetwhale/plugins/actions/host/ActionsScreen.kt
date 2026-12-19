@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -18,6 +19,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.host.sdk.rememberPersistent
 import com.kitakkun.jetwhale.host.ui.JwBanner
 import com.kitakkun.jetwhale.host.ui.JwButton
@@ -28,6 +30,7 @@ import com.kitakkun.jetwhale.host.ui.JwTab
 import com.kitakkun.jetwhale.host.ui.JwTabRow
 import com.kitakkun.jetwhale.host.ui.JwTone
 import com.kitakkun.jetwhale.host.ui.JwToolbar
+import com.kitakkun.jetwhale.host.ui.jwAiOperatingRingWhileOperated
 import com.kitakkun.jetwhale.host.ui.rememberJwSplitPaneState
 import com.kitakkun.jetwhale.plugins.actions.protocol.ActionCatalog
 import com.kitakkun.jetwhale.plugins.actions.protocol.ActionDescriptor
@@ -135,6 +138,7 @@ internal fun ActionsScreen(
     }
 }
 
+@OptIn(ExperimentalJetWhaleApi::class)
 @Composable
 private fun ActionsTabContent(
     catalog: ActionCatalog?,
@@ -170,6 +174,7 @@ private fun ActionsTabContent(
                 onQueryChange = onQueryChange,
                 onSelect = actions::select,
                 onTogglePin = onTogglePin,
+                modifier = Modifier.jwAiOperatingRingWhileOperated(ActionsUiTarget.ActionList, shape = RectangleShape),
             )
         },
         second = {

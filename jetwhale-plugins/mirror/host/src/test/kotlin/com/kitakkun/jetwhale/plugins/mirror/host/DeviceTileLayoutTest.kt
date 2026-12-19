@@ -76,11 +76,18 @@ class DeviceTileLayoutTest {
     fun `freshness reads in seconds, then minutes, and says when the screen is off`() {
         fun thumbnail(state: ThumbnailState) = DeviceThumbnail(image = null as ImageBitmap?, updatedAtMillis = 10_000L, state = state)
 
-        assertEquals("Updated just now", freshness(thumbnail(ThumbnailState.Live), nowMillis = 11_000L))
-        assertEquals("Updated 5 s ago", freshness(thumbnail(ThumbnailState.Live), nowMillis = 15_000L))
-        assertEquals("Updated 2 min ago", freshness(thumbnail(ThumbnailState.Live), nowMillis = 130_000L))
-        assertEquals("Screen off · last seen 5 s ago", freshness(thumbnail(ThumbnailState.ScreenOff), nowMillis = 15_000L))
-        assertEquals("Capturing…", freshness(DeviceThumbnail(image = null, updatedAtMillis = null, state = ThumbnailState.Loading), nowMillis = 0L))
+        assertEquals("Updated just now", freshness(thumbnail(ThumbnailState.Live), nowMillis = 11_000L, videoPaused = false))
+        assertEquals("Updated 5 s ago", freshness(thumbnail(ThumbnailState.Live), nowMillis = 15_000L, videoPaused = false))
+        assertEquals("Updated 2 min ago", freshness(thumbnail(ThumbnailState.Live), nowMillis = 130_000L, videoPaused = false))
+        assertEquals("Screen off · last seen 5 s ago", freshness(thumbnail(ThumbnailState.ScreenOff), nowMillis = 15_000L, videoPaused = false))
+        assertEquals("Capturing…", freshness(DeviceThumbnail(image = null, updatedAtMillis = null, state = ThumbnailState.Loading), nowMillis = 0L, videoPaused = false))
+    }
+
+    @Test
+    fun `a paused tile whose picture has no time says it is paused, not that it is capturing`() {
+        val thumbnailWithoutTime = DeviceThumbnail(image = null, updatedAtMillis = null, state = ThumbnailState.Live)
+
+        assertEquals("Video paused", freshness(thumbnailWithoutTime, nowMillis = 0L, videoPaused = true))
     }
 
     private fun assertFits(layout: DeviceTileLayout, width: Float, height: Float) {

@@ -22,7 +22,7 @@ import com.kitakkun.jetwhale.host.ui.JwTone
  * @property warningSuppressed the user asked not to be warned about the load again.
  */
 internal class GridRecordingState(
-    val recordingDeviceIds: Set<String>,
+    val recordingDeviceIds: Set<MirrorDeviceId>,
     val recordableDevices: List<DeviceListing>,
     val warningSuppressed: Boolean,
 )
