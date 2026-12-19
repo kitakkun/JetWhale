@@ -3,6 +3,7 @@ package com.kitakkun.jetwhale.plugins.semantics.agent
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
@@ -174,11 +175,32 @@ class CanvasPlacementTest {
     }
 
     @Test
+    fun `InsertText reaches an empty field whose caret sits on its left edge under a fractional scale`() = runTestInRealTime {
+        renderScaledViewport(scaleTransform = "scale(0.7)") {
+            val fieldState = rememberTextFieldState("")
+            Column {
+                Box(Modifier.size(17.dp, 7.dp))
+                Row {
+                    Box(Modifier.size(7.dp, 7.dp))
+                    BasicTextField(fieldState, Modifier.size(100.dp, 40.dp).testTag("field"))
+                }
+                BasicText("value=${fieldState.text}", Modifier.testTag("value"))
+            }
+        }
+        val field = captureOnceTaggedNodeWritten(testTag = "value").nodeWithTag("field")
+
+        val result = performNodeAction(PerformNodeAction(rootId = viewportSource().sourceId, nodeId = field.id, action = NodeAction.InsertText, text = "new"))
+
+        assertTrue(result.performed, result.message)
+        assertEquals("value=new", viewportSource().capture(NodeTreeCaptureOptions()).nodeWithTag("value").text)
+    }
+
+    @Test
     fun `an embedded element Compose clips keeps its bounds in the composition and shows on screen as far as the scaled clip`() = runTestInRealTime {
         val banner = (document.createElement("div") as HTMLElement).apply { id = "banner" }
         renderScaledViewport(scaleTransform = "scale(2)") { ClippedEmbeddedElement(banner) }
 
-        val node = captureOnceEmbeddedElementPlaced(banner).htmlNodeWithElementId("banner")
+        val node = captureOnceEmbeddedElementClipped(banner).htmlNodeWithElementId("banner")
 
         assertEquals(NodeBounds(left = 0f, top = 20f, right = 120f, bottom = 50f), node.bounds)
         assertEquals(NodeBounds(left = VIEWPORT_LEFT, top = VIEWPORT_TOP + 40f, right = VIEWPORT_LEFT + 240f, bottom = VIEWPORT_TOP + 60f), node.boundsInScreen)
@@ -188,7 +210,7 @@ class CanvasPlacementTest {
     fun `the highlight box covers what Compose shows of an embedded element in the scaled page`() = runTestInRealTime {
         val banner = (document.createElement("div") as HTMLElement).apply { id = "banner" }
         renderScaledViewport(scaleTransform = "scale(2)") { ClippedEmbeddedElement(banner) }
-        val node = captureOnceEmbeddedElementPlaced(banner).htmlNodeWithElementId("banner")
+        val node = captureOnceEmbeddedElementClipped(banner).htmlNodeWithElementId("banner")
 
         val highlightResult = highlightSource().highlight(nodeId = node.id, ttl = 30.seconds)
         val boxRect = highlightBoxRect()
@@ -229,14 +251,22 @@ class CanvasPlacementTest {
         return viewportSource().capture(NodeTreeCaptureOptions()) ?: fail("the viewport reported no root")
     }
 
-    /** Captures the viewport once Compose has written its accessibility DOM and shown the wrapper it keeps [element] in, which it hides until it has positioned it. */
-    private suspend fun captureOnceEmbeddedElementPlaced(element: HTMLElement): ComposeRoot {
+    /**
+     * Captures the viewport once Compose has written its accessibility DOM, shown the wrapper it keeps
+     * [element] in, which it hides until it has positioned it, and written the wrapper's clip, which
+     * may come in a later frame than the position.
+     */
+    private suspend fun captureOnceEmbeddedElementClipped(element: HTMLElement): ComposeRoot {
         val shadowRoot = awaitShadowRoot()
         withTimeoutOrNull(STEP_TIMEOUT) { awaitCondition(shadowRoot) { shadowRoot.querySelector("#cmp_a11y_root")?.firstElementChild != null } }
             ?: fail("Compose wrote no accessibility DOM")
         val container = scaledContainer ?: fail("no viewport is rendered")
-        withTimeoutOrNull(STEP_TIMEOUT) { awaitCondition(container) { (element.parentElement as? HTMLElement)?.style?.visibility == "visible" } }
-            ?: fail("Compose did not place the embedded element")
+        withTimeoutOrNull(STEP_TIMEOUT) {
+            awaitCondition(container) {
+                val wrapperStyle = (element.parentElement as? HTMLElement)?.style
+                wrapperStyle?.visibility == "visible" && wrapperStyle.getPropertyValue("clip-path").startsWith("inset(")
+            }
+        } ?: fail("Compose did not place and clip the embedded element: ${(element.parentElement as? HTMLElement)?.style?.cssText}")
         return viewportSource().capture(NodeTreeCaptureOptions()) ?: fail("the viewport reported no root")
     }
 
