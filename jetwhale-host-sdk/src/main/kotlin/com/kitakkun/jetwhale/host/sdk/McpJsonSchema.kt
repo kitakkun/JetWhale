@@ -90,7 +90,7 @@ private class SchemaContext(
 )
 
 private fun SerialDescriptor.buildSchema(context: SchemaContext, enclosingTypes: MutableSet<String>): JsonObject {
-    // A nullable descriptor's serial name ends in "?", but Json writes the non-null type's name, a
+    // A nullable descriptor's serial name ends in "?", but Json writes the non-null type's name,
     // class discriminator included.
     val schema = nonNullOriginal.nonNullSchema(context, enclosingTypes)
     return if (isNullable) schema.allowingNull() else schema
@@ -122,7 +122,7 @@ private fun SerialDescriptor.nonNullSchema(context: SchemaContext, enclosingType
 
         // Element 0 is the key descriptor, element 1 the value descriptor.
         is StructureKind.MAP -> {
-            // A contextual key's provider that needs type arguments throws when asked without them,
+            // A contextual key provider that needs type arguments throws when asked without them,
             // and Json asks the same way, so it cannot read or write such a map at all.
             val keyKind = runCatching { getElementDescriptor(0).carrierDescriptor(context.serializersModule).kind }.getOrNull()
             when {

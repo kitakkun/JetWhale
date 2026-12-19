@@ -190,8 +190,8 @@ internal class ListComponentsCommand(private val browser: CustomViewsBrowser) : 
                     }
                 }
             }
-            // Components other plugins contribute go here once the host has a registry for them; until
-            // then the field stays, empty.
+            // Components other plugins contribute go here once the host has a registry for them;
+            // until then the field stays, empty.
             putJsonArray("contributed") {}
         },
     )
