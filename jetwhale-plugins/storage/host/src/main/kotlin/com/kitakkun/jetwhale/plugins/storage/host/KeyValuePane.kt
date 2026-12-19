@@ -15,13 +15,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
+import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.host.ui.JwBanner
 import com.kitakkun.jetwhale.host.ui.JwButton
 import com.kitakkun.jetwhale.host.ui.JwColumnOverflow
 import com.kitakkun.jetwhale.host.ui.JwColumnWidth
 import com.kitakkun.jetwhale.host.ui.JwEmptyState
 import com.kitakkun.jetwhale.host.ui.JwListItem
+import com.kitakkun.jetwhale.host.ui.JwShapes
 import com.kitakkun.jetwhale.host.ui.JwSpacing
 import com.kitakkun.jetwhale.host.ui.JwSplitPane
 import com.kitakkun.jetwhale.host.ui.JwTable
@@ -29,6 +32,7 @@ import com.kitakkun.jetwhale.host.ui.JwTableColumn
 import com.kitakkun.jetwhale.host.ui.JwText
 import com.kitakkun.jetwhale.host.ui.JwTheme
 import com.kitakkun.jetwhale.host.ui.JwTone
+import com.kitakkun.jetwhale.host.ui.jwAiOperatingRingWhileOperated
 import com.kitakkun.jetwhale.host.ui.rememberJwSplitPaneState
 import com.kitakkun.jetwhale.plugins.storage.protocol.KeyValueEntry
 import com.kitakkun.jetwhale.plugins.storage.protocol.KeyValueStoreContent
@@ -48,6 +52,7 @@ private val KeyValueColumns: List<JwTableColumn<KeyValueEntry>> = listOf(
     JwTableColumn.text(header = "Value", width = JwColumnWidth.Weight(2f), overflow = JwColumnOverflow.Wrap, text = KeyValueEntry::value),
 )
 
+@OptIn(ExperimentalJetWhaleApi::class)
 @Composable
 internal fun KeyValuePane(
     stores: List<KeyValueStoreInfo>,
@@ -67,18 +72,23 @@ internal fun KeyValuePane(
         JwSplitPane(
             state = rememberJwSplitPaneState(STORE_LIST_FRACTION),
             first = {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize().jwAiOperatingRingWhileOperated(StorageUiTarget.StoreList, shape = RectangleShape)) {
                     items(stores, key = KeyValueStoreInfo::name) { store ->
                         JwListItem(
                             text = store.name,
                             selected = store.name == selectedStore,
                             onClick = { actions.selectStore(store.name) },
+                            modifier = Modifier.jwAiOperatingRingWhileOperated(StorageUiTarget.KeyValueStore(store.name), shape = JwShapes.small),
                         )
                     }
                 }
             },
             second = {
-                if (selectedStore != null) StoreEntries(storeName = selectedStore, content = content, actions = actions)
+                if (selectedStore != null) {
+                    Box(Modifier.fillMaxSize().jwAiOperatingRingWhileOperated(StorageUiTarget.KeyValueStore(selectedStore), shape = RectangleShape)) {
+                        StoreEntries(storeName = selectedStore, content = content, actions = actions)
+                    }
+                }
             },
         )
     }

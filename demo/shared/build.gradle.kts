@@ -56,12 +56,17 @@ kotlin {
             implementation(projects.jetwhalePlugins.semantics.agent)
             implementation(projects.jetwhalePlugins.storage.agent)
             implementation(projects.jetwhalePlugins.actions.agentCompose)
+            implementation(projects.jetwhalePlugins.customViews.agent)
             implementation(libs.ktorClientCio)
         }
 
         androidMain.dependencies {
             implementation(projects.jetwhalePlugins.network.agentOkhttp)
             implementation(libs.okhttp)
+        }
+
+        webMain.dependencies {
+            implementation(libs.kotlinxBrowser)
         }
     }
 
