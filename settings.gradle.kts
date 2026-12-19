@@ -105,6 +105,9 @@ include(":jetwhale-plugins:custom-views:agent")
 include(":jetwhale-plugins:custom-views:host")
 include(":jetwhale-plugins:mirror:host")
 include(":jetwhale-plugins:ios-xctest-runner:client")
+include(":jetwhale-plugins:permissions:protocol")
+include(":jetwhale-plugins:permissions:agent")
+include(":jetwhale-plugins:permissions:host")
 
 include(":test-annotations")
 
