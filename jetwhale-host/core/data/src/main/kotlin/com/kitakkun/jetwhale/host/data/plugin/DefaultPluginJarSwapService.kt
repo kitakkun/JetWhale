@@ -74,8 +74,6 @@ class DefaultPluginJarSwapService(
         val reloadedPluginIds = pluginFactoryRepository.reloadPlugin(jarPath, expectedSha256)
         if (reloadedPluginIds.isEmpty()) {
             logger.warning("Failed to reload plugin from $jarPath")
-            // A failed reload leaves the previous code loaded, so the instances disposed above are
-            // restored.
             previousPluginIds.forEach {
                 reinitializeInstances(it)
                 pluginReloadedFlow.emit(it)
@@ -111,6 +109,9 @@ class DefaultPluginJarSwapService(
         pluginInstanceService.initializePluginInstancesForSessionsIfNeeded(
             pluginId = pluginId,
             sessionIds = activeSessionIds,
-        )
+        ).forEach { sessionId ->
+            // A reload replaces only the host's instances; the agents keep the plugin active.
+            pluginInstanceService.startPluginInstancePreparation(pluginId = pluginId, sessionId = sessionId)
+        }
     }
 }

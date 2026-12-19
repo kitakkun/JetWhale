@@ -34,14 +34,14 @@ import kotlin.time.TimeSource
  * It answers host requests — capture the semantics tree, invoke one node's action, read or write a
  * `View` node's platform attributes, and draw a box over one node on the device — by delegating to
  * the [ComposeNodeSource]s registered in [ComposeNodeSourceRegistry]. The last two need the optional
- * [ViewAttributeSource] and [NodeHighlightSource] capabilities, which only the Android window source
- * has. Register the plugin with the agent runtime, and install a platform probe so the registry has
- * roots to read:
+ * [ViewAttributeSource] and [NodeHighlightSource] capabilities: attributes only the Android window
+ * source has, highlighting the Android window and web viewport sources. Register the plugin with the
+ * agent runtime, and install a platform probe so the registry has roots to read:
  *
  * ```kotlin
  * // Android, Application.onCreate()
  * installJetWhaleSemanticsProbe(this)
- * // iOS, at startup on the main thread
+ * // iOS, at startup on the main thread; the web (JS and Wasm), at startup
  * installJetWhaleSemanticsProbe()
  * startJetWhale {
  *     plugins { register(JetWhaleSemanticsAgentPlugin()) }
@@ -56,7 +56,7 @@ class JetWhaleSemanticsAgentPlugin : JetWhaleAgentPlugin() {
 
     // The host's plugin-manifest.json accepts only the agent versions inside its agentVersionRange,
     // so bump that range together with this.
-    override val pluginVersion: String get() = "1.1.0"
+    override val pluginVersion: String get() = "1.2.0"
 
     override fun JetWhaleMessageHandlers.configure() {
         onRequest { request: CaptureNodeTree ->
@@ -104,6 +104,8 @@ class JetWhaleSemanticsAgentPlugin : JetWhaleAgentPlugin() {
         for (source in sources) {
             try {
                 source.capture(options)?.let(roots::add)
+            } catch (e: UnreadableRootException) {
+                warnings += "${source.sourceId}: ${e.message}"
             } catch (e: Throwable) {
                 if (e is CancellationException) throw e
                 warnings += "${source.sourceId}: failed to capture (${e.describeFailure()})"
@@ -132,7 +134,6 @@ class JetWhaleSemanticsAgentPlugin : JetWhaleAgentPlugin() {
         }
         // Highlighting reaches into the app's UI toolkit; any failure there is this request's
         // answer, not the plugin's end.
-        @Suppress("KOTRAIL_CATCH_TOO_BROAD")
         return try {
             highlightSource.highlight(nodeId = request.nodeId, ttl = request.ttlMs.milliseconds)
         } catch (e: CancellationException) {
@@ -182,6 +183,6 @@ class JetWhaleSemanticsAgentPlugin : JetWhaleAgentPlugin() {
 
         internal const val NO_PROBE_WARNING: String =
             "No root is registered. Install a probe in the app: installJetWhaleSemanticsProbe(application) " +
-                "on Android, installJetWhaleSemanticsProbe() on iOS, or call JetWhaleSemanticsProbe() inside your composition."
+                "on Android, installJetWhaleSemanticsProbe() on iOS and the web, or call JetWhaleSemanticsProbe() inside your composition."
     }
 }

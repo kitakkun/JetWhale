@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import soil.plant.compose.reacty.ErrorBoundary
 import soil.query.compose.rememberSubscription
+import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(InternalComposeUiApi::class)
 @Composable
@@ -47,21 +48,20 @@ fun PluginScreenRoot() {
     }
 
     Box(Modifier.fillMaxSize()) {
-        val screenState = rememberSubscription(screenContext.pluginScreenStateSubscriptionKey)
+        val screenStateSubscription = rememberSubscription(screenContext.pluginScreenStateSubscriptionKey)
         val coroutineScope = rememberCoroutineScope()
         SoilDataBoundary(
-            state = screenState,
+            state = screenStateSubscription,
             fallback = SoilFallbackDefaults.custom(
                 suspenseFallback = { PluginStartingScreen() },
                 errorFallback = SoilFallbackDefaults.default().errorFallback,
             ),
         ) { state ->
             when (state) {
-                PluginScreenState.Starting -> PluginStartingScreen()
+                is PluginScreenState.Starting -> PluginStartingScreen()
 
-                // soil's ErrorBoundary keeps an error that PluginScreen hands it from the plugin's
-                // input until the boundary is recreated, so each scene and each Reload get a fresh
-                // boundary.
+                // soil's ErrorBoundary keeps a caught error until it is recreated, so each scene
+                // and each Reload get a fresh boundary.
                 is PluginScreenState.Ready -> key(state.scene, crashReloadCount) {
                     ErrorBoundary(
                         fallback = {
@@ -78,7 +78,7 @@ fun PluginScreenRoot() {
                     }
                 }
 
-                PluginScreenState.Headless -> HeadlessPluginScreen(pluginId = screenContext.pluginId)
+                is PluginScreenState.Headless -> HeadlessPluginScreen(pluginId = screenContext.pluginId)
 
                 is PluginScreenState.FailedToStart -> PluginScreenErrorFallback(
                     title = stringResource(Res.string.plugin_start_failed_title),
@@ -93,7 +93,7 @@ fun PluginScreenRoot() {
                     hint = null,
                     pluginId = screenContext.pluginId,
                     cause = state.cause,
-                    onClickReset = { coroutineScope.launch { screenState.reset() } },
+                    onClickReset = { coroutineScope.launch { screenStateSubscription.reset() } },
                 )
             }
         }
@@ -120,7 +120,7 @@ private fun HotReloadIndicator(reloadCount: Int, modifier: Modifier = Modifier) 
     LaunchedEffect(reloadCount) {
         if (reloadCount == 0) return@LaunchedEffect
         visible = true
-        delay(1_500)
+        delay(1_500.milliseconds)
         visible = false
     }
     AnimatedVisibility(

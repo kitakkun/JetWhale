@@ -29,6 +29,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -41,7 +42,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -66,7 +66,8 @@ private data class PluginInstanceKey(val pluginId: String, val sessionId: String
  *   instance belongs to.
  * @property peer Null for a pure (non-messaging) plugin: no peer is created for it.
  * @property prepareJob The preparation job; joined before the peer is closed so its ready-gate open
- *   cannot outrace disposal. Null for a pure plugin.
+ *   cannot outrace disposal. Null for a pure plugin. For a plugin that requires an agent it waits,
+ *   unstarted, for [PluginInstanceService.startPluginInstancePreparation].
  * @property instanceScope Backs the plugin's `pluginScope`; cancelled when the instance is disposed.
  * @property sceneSlot Null for a plugin that renders no UI. Replaced when an in-place reload
  *   recreates the scene.
@@ -94,7 +95,7 @@ private class PluginSceneSlot(private val createScene: () -> PluginComposeScene)
      * belongs to an instance that is already gone, and the publication that removed it brings the
      * state that follows.
      */
-    val screenState: Flow<PluginScreenState> = flow<PluginScreenState> {
+    val screenStateFlow: Flow<PluginScreenState> = flow<PluginScreenState> {
         withContext(Dispatchers.Main) { getOrCreate() }?.let { emit(PluginScreenState.Ready(it)) }
     }.catch { cause ->
         emit(PluginScreenState.ContentFailed(cause))
@@ -140,8 +141,8 @@ class DefaultPluginInstanceService(
 
     // Unbounded: the server stopping disposes every app session's instances in one burst, and a
     // dropped Disposed would leave that instance's MCP tools listed.
-    private val mutablePluginInstanceEventFlow: MutableSharedFlow<PluginInstanceEvent> = MutableSharedFlow(extraBufferCapacity = Channel.UNLIMITED)
-    override val pluginInstanceEventFlow: SharedFlow<PluginInstanceEvent> = mutablePluginInstanceEventFlow.asSharedFlow()
+    override val pluginInstanceEventFlow: SharedFlow<PluginInstanceEvent>
+        field = MutableSharedFlow<PluginInstanceEvent>(extraBufferCapacity = Channel.UNLIMITED)
 
     override val headlessPluginsFlow: StateFlow<HeadlessPlugins>
         field = MutableStateFlow(HeadlessPlugins.Empty)
@@ -167,7 +168,7 @@ class DefaultPluginInstanceService(
             when (published) {
                 null -> flowOf(PluginScreenState.Starting)
                 is PublishedInstance.Failed -> flowOf(PluginScreenState.FailedToStart(published.cause))
-                is PublishedInstance.Running -> published.sceneSlot?.screenState ?: flowOf(PluginScreenState.Headless)
+                is PublishedInstance.Running -> published.sceneSlot?.screenStateFlow ?: flowOf(PluginScreenState.Headless)
             }
         }
 
@@ -179,10 +180,8 @@ class DefaultPluginInstanceService(
     override fun recreatePluginScenes(pluginId: String) {
         val replacedSlots = loadedPlugins.filterKeys { it.pluginId == pluginId }.mapNotNull { (key, instance) ->
             val replacedSlot = instance.sceneSlot ?: return@mapNotNull null
-            val newSlot = sceneSlotFor(instance.plugin) ?: return@mapNotNull null
+            val newSlot = createSceneSlot(key, instance.plugin) ?: return@mapNotNull null
             instance.sceneSlot = newSlot
-            // If the instance was disposed meanwhile, its disposal closed only the slot it saw, not
-            // this new one.
             if (loadedPlugins[key] !== instance) closeOnMainThread(newSlot)
             replacedSlot
         }
@@ -205,7 +204,7 @@ class DefaultPluginInstanceService(
 
         publishInstances()
         newlyInitializedSessions.forEach { sessionId ->
-            mutablePluginInstanceEventFlow.tryEmit(PluginInstanceEvent.Ready(pluginId, sessionId))
+            pluginInstanceEventFlow.tryEmit(PluginInstanceEvent.Ready(pluginId, sessionId))
         }
         return newlyInitializedSessions
     }
@@ -222,7 +221,7 @@ class DefaultPluginInstanceService(
         try {
             loadedPlugins.computeIfAbsent(key) {
                 created = true
-                createInstance(pluginId, sessionId, loaded)
+                createInstance(key, loaded)
             }
             creationFailures.remove(key)
         } catch (e: CancellationException) {
@@ -235,44 +234,46 @@ class DefaultPluginInstanceService(
         return created
     }
 
-    private fun createInstance(pluginId: String, sessionId: String, loaded: LoadedHostPlugin): LoadedInstance {
+    private fun createInstance(key: PluginInstanceKey, loaded: LoadedHostPlugin): LoadedInstance {
         val plugin = loaded.factory.createPlugin()
         if (!loaded.manifest.requiresAgent && plugin is JetWhaleMessagingHostPlugin) {
             logger.warning(
-                "Plugin '$pluginId' declares requiresAgent=false but its factory returns a JetWhaleMessagingHostPlugin; " +
+                "Plugin '${key.pluginId}' declares requiresAgent=false but its factory returns a JetWhaleMessagingHostPlugin; " +
                     "its messenger will never reach an agent.",
             )
         }
         val instanceScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
         plugin.bindPluginScope(instanceScope)
 
-        plugin.bindStorage(pluginDataStoreRepository.storageFor(pluginId))
+        plugin.bindStorage(pluginDataStoreRepository.storageFor(key.pluginId))
 
-        val descriptor = "plugin '$pluginId' in session '$sessionId'"
+        val descriptor = "plugin '${key.pluginId}' in session '${key.sessionId}'"
         val peer = if (plugin is JetWhaleMessagingHostPlugin) {
-            createPeer(pluginId = pluginId, sessionId = sessionId, plugin = plugin, descriptor = descriptor)
+            createPeer(pluginId = key.pluginId, sessionId = key.sessionId, plugin = plugin, descriptor = descriptor)
         } else {
             null
         }
         dispatchCreateGuarded(plugin, descriptor)
         val prepareJob = if (peer != null && plugin is JetWhaleMessagingHostPlugin) {
-            instanceScope.launchPeerPreparation(
-                peer = peer,
-                descriptor = descriptor,
-                prepareTimeoutMillis = plugin.prepareTimeoutMillis(),
-                dispatchPrepare = plugin::dispatchPrepare,
-                warn = { message, throwable -> logger.log(Level.WARNING, message, throwable) },
-                onReady = {},
-            )
+            instanceScope.launch(start = if (loaded.manifest.requiresAgent) CoroutineStart.LAZY else CoroutineStart.DEFAULT) {
+                launchPeerPreparation(
+                    peer = peer,
+                    descriptor = descriptor,
+                    prepareTimeoutMillis = plugin.prepareTimeoutMillis(),
+                    dispatchPrepare = plugin::dispatchPrepare,
+                    warn = { message, throwable -> logger.log(Level.WARNING, message, throwable) },
+                    onReady = {},
+                )
+            }
         } else {
             null
         }
-        return LoadedInstance(loaded.factory, plugin, peer, prepareJob, instanceScope, sceneSlotFor(plugin))
+        return LoadedInstance(loaded.factory, plugin, peer, prepareJob, instanceScope, createSceneSlot(key, plugin))
     }
 
-    private fun sceneSlotFor(plugin: JetWhaleHostPlugin): PluginSceneSlot? {
+    private fun createSceneSlot(key: PluginInstanceKey, plugin: JetWhaleHostPlugin): PluginSceneSlot? {
         val ui = plugin as? JetWhaleHostPluginUi ?: return null
-        return PluginSceneSlot { pluginComposeSceneFactory.createScene(plugin) { ui.Content() } }
+        return PluginSceneSlot { pluginComposeSceneFactory.createScene(pluginId = key.pluginId, sessionId = key.sessionId, plugin = plugin) { ui.Content() } }
     }
 
     /**
@@ -315,6 +316,10 @@ class DefaultPluginInstanceService(
         } catch (e: Throwable) {
             logger.warning("onCreate for $descriptor failed: ${e.message}")
         }
+    }
+
+    override fun startPluginInstancePreparation(pluginId: String, sessionId: String) {
+        loadedPlugins[PluginInstanceKey(pluginId, sessionId)]?.prepareJob?.start()
     }
 
     override suspend fun routeFrame(sessionId: String, frame: PluginFrame) {
@@ -370,7 +375,7 @@ class DefaultPluginInstanceService(
                 }
             }
         }
-        mutablePluginInstanceEventFlow.tryEmit(PluginInstanceEvent.Disposed(key.pluginId, key.sessionId))
+        pluginInstanceEventFlow.tryEmit(PluginInstanceEvent.Disposed(key.pluginId, key.sessionId))
     }
 
     private fun closeOnMainThread(sceneSlot: PluginSceneSlot) {

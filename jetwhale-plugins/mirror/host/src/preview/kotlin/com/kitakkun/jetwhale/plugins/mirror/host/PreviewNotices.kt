@@ -11,7 +11,7 @@ import com.kitakkun.jetwhale.host.ui.JwTheme
 
 /** A notice for previews, which only draw. */
 internal class PreviewNotices(override val notice: MirrorNotice?) : MirrorNoticeActions {
-    override fun perform(action: NoticeAction) = Unit
+    override fun dismissAndRun(action: NoticeAction) = Unit
 
     override fun dismiss() = Unit
 
@@ -20,8 +20,8 @@ internal class PreviewNotices(override val notice: MirrorNotice?) : MirrorNotice
 
 private val previewNotices = listOf(
     MirrorNotice("Saved 20260926-125424-screenshot.png", isError = false, actions = listOf(NoticeAction.OpenCaptures), details = emptyList()),
-    MirrorNotice("Saved 2 of 3 screenshots", isError = true, actions = listOf(NoticeAction.OpenCaptures, NoticeAction.RetryScreenshots(listOf("00008110-DEVICE"))), details = listOf("iPhone 13: idb could not reach the device; unlock it and trust this Mac")),
-    MirrorNotice.failure("Could not start recording Pixel 9: screenrecord is not available on this device", retry = NoticeAction.RetryRecording("emulator-5554")),
+    MirrorNotice("Saved 2 of 3 screenshots", isError = true, actions = listOf(NoticeAction.OpenCaptures, NoticeAction.RetryScreenshots(listOf(MirrorDeviceId("00008110-DEVICE")))), details = listOf("iPhone 13: The iPhone's screen was not found among this Mac's capture devices. Connect it by USB, unlock it and trust this Mac.")),
+    MirrorNotice.failure("Could not start recording Pixel 9: screenrecord is not available on this device", retry = NoticeAction.RetryRecording(MirrorDeviceId("emulator-5554"))),
 )
 
 @Preview
