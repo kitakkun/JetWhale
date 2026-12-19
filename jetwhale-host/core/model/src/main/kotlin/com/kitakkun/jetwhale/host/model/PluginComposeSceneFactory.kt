@@ -18,9 +18,15 @@ interface PluginComposeSceneFactory {
     fun updateHostDensity(density: Density)
 
     /**
-     * A new scene composing [content] with [plugin]'s storage in reach. Call it on the main thread,
-     * where the scene composes and is later rendered.
+     * A new scene composing [content] with [plugin]'s storage in reach, and the UI targets an agent
+     * is operating in [pluginId]'s instance in [sessionId]. Call it on the main thread, where the
+     * scene composes and is later rendered.
      */
     @OptIn(InternalComposeUiApi::class)
-    fun createScene(plugin: JetWhaleHostPlugin, content: @Composable () -> Unit): PluginComposeScene
+    fun createScene(
+        pluginId: String,
+        sessionId: String,
+        plugin: JetWhaleHostPlugin,
+        content: @Composable () -> Unit,
+    ): PluginComposeScene
 }

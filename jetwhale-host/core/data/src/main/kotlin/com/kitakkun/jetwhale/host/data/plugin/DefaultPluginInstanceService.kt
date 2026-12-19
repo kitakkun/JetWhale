@@ -180,7 +180,7 @@ class DefaultPluginInstanceService(
     override fun recreatePluginScenes(pluginId: String) {
         val replacedSlots = loadedPlugins.filterKeys { it.pluginId == pluginId }.mapNotNull { (key, instance) ->
             val replacedSlot = instance.sceneSlot ?: return@mapNotNull null
-            val newSlot = createSceneSlot(instance.plugin) ?: return@mapNotNull null
+            val newSlot = createSceneSlot(key, instance.plugin) ?: return@mapNotNull null
             instance.sceneSlot = newSlot
             if (loadedPlugins[key] !== instance) closeOnMainThread(newSlot)
             replacedSlot
@@ -221,7 +221,7 @@ class DefaultPluginInstanceService(
         try {
             loadedPlugins.computeIfAbsent(key) {
                 created = true
-                createInstance(pluginId, sessionId, loaded)
+                createInstance(key, loaded)
             }
             creationFailures.remove(key)
         } catch (e: CancellationException) {
@@ -234,22 +234,22 @@ class DefaultPluginInstanceService(
         return created
     }
 
-    private fun createInstance(pluginId: String, sessionId: String, loaded: LoadedHostPlugin): LoadedInstance {
+    private fun createInstance(key: PluginInstanceKey, loaded: LoadedHostPlugin): LoadedInstance {
         val plugin = loaded.factory.createPlugin()
         if (!loaded.manifest.requiresAgent && plugin is JetWhaleMessagingHostPlugin) {
             logger.warning(
-                "Plugin '$pluginId' declares requiresAgent=false but its factory returns a JetWhaleMessagingHostPlugin; " +
+                "Plugin '${key.pluginId}' declares requiresAgent=false but its factory returns a JetWhaleMessagingHostPlugin; " +
                     "its messenger will never reach an agent.",
             )
         }
         val instanceScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
         plugin.bindPluginScope(instanceScope)
 
-        plugin.bindStorage(pluginDataStoreRepository.storageFor(pluginId))
+        plugin.bindStorage(pluginDataStoreRepository.storageFor(key.pluginId))
 
-        val descriptor = "plugin '$pluginId' in session '$sessionId'"
+        val descriptor = "plugin '${key.pluginId}' in session '${key.sessionId}'"
         val peer = if (plugin is JetWhaleMessagingHostPlugin) {
-            createPeer(pluginId = pluginId, sessionId = sessionId, plugin = plugin, descriptor = descriptor)
+            createPeer(pluginId = key.pluginId, sessionId = key.sessionId, plugin = plugin, descriptor = descriptor)
         } else {
             null
         }
@@ -268,12 +268,12 @@ class DefaultPluginInstanceService(
         } else {
             null
         }
-        return LoadedInstance(loaded.factory, plugin, peer, prepareJob, instanceScope, createSceneSlot(plugin))
+        return LoadedInstance(loaded.factory, plugin, peer, prepareJob, instanceScope, createSceneSlot(key, plugin))
     }
 
-    private fun createSceneSlot(plugin: JetWhaleHostPlugin): PluginSceneSlot? {
+    private fun createSceneSlot(key: PluginInstanceKey, plugin: JetWhaleHostPlugin): PluginSceneSlot? {
         val ui = plugin as? JetWhaleHostPluginUi ?: return null
-        return PluginSceneSlot { pluginComposeSceneFactory.createScene(plugin) { ui.Content() } }
+        return PluginSceneSlot { pluginComposeSceneFactory.createScene(pluginId = key.pluginId, sessionId = key.sessionId, plugin = plugin) { ui.Content() } }
     }
 
     /**

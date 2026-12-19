@@ -3,6 +3,7 @@ package com.kitakkun.jetwhale.host.data.plugin
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,12 +16,15 @@ import androidx.compose.ui.semantics.SemanticsOwner
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
+import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
+import com.kitakkun.jetwhale.host.model.AiOperatedUiTargetsService
 import com.kitakkun.jetwhale.host.model.DynamicPluginBridgeProvider
 import com.kitakkun.jetwhale.host.model.PluginComposeScene
 import com.kitakkun.jetwhale.host.model.PluginComposeSceneFactory
 import com.kitakkun.jetwhale.host.model.WindowInfoUpdater
 import com.kitakkun.jetwhale.host.sdk.InternalJetWhaleHostApi
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPlugin
+import com.kitakkun.jetwhale.host.sdk.LocalAiOperatedUiTargets
 import com.kitakkun.jetwhale.host.sdk.LocalIsMcpCapture
 import com.kitakkun.jetwhale.host.sdk.LocalJetWhalePluginStorage
 import dev.zacsweers.metro.AppScope
@@ -28,12 +32,13 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 
-@OptIn(InternalComposeUiApi::class, InternalJetWhaleHostApi::class)
+@OptIn(InternalComposeUiApi::class, InternalJetWhaleHostApi::class, ExperimentalJetWhaleApi::class)
 @ContributesBinding(AppScope::class)
 @SingleIn(AppScope::class)
 @Inject
 class DefaultPluginComposeSceneFactory(
     private val pluginBridgeProvider: DynamicPluginBridgeProvider,
+    private val aiOperatedUiTargetsService: AiOperatedUiTargetsService,
 ) : PluginComposeSceneFactory {
     private var hostDensity: Density = Density(1f)
 
@@ -41,20 +46,28 @@ class DefaultPluginComposeSceneFactory(
         hostDensity = density
     }
 
-    override fun createScene(plugin: JetWhaleHostPlugin, content: @Composable () -> Unit): PluginComposeScene {
+    override fun createScene(
+        pluginId: String,
+        sessionId: String,
+        plugin: JetWhaleHostPlugin,
+        content: @Composable () -> Unit,
+    ): PluginComposeScene {
         val windowUpdatableContext = DynamicWindowInfoPlatformContext()
         val composeScene = CanvasLayersComposeScene(
             density = hostDensity,
             platformContext = windowUpdatableContext,
         )
         val isMcpCapture = mutableStateOf(false)
+        val operatedUiTargetsFlow = aiOperatedUiTargetsService.operatedUiTargetsFlow(pluginId = pluginId, sessionId = sessionId)
 
         var composed = false
         try {
             composeScene.setContent {
+                val operatedUiTargets by operatedUiTargetsFlow.collectAsState(initial = emptySet())
                 CompositionLocalProvider(
                     LocalJetWhalePluginStorage provides plugin.boundStorageForRuntime(),
                     LocalIsMcpCapture provides isMcpCapture.value,
+                    LocalAiOperatedUiTargets provides operatedUiTargets,
                 ) {
                     pluginBridgeProvider.PluginEntryPoint(content)
                 }

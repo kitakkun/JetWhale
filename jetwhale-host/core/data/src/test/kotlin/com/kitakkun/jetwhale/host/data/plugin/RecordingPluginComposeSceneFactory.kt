@@ -29,7 +29,12 @@ internal class RecordingPluginComposeSceneFactory : PluginComposeSceneFactory {
 
     override fun updateHostDensity(density: Density) = Unit
 
-    override fun createScene(plugin: JetWhaleHostPlugin, content: @Composable () -> Unit): PluginComposeScene {
+    override fun createScene(
+        pluginId: String,
+        sessionId: String,
+        plugin: JetWhaleHostPlugin,
+        content: @Composable () -> Unit,
+    ): PluginComposeScene {
         nextCreationFailure?.let { failure ->
             nextCreationFailure = null
             throw failure

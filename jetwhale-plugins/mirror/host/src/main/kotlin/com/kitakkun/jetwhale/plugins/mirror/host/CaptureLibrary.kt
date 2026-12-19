@@ -19,12 +19,11 @@ internal enum class CaptureKind(val label: String, val suffix: String, val exten
  * What is known about one capture, kept in a JSON file beside it so the list can be rebuilt from
  * the folder alone.
  *
- * @property deviceId The device's serial or UDID: stable across sessions, unlike its name.
  * @property durationMillis How long a recording runs; null for a screenshot.
  */
 @Serializable
 internal data class CaptureInfo(
-    val deviceId: String,
+    val deviceId: MirrorDeviceId,
     val deviceName: String,
     val platform: String,
     val deviceKind: String,
@@ -78,7 +77,7 @@ internal class CaptureLibrary(val root: File, private val zone: ZoneId) {
      * Every capture whose file is still there, newest first, narrowed to [deviceId], [kind] and
      * captures taken at or after [sinceEpochMillis] when those are given.
      */
-    fun list(deviceId: String?, kind: CaptureKind?, sinceEpochMillis: Long?): List<Capture> = root.walk()
+    fun list(deviceId: MirrorDeviceId?, kind: CaptureKind?, sinceEpochMillis: Long?): List<Capture> = root.walk()
         .maxDepth(CAPTURE_DEPTH)
         .filter { it.isFile && it.name.endsWith(SIDECAR_SUFFIX) }
         .mapNotNull(::readCapture)
@@ -124,19 +123,9 @@ private const val CAPTURE_DEPTH = 3
 /** Enough of a SHA-256 to tell a machine's devices apart; the name in front carries the meaning. */
 private const val SHORT_ID_LENGTH = 8
 
-private fun shortId(id: String): String = MessageDigest.getInstance("SHA-256")
-    .digest(id.toByteArray())
+private fun shortId(id: MirrorDeviceId): String = MessageDigest.getInstance("SHA-256")
+    .digest(id.value.toByteArray())
     .joinToString("") { "%02x".format(it) }
     .take(SHORT_ID_LENGTH)
 
 private fun safeName(name: String): String = name.replace(Regex("[^A-Za-z0-9._-]+"), "-").trim('-').ifEmpty { "device" }
-
-/**
- * Where captures go unless the user picks a folder: beside the host's own data for this plugin,
- * which the host keeps under `jetwhale.appDataDir` (a sandbox for development launches) or
- * `~/.jetwhale`.
- */
-internal fun defaultCapturesRoot(): File {
-    val appDataDir = System.getProperty("jetwhale.appDataDir")?.takeIf(String::isNotBlank) ?: "${System.getProperty("user.home")}/.jetwhale"
-    return File(appDataDir, "plugin-data/com.kitakkun.jetwhale.mirror/captures")
-}
