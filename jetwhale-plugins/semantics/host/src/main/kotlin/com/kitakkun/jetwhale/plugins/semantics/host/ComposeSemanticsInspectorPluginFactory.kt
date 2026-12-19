@@ -5,6 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
+import com.kitakkun.jetwhale.host.sdk.JetWhaleEvidence
+import com.kitakkun.jetwhale.host.sdk.JetWhaleEvidenceProvider
+import com.kitakkun.jetwhale.host.sdk.JetWhaleEvidenceRequest
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPlugin
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPluginFactory
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPluginUi
@@ -39,7 +42,8 @@ class ComposeSemanticsInspectorPluginFactory : JetWhaleHostPluginFactory {
 private class ComposeSemanticsInspectorHostPlugin :
     JetWhaleMessagingHostPlugin(),
     JetWhaleHostPluginUi,
-    JetWhaleMcpCapablePlugin {
+    JetWhaleMcpCapablePlugin,
+    JetWhaleEvidenceProvider {
 
     private var snapshot by mutableStateOf<NodeTreeSnapshot?>(null)
     private var capturing by mutableStateOf(false)
@@ -139,6 +143,23 @@ private class ComposeSemanticsInspectorHostPlugin :
     }
 
     private suspend fun performAction(request: PerformNodeAction): NodeActionResult = messenger.request(request)
+
+    /** The UI tree as the step left it; a tree shows a state, so the time window is not used. */
+    override suspend fun provideEvidence(request: JetWhaleEvidenceRequest): List<JetWhaleEvidence> {
+        val tree = try {
+            capture(NodeTreeCaptureOptions(merged = true, includeInvisible = false, maxDepth = null))
+        } catch (_: JetWhaleMessagingException) {
+            return emptyList()
+        }
+        return listOf(
+            JetWhaleEvidence.Json(
+                kind = "semantics-tree",
+                title = "UI tree",
+                description = "The app's merged UI node tree (Compose semantics, Android Views or iOS accessibility) when the step ended, with each node's text, tag, state and screen bounds.",
+                json = tree.toMcpJson(),
+            ),
+        )
+    }
 
     override val mcpCommands: List<JetWhaleMcpCommand> by lazy {
         listOf(

@@ -1,0 +1,73 @@
+{
+  "$schema": "../../plugins/jetwhale/skills/app-qa/schemas/config.schema.json",
+  "formatVersion": 1,
+  "actors": {
+    "app": {
+      "appName": "JetWhale Demo"
+    }
+  },
+  "environmentGuard": {
+    "allowedHosts": [
+      "localhost",
+      "127.0.0.1",
+      "10.0.2.2"
+    ]
+  },
+  "labels": {
+    "bug": "bug"
+  },
+  "states": {
+    "composeNodesAtTop": {
+      "description": "The demo shows the Compose nodes tab freshly opened, so its counters start at zero, scrolled to its first item.",
+      "recipe": [
+        {
+          "steps": [
+            {
+              "do": {
+                "node": {
+                  "text": "Example plugin",
+                  "role": "Tab"
+                },
+                "action": "Click"
+              },
+              "until": {
+                "node": {
+                  "testTag": "compose-nodes-list"
+                },
+                "absent": true
+              }
+            },
+            {
+              "do": {
+                "node": {
+                  "text": "Compose nodes",
+                  "role": "Tab"
+                },
+                "action": "Click"
+              },
+              "until": {
+                "node": {
+                  "testTag": "compose-nodes-list"
+                }
+              }
+            },
+            {
+              "do": {
+                "node": {
+                  "testTag": "compose-nodes-list"
+                },
+                "action": "ScrollToIndex",
+                "index": 0
+              }
+            }
+          ]
+        }
+      ],
+      "check": {
+        "node": {
+          "testTag": "increment-button"
+        }
+      }
+    }
+  }
+}
