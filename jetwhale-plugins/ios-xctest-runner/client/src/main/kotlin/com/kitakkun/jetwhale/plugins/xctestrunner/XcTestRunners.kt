@@ -1,6 +1,9 @@
 package com.kitakkun.jetwhale.plugins.xctestrunner
 
+import kotlinx.coroutines.flow.Flow
 import java.io.File
+import java.time.Instant
+import kotlin.time.Duration
 
 /** An iOS simulator or physical device that an XCTest runner drives, by its UDID. */
 public sealed interface XcTestRunnerTarget {
@@ -27,7 +30,8 @@ public interface XcTestRunnerSettings {
 /**
  * The XCTest runners on this machine: one per simulator or device, shared by every plugin that
  * drives iOS. A plugin asks for the runner of a target and gets the one already running, whoever
- * started it, or a new one. A runner ends itself after a while without commands.
+ * started it, or a new one. A runner ends itself after a while without commands or streamed frames,
+ * unless a lease holds it.
  */
 public interface XcTestRunners {
     /**
@@ -52,6 +56,12 @@ public interface XcTestRunners {
      */
     public fun startRunnerInBackground(target: XcTestRunnerTarget)
 
+    /**
+     * Until when a lease keeps [target]'s runner from stopping when idle, as recorded for every
+     * client; null when no lease runs. See [XcTestRunner.keepAlive].
+     */
+    public fun keptAliveUntil(target: XcTestRunnerTarget): Instant?
+
     public companion object {
         /**
          * The runners this Mac starts with Xcode, through [xcrunPath], keeping their builds and
@@ -63,9 +73,9 @@ public interface XcTestRunners {
 }
 
 /**
- * One device's runner. Points are device-native: portrait, whatever the interface orientation,
- * which is the space XCTest's event synthesis takes; divide pixels by [XcTestRunnerScreen.scale].
- * A runner that went away between commands is replaced, and the command sent to the new one.
+ * One device's runner. A point is in the [XcTestRunnerPointSpace] its command names; divide pixels
+ * by [XcTestRunnerScreen.scale] to get points. A runner that went away between commands is
+ * replaced, and the command sent to the new one.
  *
  * Every command throws [XcTestRunnerException] when the runner refuses it, and
  * [XcTestRunnerStartException] when no runner can be started in place of one that went away.
@@ -73,11 +83,14 @@ public interface XcTestRunners {
 public interface XcTestRunner {
     public val screen: XcTestRunnerScreen
 
-    public suspend fun tap(x: Double, y: Double)
+    public suspend fun tap(x: Double, y: Double, space: XcTestRunnerPointSpace)
 
-    public suspend fun longPress(x: Double, y: Double, durationMillis: Int)
+    public suspend fun longPress(x: Double, y: Double, durationMillis: Int, space: XcTestRunnerPointSpace)
 
-    public suspend fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMillis: Int)
+    public suspend fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMillis: Int, space: XcTestRunnerPointSpace)
+
+    /** The screen as the interface shows it now, which a device turned to landscape shows sideways. */
+    public suspend fun interfaceScreen(): XcTestRunnerInterfaceScreen
 
     /**
      * Types [text] into whatever has keyboard focus on the device. A long text is typed in parts, one
@@ -92,7 +105,60 @@ public interface XcTestRunner {
 
     /** Brings the app with [bundleId] to the foreground, launching it if it is not running. */
     public suspend fun activateApp(bundleId: String)
+
+    /**
+     * The device's screen as JPEG frames, at most [maxFps] a second, from 1 to 60, for as long as the
+     * flow is collected; a collector slower than that gets the newest frame next, and the ones in
+     * between are dropped rather than queued. A frame shows the screen as the interface does, as a
+     * screenshot would: turned to landscape, its pixels stay portrait and its EXIF orientation turns
+     * them, which decoders that read EXIF, Skia among them, apply. While a stream is open the runner
+     * does not stop when idle.
+     *
+     * A runner that goes away while streaming is replaced, as for a command, and the stream goes on
+     * from the new one. The flow fails with [XcTestRunnerStartException] when no runner can be
+     * started in its place, and with [XcTestRunnerException] when the stream breaks again before
+     * its first frame.
+     */
+    public fun streamScreenAsJpeg(maxFps: Int): Flow<ByteArray>
+
+    /**
+     * Keeps the runner from stopping when idle for [duration] from now, at most two hours, and
+     * records the lease where every client sees it; [Duration.ZERO] ends a lease, and a negative
+     * [duration] is refused. A lease nobody renews ends, so a forgotten one cannot keep a runner
+     * going. Returns at once, with the time the lease ends.
+     */
+    public suspend fun keepAlive(duration: Duration): Instant
 }
+
+/** The space a point is given in, after UIKit's coordinate spaces. */
+public enum class XcTestRunnerPointSpace(internal val wireName: String) {
+    /**
+     * Points in the screen's fixed coordinate space, portrait-up whatever the interface orientation,
+     * as `UIScreen.fixedCoordinateSpace`: the space XCTest synthesizes touches in.
+     */
+    Fixed("fixed"),
+
+    /**
+     * Points in the interface orientation, as `UIScreen.coordinateSpace`: the space of screenshots,
+     * of [XcTestRunner.streamScreenAsJpeg]'s frames and of XCTest's element frames.
+     */
+    Interface("interface"),
+}
+
+/** How the interface is turned, by UIKit's names: `LandscapeRight` has the home side on the right. */
+public enum class XcTestRunnerOrientation(internal val wireName: String) {
+    Portrait("portrait"),
+    PortraitUpsideDown("portraitUpsideDown"),
+    LandscapeLeft("landscapeLeft"),
+    LandscapeRight("landscapeRight"),
+}
+
+/** The screen as the interface shows it: how it is turned, and its size in pixels that way round. */
+public class XcTestRunnerInterfaceScreen(
+    public val orientation: XcTestRunnerOrientation,
+    public val widthPixels: Int,
+    public val heightPixels: Int,
+)
 
 /** The device's screen in portrait: its size in pixels, and how many pixels make a point. */
 public class XcTestRunnerScreen(public val widthPixels: Int, public val heightPixels: Int, public val scale: Double)

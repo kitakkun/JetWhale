@@ -81,9 +81,15 @@ plugin enabled, but the agent's `pluginVersion` falls outside the host plugin ma
 [`agentVersionRange`](/guide/developing-plugins#manifest-reference)); a plugin the host does not have
 at all — or has, but has disabled — is absent from both.
 
-Capabilities are exchanged as a plain `Map<String, String>` in both directions. Nothing consumes them
-yet — the step exists so future versions can negotiate optional features without another protocol
-version bump.
+Capabilities are exchanged as a plain `Map<String, String>` in both directions, so future versions
+can negotiate optional features without another protocol version bump. A side ignores a key it does
+not know. The agent sends one today:
+
+| Key | Values | Meaning |
+|-----|--------|---------|
+| `platform` | `android`, `ios`, `desktop`, `web` | The app's platform. Kotlin/JVM and native desktop targets report `desktop`; Kotlin/JS and Wasm report `web`. The host keeps it on the session, and leaves it unknown for an agent that does not send it. |
+
+The host sends none yet.
 
 ## Debugging Session
 

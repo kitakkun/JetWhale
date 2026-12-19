@@ -20,8 +20,7 @@ internal class DefaultClientSessionNegotiationStrategy(
         negotiateProtocolVersion()
         sessionId = negotiateSessionId(sessionId)
 
-        // The capabilities response is unused; the exchange stays as a wire-visible step for
-        // forward compatibility.
+        // The host offers no capabilities yet, so its response is unused.
         negotiateCapabilities()
 
         val response = negotiatePlugins(plugins)
@@ -75,7 +74,7 @@ internal class DefaultClientSessionNegotiationStrategy(
     }
 
     private suspend fun DefaultClientWebSocketSession.negotiateCapabilities(): JetWhaleHostNegotiationResponse.CapabilitiesResponse {
-        val request = JetWhaleAgentNegotiationRequest.Capabilities(capabilities = emptyMap())
+        val request = JetWhaleAgentNegotiationRequest.Capabilities(capabilities = mapOf(PLATFORM_CAPABILITY to appPlatform))
         sendSerialized(request)
         return receiveDeserialized()
     }
@@ -93,3 +92,6 @@ internal class DefaultClientSessionNegotiationStrategy(
         return receiveDeserialized()
     }
 }
+
+/** The capability that names the app's platform; a host that does not know it ignores it. */
+private const val PLATFORM_CAPABILITY = "platform"

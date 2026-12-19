@@ -206,8 +206,8 @@ Installed plugins live in `~/.jetwhale/plugins/`. There are three ways to instal
   catalog currently holds the [Network Inspector](/guide/network-inspector), the
   [Nav3 Navigator](/guide/nav3-navigator), the
   [Compose Semantics Inspector](/guide/compose-semantics-inspector), the
-  [Storage Inspector](/guide/storage-inspector), [Debug Actions](/guide/debug-actions), the
-  [Device Mirror](/guide/device-mirror) and the
+  [Storage Inspector](/guide/storage-inspector), [Debug Actions](/guide/debug-actions),
+  [Custom Views](/guide/custom-views), the [Device Mirror](/guide/device-mirror) and the
   [Main Thread Monitor](/guide/main-thread-monitor). The artifact version matching
   the running host is fetched from Maven Central, falling back to the matching snapshot build when
   the release is not published yet (snapshot hosts fetch their matching snapshot directly).
