@@ -1,9 +1,12 @@
 package com.kitakkun.jetwhale.host.mcp
 
+import com.kitakkun.jetwhale.host.model.AiOperatedUiTargetsService
 import com.kitakkun.jetwhale.host.model.McpCapablePlugins
 import com.kitakkun.jetwhale.host.model.McpToolParameterSummary
 import com.kitakkun.jetwhale.host.model.McpToolSummary
 import com.kitakkun.jetwhale.host.model.PluginInstanceService
+import com.kitakkun.jetwhale.host.sdk.AiOperatedUiTargetsReporter
+import com.kitakkun.jetwhale.host.sdk.InternalJetWhaleHostApi
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCapablePlugin
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpException
@@ -11,6 +14,7 @@ import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpResult
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpToolDescriptor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -24,7 +28,10 @@ import java.util.concurrent.ConcurrentHashMap
  * invoked, the caller must supply a `sessionId` argument so the registry can route the
  * call to the correct plugin instance.
  */
-class McpToolRegistry(private val pluginInstanceService: PluginInstanceService) {
+class McpToolRegistry(
+    private val pluginInstanceService: PluginInstanceService,
+    private val aiOperatedUiTargetsService: AiOperatedUiTargetsService,
+) {
 
     /**
      * Maps a tool name to its descriptor and the set of (sessionId → pluginId) pairs
@@ -77,8 +84,12 @@ class McpToolRegistry(private val pluginInstanceService: PluginInstanceService) 
      * A missing `sessionId`, or a session the tool is not offered in, is answered with a failed
      * result that names the sessions the tool is available in.
      *
+     * The command runs with the plugin instance's [AiOperatedUiTargetsReporter] in its coroutine
+     * context, so its marked blocks reach that instance's UI.
+     *
      * @return The command's result, or null when no plugin instance offers [toolName] any more.
      */
+    @OptIn(InternalJetWhaleHostApi::class)
     suspend fun dispatch(toolName: String, arguments: Map<String, JsonElement>): JetWhaleMcpResult? {
         val entry = registrations[toolName] ?: return null
         val sessionId = (arguments["sessionId"] as? JsonPrimitive)?.content
@@ -91,7 +102,9 @@ class McpToolRegistry(private val pluginInstanceService: PluginInstanceService) 
         ) as? JetWhaleMcpCapablePlugin ?: return null
         val command = plugin.mcpCommands.firstOrNull { it.name == toolName } ?: return null
         return try {
-            command.run(JetWhaleMcpArguments(JsonObject(arguments - "sessionId")))
+            withContext(aiOperatedUiTargetsService.reporterFor(pluginId = pluginId, sessionId = sessionId)) {
+                command.run(JetWhaleMcpArguments(JsonObject(arguments - "sessionId")))
+            }
         } catch (e: JetWhaleMcpException) {
             JetWhaleMcpResult.error(e.message.orEmpty())
         }
@@ -103,7 +116,9 @@ class McpToolRegistry(private val pluginInstanceService: PluginInstanceService) 
      */
     fun pluginIdFor(toolName: String, sessionId: String): String? = registrations[toolName]?.sessionToPlugin?.get(sessionId)
 
-    private fun PluginToolEntry.availableSessions(): String = sessionToPlugin.keys.sorted().joinToString().ifEmpty { "no session" }
+    // toSortedSet() copies the live view in one pass; sorted() on a single session reads the size,
+    // then the key, and throws if the session leaves in between.
+    private fun PluginToolEntry.availableSessions(): String = sessionToPlugin.keys.toSortedSet().joinToString().ifEmpty { "no session" }
 
     /** Removes all registered plugin tools. Call on server stop to avoid stale entries on restart. */
     fun clear() = synchronized(publishLock) {

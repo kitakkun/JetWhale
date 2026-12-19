@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.host.sdk.rememberPersistent
 import com.kitakkun.jetwhale.host.ui.JwBanner
 import com.kitakkun.jetwhale.host.ui.JwButton
@@ -38,6 +39,7 @@ import com.kitakkun.jetwhale.host.ui.JwEmptyState
 import com.kitakkun.jetwhale.host.ui.JwHorizontalDivider
 import com.kitakkun.jetwhale.host.ui.JwIcon
 import com.kitakkun.jetwhale.host.ui.JwIconButton
+import com.kitakkun.jetwhale.host.ui.JwShapes
 import com.kitakkun.jetwhale.host.ui.JwSpacing
 import com.kitakkun.jetwhale.host.ui.JwSplitPane
 import com.kitakkun.jetwhale.host.ui.JwTag
@@ -47,6 +49,7 @@ import com.kitakkun.jetwhale.host.ui.JwTheme
 import com.kitakkun.jetwhale.host.ui.JwTone
 import com.kitakkun.jetwhale.host.ui.JwTooltip
 import com.kitakkun.jetwhale.host.ui.JwVerticalDivider
+import com.kitakkun.jetwhale.host.ui.jwAiOperatingRingWhileOperated
 import com.kitakkun.jetwhale.host.ui.rememberJwSplitPaneState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,14 +62,16 @@ import kotlin.time.Clock
  * The device picker and the device's controls, in groups that wrap to another line as a whole when the window is
  * too narrow for one: every control stays visible, and the capture group keeps to the line's end.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalJetWhaleApi::class)
 @Composable
 internal fun DeviceToolbar(
     pane: DevicePaneState,
     actions: MirrorActions,
     showCaptures: Boolean,
-    livenessOf: (String) -> DeviceLiveness,
+    lookingAround: Boolean,
+    livenessOf: (MirrorDeviceId) -> DeviceLiveness,
     onToggleCaptures: () -> Unit,
+    onToggleLookingAround: () -> Unit,
     onShowGrid: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -79,10 +84,26 @@ internal fun DeviceToolbar(
             verticalArrangement = Arrangement.spacedBy(JwSpacing.extraSmall),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            DevicePicker(pane.devices, pane.device, livenessOf, onSelect = actions::select, onShowAll = onShowGrid, modifier = Modifier.widthIn(max = PICKER_MAX_WIDTH))
+            DevicePicker(
+                pane.devices,
+                pane.device,
+                livenessOf,
+                onSelect = actions::select,
+                onShowAll = onShowGrid,
+                modifier = Modifier.widthIn(max = PICKER_MAX_WIDTH).jwAiOperatingRingWhileOperated(MirrorUiTarget.DevicePicker, shape = JwShapes.small),
+            )
+            val deviceId = pane.device.id
+            if (pane.videoPaused) {
+                JwIconButton(tooltip = "Resume video", onClick = { actions.resumeVideo(deviceId) }) { JwIcon(imageVector = ResumeVideoIcon, contentDescription = null) }
+            } else {
+                JwIconButton(tooltip = "Pause video", onClick = { actions.pauseVideo(deviceId) }) { JwIcon(imageVector = PauseVideoIcon, contentDescription = null) }
+            }
             ButtonGroup(pane.capabilities.buttons.filter(NAVIGATION_AND_POWER_BUTTONS::contains), actions)
             VolumeGroup(pane.device.kind, pane.capabilities, actions)
             ScreenPowerButton(pane.screenPower, actions)
+            if (pane.hasXrViewControls) {
+                XrViewGroup(pane.xrPassthrough, lookingAround, actions, onToggleLookingAround)
+            }
             Row(
                 modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(JwSpacing.extraSmall, Alignment.End),
@@ -99,14 +120,19 @@ internal fun DeviceToolbar(
     }
 }
 
-private val NAVIGATION_AND_POWER_BUTTONS = setOf(DeviceButton.Home, DeviceButton.Back, DeviceButton.Recents, DeviceButton.Power)
+private val NAVIGATION_AND_POWER_BUTTONS = setOf(DeviceButton.Home, DeviceButton.Back, DeviceButton.Recents, DeviceButton.AllApps, DeviceButton.Power)
 
+@OptIn(ExperimentalJetWhaleApi::class)
 @Composable
 private fun ButtonGroup(buttons: List<DeviceButton>, actions: MirrorActions) {
     if (buttons.isEmpty()) return
     Row(verticalAlignment = Alignment.CenterVertically) {
         buttons.forEach { button ->
-            JwIconButton(tooltip = button.label, onClick = { actions.pressButton(button) }) {
+            JwIconButton(
+                tooltip = button.label,
+                onClick = { actions.pressButton(button) },
+                modifier = Modifier.jwAiOperatingRingWhileOperated(MirrorUiTarget.HardwareButton(button), shape = JwShapes.small),
+            ) {
                 JwIcon(imageVector = button.icon, contentDescription = null)
             }
         }
@@ -121,7 +147,7 @@ private fun VolumeGroup(kind: DeviceKind, capabilities: DeviceCapabilities, acti
 
         kind == DeviceKind.IosSimulator -> Row(verticalAlignment = Alignment.CenterVertically) {
             volume.forEach { button ->
-                JwIconButton(tooltip = "${button.label}: idb cannot press a simulator's volume buttons", onClick = {}, enabled = false) {
+                JwIconButton(tooltip = "${button.label}: a simulator's volume buttons cannot be pressed from here", onClick = {}, enabled = false) {
                     JwIcon(imageVector = button.icon, contentDescription = null)
                 }
             }
@@ -131,34 +157,73 @@ private fun VolumeGroup(kind: DeviceKind, capabilities: DeviceCapabilities, acti
     }
 }
 
+@OptIn(ExperimentalJetWhaleApi::class)
 @Composable
 private fun ScreenPowerButton(screenPower: ScreenPower?, actions: MirrorActions) {
+    val ring = Modifier.jwAiOperatingRingWhileOperated(MirrorUiTarget.ScreenPowerButton, shape = JwShapes.small)
     when (screenPower?.awake) {
-        true -> JwIconButton(tooltip = "Screen off", onClick = actions::sleep) { JwIcon(imageVector = ScreenOffIcon, contentDescription = null) }
-        false -> JwIconButton(tooltip = "Wake", onClick = actions::wake) { JwIcon(imageVector = WakeIcon, contentDescription = null) }
+        true -> JwIconButton(tooltip = "Screen off", onClick = actions::sleep, modifier = ring) { JwIcon(imageVector = ScreenOffIcon, contentDescription = null) }
+        false -> JwIconButton(tooltip = "Wake", onClick = actions::wake, modifier = ring) { JwIcon(imageVector = WakeIcon, contentDescription = null) }
         null -> Unit
     }
 }
 
+/**
+ * Where an XR emulator's view faces and what surrounds its scene. While [lookingAround], a drag on the
+ * screen turns the view instead of swiping, and a click still taps, so something off to the side can
+ * be brought into view and clicked without leaving the mode.
+ */
+@OptIn(ExperimentalJetWhaleApi::class)
+@Composable
+private fun XrViewGroup(xrPassthrough: Boolean?, lookingAround: Boolean, actions: MirrorActions, onToggleLookingAround: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        JwIconButton(
+            tooltip = if (lookingAround) "Stop looking around" else "Look around: drag the screen to turn the view",
+            onClick = onToggleLookingAround,
+            selected = lookingAround,
+            modifier = Modifier.jwAiOperatingRingWhileOperated(MirrorUiTarget.XrLookAroundButton, shape = JwShapes.small),
+        ) {
+            JwIcon(imageVector = LookAroundIcon, contentDescription = null)
+        }
+        JwIconButton(
+            tooltip = "Recenter the view",
+            onClick = actions::recenterXrView,
+            modifier = Modifier.jwAiOperatingRingWhileOperated(MirrorUiTarget.XrRecenterButton, shape = JwShapes.small),
+        ) {
+            JwIcon(imageVector = RecenterIcon, contentDescription = null)
+        }
+        JwIconButton(
+            tooltip = if (xrPassthrough == true) "Passthrough on: hide the room" else "Passthrough off: show the room",
+            onClick = { actions.setXrPassthrough(on = xrPassthrough != true) },
+            selected = xrPassthrough == true,
+            modifier = Modifier.jwAiOperatingRingWhileOperated(MirrorUiTarget.XrPassthroughButton, shape = JwShapes.small),
+        ) {
+            JwIcon(imageVector = PassthroughIcon, contentDescription = null)
+        }
+    }
+}
+
+@OptIn(ExperimentalJetWhaleApi::class)
 @Composable
 private fun CaptureActions(capabilities: DeviceCapabilities, recordingSinceMillis: Long?, actions: MirrorActions) {
+    val recordingRing = Modifier.jwAiOperatingRingWhileOperated(MirrorUiTarget.RecordingButton, shape = JwShapes.small)
     when {
-        recordingSinceMillis != null -> RecordingButton(recordingSinceMillis, onStop = actions::stopSelectedRecording)
+        recordingSinceMillis != null -> RecordingButton(recordingSinceMillis, modifier = recordingRing, onStop = actions::stopSelectedRecording)
 
-        capabilities.recording -> JwIconButton(tooltip = "Record", onClick = actions::recordSelectedDevice) {
+        capabilities.recording -> JwIconButton(tooltip = "Record", onClick = actions::recordSelectedDevice, modifier = recordingRing) {
             JwIcon(imageVector = RecordIcon, contentDescription = null)
         }
 
         else -> Unit
     }
-    JwIconButton(tooltip = "Screenshot", onClick = actions::saveScreenshot) {
+    JwIconButton(tooltip = "Screenshot", onClick = actions::saveScreenshot, modifier = Modifier.jwAiOperatingRingWhileOperated(MirrorUiTarget.ScreenshotButton, shape = JwShapes.small)) {
         JwIcon(imageVector = ScreenshotIcon, contentDescription = null)
     }
 }
 
 /** A running recording can't be missed: red, counting, and a click away from stopping. */
 @Composable
-private fun RecordingButton(sinceMillis: Long, onStop: () -> Unit) {
+private fun RecordingButton(sinceMillis: Long, modifier: Modifier, onStop: () -> Unit) {
     val elapsed by produceState(recordingElapsed(System.currentTimeMillis() - sinceMillis), sinceMillis) {
         while (true) {
             delay(RECORDING_TICK_MILLIS)
@@ -171,7 +236,7 @@ private fun RecordingButton(sinceMillis: Long, onStop: () -> Unit) {
             onClick = onStop,
             tone = JwTone.Error,
             leadingIcon = { RecordingDot() },
-            modifier = Modifier.semantics { contentDescription = "Stop recording, $elapsed recorded" },
+            modifier = modifier.semantics { contentDescription = "Stop recording, $elapsed recorded" },
         )
     }
 }

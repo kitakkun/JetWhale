@@ -22,7 +22,7 @@ internal class HashFileCommand(
     override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
         val location = fileLocationOf(arguments[root], arguments[path])
         if (location.path.isEmpty()) throw JetWhaleMcpArgumentException("path must name a file below the root")
-        val digest = client.sha256Of(location)
+        val digest = markingAiOperationOn(StorageUiTarget.FileEntry(location)) { client.sha256Of(location) }
         return when (val sha256Hex = digest.sha256Hex) {
             null -> JetWhaleMcpResult.error(digest.error ?: "the file could not be hashed")
             else -> JetWhaleMcpResult.json(buildJsonObject { put("sha256", sha256Hex) })

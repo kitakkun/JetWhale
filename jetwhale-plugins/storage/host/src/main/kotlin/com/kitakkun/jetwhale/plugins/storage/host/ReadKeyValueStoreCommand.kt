@@ -17,7 +17,8 @@ internal class ReadKeyValueStoreCommand(
     private val store by string("Name of the store, as listLocations reports it.")
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
-        val content = client.readKeyValueStore(arguments[store])
-        return replyResult(content, KeyValueStoreContent.serializer(), content.error)
+        val storeName = arguments[store]
+        val content = markingAiOperationOn(StorageUiTarget.KeyValueStore(storeName)) { client.readKeyValueStore(storeName) }
+        return mcpResultOf(content, KeyValueStoreContent.serializer(), content.error)
     }
 }

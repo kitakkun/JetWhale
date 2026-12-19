@@ -29,8 +29,8 @@ internal class NodeAtCommand(
             "It cannot see a gesture consumed by an ancestor or an overlay that exposes no semantics, so it " +
             "errs towards reporting a node as reachable."
 
-    private val x by int("X coordinate in screen pixels (points on iOS) — the space getNodeTree's \"bounds\" and \"tap\" are in.")
-    private val y by int("Y coordinate in screen pixels (points on iOS).")
+    private val x by int("X coordinate in screen pixels (points on iOS, CSS pixels on the web) — the space getNodeTree's \"bounds\" and \"tap\" are in.")
+    private val y by int("Y coordinate in screen pixels (points on iOS, CSS pixels on the web).")
     private val merged by booleanOrNull("Search the merged tree (default true). See getNodeTree.")
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
@@ -38,7 +38,7 @@ internal class NodeAtCommand(
         val pointY = arguments[y].toFloat()
 
         val snapshot = try {
-            capture(NodeTreeCaptureOptions(merged = arguments[merged] ?: true))
+            markingAiOperationOn(SemanticsUiTarget.NodeTree) { capture(NodeTreeCaptureOptions(merged = arguments[merged] ?: true)) }
         } catch (e: JetWhaleMessagingException) {
             return appDidNotAnswerResult(e)
         }

@@ -26,6 +26,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -36,7 +37,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.logging.Level
@@ -52,7 +52,8 @@ private data class PluginInstanceKey(val pluginId: String, val sessionId: String
  *   instance belongs to.
  * @property peer Null for a pure (non-messaging) plugin: no peer is created for it.
  * @property prepareJob The preparation job; joined before the peer is closed so its ready-gate open
- *   cannot outrace disposal. Null for a pure plugin.
+ *   cannot outrace disposal. Null for a pure plugin. For a plugin that requires an agent it waits,
+ *   unstarted, for [PluginInstanceService.startPluginInstancePreparation].
  * @property instanceScope Backs the plugin's `pluginScope`; cancelled when the instance is disposed.
  */
 private class LoadedInstance(
@@ -82,8 +83,8 @@ class DefaultPluginInstanceService(
 
     // Unbounded: the server stopping disposes every app session's instances in one burst, and a
     // dropped Disposed would leave that instance's MCP tools listed.
-    private val mutablePluginInstanceEventFlow: MutableSharedFlow<PluginInstanceEvent> = MutableSharedFlow(extraBufferCapacity = Channel.UNLIMITED)
-    override val pluginInstanceEventFlow: SharedFlow<PluginInstanceEvent> = mutablePluginInstanceEventFlow.asSharedFlow()
+    override val pluginInstanceEventFlow: SharedFlow<PluginInstanceEvent>
+        field = MutableSharedFlow<PluginInstanceEvent>(extraBufferCapacity = Channel.UNLIMITED)
 
     override val headlessPluginsFlow: StateFlow<HeadlessPlugins>
         field = MutableStateFlow(HeadlessPlugins.Empty)
@@ -109,7 +110,7 @@ class DefaultPluginInstanceService(
 
         publishHeadlessPlugins()
         newlyInitializedSessions.forEach { sessionId ->
-            mutablePluginInstanceEventFlow.tryEmit(PluginInstanceEvent.Ready(pluginId, sessionId))
+            pluginInstanceEventFlow.tryEmit(PluginInstanceEvent.Ready(pluginId, sessionId))
         }
         return newlyInitializedSessions
     }
@@ -158,14 +159,16 @@ class DefaultPluginInstanceService(
         }
         dispatchCreateGuarded(plugin, descriptor)
         val prepareJob = if (peer != null && plugin is JetWhaleMessagingHostPlugin) {
-            instanceScope.launchPeerPreparation(
-                peer = peer,
-                descriptor = descriptor,
-                prepareTimeoutMillis = plugin.prepareTimeoutMillis(),
-                dispatchPrepare = plugin::dispatchPrepare,
-                warn = { message, throwable -> logger.log(Level.WARNING, message, throwable) },
-                onReady = {},
-            )
+            instanceScope.launch(start = if (loaded.manifest.requiresAgent) CoroutineStart.LAZY else CoroutineStart.DEFAULT) {
+                launchPeerPreparation(
+                    peer = peer,
+                    descriptor = descriptor,
+                    prepareTimeoutMillis = plugin.prepareTimeoutMillis(),
+                    dispatchPrepare = plugin::dispatchPrepare,
+                    warn = { message, throwable -> logger.log(Level.WARNING, message, throwable) },
+                    onReady = {},
+                )
+            }
         } else {
             null
         }
@@ -214,6 +217,10 @@ class DefaultPluginInstanceService(
         }
     }
 
+    override fun startPluginInstancePreparation(pluginId: String, sessionId: String) {
+        loadedPlugins[PluginInstanceKey(pluginId, sessionId)]?.prepareJob?.start()
+    }
+
     override suspend fun routeFrame(sessionId: String, frame: PluginFrame) {
         val peer = loadedPlugins[PluginInstanceKey(frame.pluginId, sessionId)]?.peer
         if (peer != null) {
@@ -260,7 +267,7 @@ class DefaultPluginInstanceService(
             }
         }
         publishHeadlessPlugins()
-        mutablePluginInstanceEventFlow.tryEmit(PluginInstanceEvent.Disposed(key.pluginId, key.sessionId))
+        pluginInstanceEventFlow.tryEmit(PluginInstanceEvent.Disposed(key.pluginId, key.sessionId))
     }
 
     /**

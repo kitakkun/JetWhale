@@ -18,7 +18,8 @@ internal class ListDirectoryCommand(
     private val path by stringOrNull("$PATH_ARGUMENT_DESCRIPTION Omit for the root itself.")
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
-        val listing = client.listDirectory(fileLocationOf(arguments[root], arguments[path]))
-        return replyResult(listing, DirectoryListing.serializer(), listing.error)
+        val location = fileLocationOf(arguments[root], arguments[path])
+        val listing = markingAiOperationOn(StorageUiTarget.FileEntry(location)) { client.listDirectory(location) }
+        return mcpResultOf(listing, DirectoryListing.serializer(), listing.error)
     }
 }

@@ -1,0 +1,97 @@
+public abstract interface class com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunner {
+	public abstract fun activateApp (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun getScreen ()Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerScreen;
+	public abstract fun interfaceScreen (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun keepAlive-VtjQ1oo (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun longPress (DDILcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerPointSpace;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun openAppSwitcher (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun pressButton (Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerButton;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun streamScreenAsJpeg (I)Lkotlinx/coroutines/flow/Flow;
+	public abstract fun swipe (DDDDILcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerPointSpace;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun tap (DDLcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerPointSpace;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun typeText (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerButton : java/lang/Enum {
+	public static final field Home Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerButton;
+	public static final field Lock Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerButton;
+	public static final field VolumeDown Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerButton;
+	public static final field VolumeUp Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerButton;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerButton;
+	public static fun values ()[Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerButton;
+}
+
+public class com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerException : java/lang/Exception {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+}
+
+public final class com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerInterfaceScreen {
+	public fun <init> (Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerOrientation;II)V
+	public final fun getHeightPixels ()I
+	public final fun getOrientation ()Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerOrientation;
+	public final fun getWidthPixels ()I
+}
+
+public final class com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerOrientation : java/lang/Enum {
+	public static final field LandscapeLeft Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerOrientation;
+	public static final field LandscapeRight Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerOrientation;
+	public static final field Portrait Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerOrientation;
+	public static final field PortraitUpsideDown Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerOrientation;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerOrientation;
+	public static fun values ()[Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerOrientation;
+}
+
+public final class com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerPointSpace : java/lang/Enum {
+	public static final field Fixed Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerPointSpace;
+	public static final field Interface Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerPointSpace;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerPointSpace;
+	public static fun values ()[Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerPointSpace;
+}
+
+public final class com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerScreen {
+	public fun <init> (IID)V
+	public final fun getHeightPixels ()I
+	public final fun getScale ()D
+	public final fun getWidthPixels ()I
+}
+
+public abstract interface class com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerSettings {
+	public abstract fun getDevelopmentTeam ()Ljava/lang/String;
+}
+
+public final class com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerStartException : com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+}
+
+public abstract interface class com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerTarget {
+	public abstract fun getIosMajorVersion ()Ljava/lang/Integer;
+	public abstract fun getUdid ()Ljava/lang/String;
+}
+
+public final class com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerTarget$Device : com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerTarget {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Integer;)V
+	public fun getIosMajorVersion ()Ljava/lang/Integer;
+	public fun getUdid ()Ljava/lang/String;
+}
+
+public final class com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerTarget$Simulator : com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerTarget {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Integer;)V
+	public fun getIosMajorVersion ()Ljava/lang/Integer;
+	public fun getUdid ()Ljava/lang/String;
+}
+
+public abstract interface class com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunners {
+	public static final field Companion Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunners$Companion;
+	public abstract fun keptAliveUntil (Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerTarget;)Ljava/time/Instant;
+	public abstract fun refusalFor (Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerTarget;)Ljava/lang/String;
+	public abstract fun runnerFor (Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerTarget;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun startRunnerInBackground (Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerTarget;)V
+}
+
+public final class com/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunners$Companion {
+	public final fun onThisMac (Ljava/io/File;Ljava/lang/String;Ljava/lang/String;Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunnerSettings;)Lcom/kitakkun/jetwhale/plugins/xctestrunner/XcTestRunners;
+}
+

@@ -21,10 +21,11 @@ internal class PushNavKeyCommand(
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
         val target = resolveStackId(arguments[stackId], controller.stacks().map(NavBackStackSnapshot::stackId))
-        val result = controller.mutate(
-            stackId = target,
-            operations = listOf(NavBackStackOperation.Push(key = arguments[key], index = arguments[index])),
-        )
-        return result.toMcpResult()
+        return markingAiOperationOn(Nav3UiTarget.BackStack(target)) {
+            controller.mutate(
+                stackId = target,
+                operations = listOf(NavBackStackOperation.Push(key = arguments[key], index = arguments[index])),
+            ).toMcpResult()
+        }
     }
 }

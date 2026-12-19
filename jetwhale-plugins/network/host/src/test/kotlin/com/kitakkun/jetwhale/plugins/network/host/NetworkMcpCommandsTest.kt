@@ -1,6 +1,8 @@
 package com.kitakkun.jetwhale.plugins.network.host
 
 import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
+import com.kitakkun.jetwhale.host.sdk.AiOperatedUiTargetsReporter
+import com.kitakkun.jetwhale.host.sdk.InternalJetWhaleHostApi
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArgumentException
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCommand
@@ -12,6 +14,10 @@ import com.kitakkun.jetwhale.plugins.network.protocol.MockMatchType
 import com.kitakkun.jetwhale.plugins.network.protocol.MockMatcher
 import com.kitakkun.jetwhale.plugins.network.protocol.MockResponseSpec
 import com.kitakkun.jetwhale.plugins.network.protocol.MockRule
+import com.kitakkun.jetwhale.plugins.network.protocol.RedactionRule
+import com.kitakkun.jetwhale.plugins.network.protocol.RedactionScope
+import com.kitakkun.jetwhale.plugins.network.protocol.RedactionStrategy
+import com.kitakkun.jetwhale.plugins.network.protocol.RedactionTarget
 import com.kitakkun.jetwhale.protocol.messaging.JetWhaleMessagingException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -47,7 +53,7 @@ class NetworkMcpCommandsTest {
         assertNull(nextCursorOf(result))
     }
 
-    private fun listCommand(data: List<HttpTransaction> = transactions) = ListTransactionsCommand(transactions = { data }, redactForMcp = { it })
+    private fun listCommand(data: List<HttpTransaction> = transactions) = ListTransactionsCommand(transactions = { data }, mcpRedactionRules = { emptyList() })
 
     private fun execute(command: JetWhaleMcpCommand, vararg args: Pair<String, String>): JetWhaleMcpResult = executeJson(command, *args.map { (key, value) -> key to JsonPrimitive(value) }.toTypedArray())
 
@@ -89,6 +95,17 @@ class NetworkMcpCommandsTest {
     fun `cursor resolves against the unfiltered list so filters can change between pages`() {
         val result = execute(listCommand(), "afterTxId" to "b", "urlContains" to "/d")
         assertEquals(listOf("d"), txIdsOf(result))
+    }
+
+    @Test
+    fun `urlContains cannot probe a query value hidden from MCP`() {
+        val mcpOnlyRules = listOf(RedactionRule(RedactionTarget.URL_QUERY_PARAM, "token", RedactionScope.MCP_ONLY, RedactionStrategy.PLACEHOLDER))
+        val command = ListTransactionsCommand(
+            transactions = { listOf(tx("a", 100, url = "https://api.example.com/a?token=secret&page=2")) },
+            mcpRedactionRules = { mcpOnlyRules },
+        )
+        assertEquals(emptyList(), txIdsOf(execute(command, "urlContains" to "token=s")))
+        assertEquals(listOf("a"), txIdsOf(execute(command, "urlContains" to "page=2")))
     }
 
     @Test
@@ -248,6 +265,25 @@ class NetworkMcpCommandsTest {
     }
 
     @Test
+    fun `each command marks the control or pane a user would read or use for the same thing`() {
+        val succeedingSyncMockRules = { _: List<MockRule> -> null }
+        val rule = MockRule(id = "r1", name = "", enabled = true, matcher = MockMatcher(urlPattern = "/a", matchType = MockMatchType.EXACT), response = MockResponseSpec(statusCode = 200, headers = emptyMap()))
+        mapOf(
+            listCommand() to NetworkUiTarget.TrafficList,
+            GetTransactionCommand(transactions = { transactions }, mcpRedactionRules = { emptyList() }) to NetworkUiTarget.TransactionDetail,
+            ClearTransactionsCommand(clearTransactions = { 0 }) to NetworkUiTarget.ClearButton,
+            GetMockConfigCommand(mockingEnabled = { true }, mockRules = { emptyList() }) to NetworkUiTarget.MocksTab,
+            SetMockingEnabledCommand(syncMockingEnabled = { null }) to NetworkUiTarget.MockingSwitch,
+            AddMockRuleCommand(mockRules = { emptyList() }, syncMockRules = succeedingSyncMockRules) to NetworkUiTarget.MockRuleList,
+            RemoveMockRuleCommand(mockRules = { listOf(rule) }, syncMockRules = succeedingSyncMockRules) to NetworkUiTarget.MockRuleList,
+            SetMockRulesCommand(syncMockRules = succeedingSyncMockRules) to NetworkUiTarget.MockRuleList,
+        ).forEach { (command, target) ->
+            val arguments = mapOf("txId" to JsonPrimitive("a"), "enabled" to JsonPrimitive(true), "urlPattern" to JsonPrimitive("/x"), "id" to JsonPrimitive("r1"), "rules" to Json.encodeToJsonElement(emptyList<MockRule>()))
+            assertEquals(listOf<Any>(target), command.markedTargets(JsonObject(arguments)), command.name)
+        }
+    }
+
+    @Test
     fun `declaring a parameter after the schema was read fails fast`() {
         val command = object : JetWhaleMcpTextCommand() {
             override val name = "test.late"
@@ -278,4 +314,19 @@ class NetworkMcpCommandsTest {
         }
         assertTrue("declared twice" in assertNotNull(exception.message), exception.message)
     }
+}
+
+/** The UI targets the command marks while it runs. */
+@OptIn(ExperimentalJetWhaleApi::class, InternalJetWhaleHostApi::class)
+private fun JetWhaleMcpCommand.markedTargets(arguments: JsonObject): List<Any> {
+    val marked = mutableListOf<Any>()
+    val reporter = object : AiOperatedUiTargetsReporter() {
+        override fun reportOperationStarted(targets: Set<Any>) {
+            marked.addAll(targets)
+        }
+
+        override fun reportOperationEnded(targets: Set<Any>) = Unit
+    }
+    runBlocking(reporter) { execute(JetWhaleMcpArguments(arguments)) }
+    return marked
 }

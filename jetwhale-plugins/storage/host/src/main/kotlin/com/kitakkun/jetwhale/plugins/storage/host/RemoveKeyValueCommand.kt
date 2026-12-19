@@ -16,5 +16,10 @@ internal class RemoveKeyValueCommand(
     private val store by string("Name of the store, as listLocations reports it.")
     private val key by string("The key to remove.")
 
-    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = client.removeKeyValue(storeName = arguments[store], key = arguments[key]).toMcpResult()
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
+        val storeName = arguments[store]
+        return markingAiOperationOn(StorageUiTarget.KeyValueStore(storeName)) {
+            client.removeKeyValue(storeName = storeName, key = arguments[key]).toMcpResult()
+        }
+    }
 }

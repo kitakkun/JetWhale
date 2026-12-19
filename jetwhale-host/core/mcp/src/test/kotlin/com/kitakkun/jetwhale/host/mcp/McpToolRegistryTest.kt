@@ -33,7 +33,7 @@ class McpToolRegistryTest {
 
     private val pluginInstanceService = mock<PluginInstanceService>()
 
-    private val registry = McpToolRegistry(pluginInstanceService)
+    private val registry = McpToolRegistry(pluginInstanceService, FakeAiOperatedUiTargetsService())
 
     @Test
     fun `no plugins are reported as MCP-capable before anything registers`() {
@@ -64,7 +64,7 @@ class McpToolRegistryTest {
     @Test
     fun `plugins registering at the same time from several threads are all reported`() {
         repeat(ROUNDS) { round ->
-            val registry = McpToolRegistry(mock<PluginInstanceService>())
+            val registry = McpToolRegistry(mock<PluginInstanceService>(), FakeAiOperatedUiTargetsService())
             val start = CountDownLatch(1)
             val threads = (0 until THREADS).map { index ->
                 thread {
@@ -178,6 +178,37 @@ class McpToolRegistryTest {
     }
 
     private fun JetWhaleMcpResult.text(): String = (content.single() as JetWhaleMcpContent.Text).text
+
+    @Test
+    fun `a plugin command's marked block is reported for the plugin instance it runs in`() = runBlocking {
+        val aiOperatedUiTargetsService = FakeAiOperatedUiTargetsService()
+        val plugin = ScreenTappingPlugin()
+        val registry = McpToolRegistry(
+            pluginInstanceService = mock<PluginInstanceService> {
+                every { getPluginInstanceForSession("com.example.a", "session-1") } returns plugin
+            },
+            aiOperatedUiTargetsService = aiOperatedUiTargetsService,
+        )
+        registry.register("com.example.a", "session-1", plugin)
+
+        registry.dispatch("a.tap", mapOf("sessionId" to JsonPrimitive("session-1")))
+
+        assertEquals(listOf("com.example.a/session-1 started [screen]", "com.example.a/session-1 ended [screen]"), aiOperatedUiTargetsService.reports)
+    }
+}
+
+@OptIn(ExperimentalJetWhaleApi::class)
+private class ScreenTappingPlugin :
+    JetWhaleHostPlugin(),
+    JetWhaleMcpCapablePlugin {
+
+    override val mcpCommands: List<JetWhaleMcpCommand> = listOf(
+        object : JetWhaleMcpCommand() {
+            override val name = "a.tap"
+            override val description = "Taps the screen"
+            override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = markingAiOperationOn("screen") { JetWhaleMcpResult.text("ok") }
+        },
+    )
 }
 
 @OptIn(ExperimentalJetWhaleApi::class)

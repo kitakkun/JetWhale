@@ -16,5 +16,8 @@ internal class DeleteFileEntryCommand(
     private val root by string("Name of the file root, as listLocations reports it.")
     private val path by string(PATH_ARGUMENT_DESCRIPTION)
 
-    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = client.delete(fileLocationOf(arguments[root], arguments[path])).toMcpResult()
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
+        val location = fileLocationOf(arguments[root], arguments[path])
+        return markingAiOperationOn(StorageUiTarget.FileEntry(location)) { client.delete(location).toMcpResult() }
+    }
 }

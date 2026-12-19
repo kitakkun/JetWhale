@@ -30,7 +30,9 @@ internal class RunActionCommand(
         if (action.destructive && arguments[confirmDestructive] != true) {
             throw JetWhaleMcpArgumentException("'${action.title}' is destructive; call again with confirmDestructive: true if running it is intended")
         }
-        val result = browser.runNow(action.id, arguments[actionArguments] ?: JsonObject(emptyMap()), RunOrigin.AI_AGENT, confirmedDestructive = arguments[confirmDestructive] == true)
+        val result = markingAiOperationOn(ActionsUiTarget.ActionRow(action.id)) {
+            browser.runNow(action.id, arguments[actionArguments] ?: JsonObject(emptyMap()), RunOrigin.AI_AGENT, confirmedDestructive = arguments[confirmDestructive] == true)
+        }
         if (result.outcome != ActionOutcome.SUCCESS) {
             return JetWhaleMcpResult.error(
                 buildString {
