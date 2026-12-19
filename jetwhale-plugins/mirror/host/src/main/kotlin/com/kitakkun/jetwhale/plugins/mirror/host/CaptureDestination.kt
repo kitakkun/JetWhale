@@ -12,7 +12,7 @@ internal enum class CaptureDestination {
     Missing,
 }
 
-internal fun destinationOf(capture: Capture, connectedDeviceIds: Set<String>): CaptureDestination = when {
+internal fun destinationOf(capture: Capture, connectedDeviceIds: Set<MirrorDeviceId>): CaptureDestination = when {
     !capture.file.exists() -> CaptureDestination.Missing
     capture.info.deviceId in connectedDeviceIds -> CaptureDestination.Panel
     else -> CaptureDestination.Folder

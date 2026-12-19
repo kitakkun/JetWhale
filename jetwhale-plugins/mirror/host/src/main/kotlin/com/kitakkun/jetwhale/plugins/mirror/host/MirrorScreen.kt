@@ -25,10 +25,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.host.sdk.rememberPersistent
 import com.kitakkun.jetwhale.host.ui.JwBanner
 import com.kitakkun.jetwhale.host.ui.JwButton
@@ -37,6 +39,7 @@ import com.kitakkun.jetwhale.host.ui.JwEmptyState
 import com.kitakkun.jetwhale.host.ui.JwHorizontalDivider
 import com.kitakkun.jetwhale.host.ui.JwIcon
 import com.kitakkun.jetwhale.host.ui.JwIconButton
+import com.kitakkun.jetwhale.host.ui.JwShapes
 import com.kitakkun.jetwhale.host.ui.JwSpacing
 import com.kitakkun.jetwhale.host.ui.JwSplitPane
 import com.kitakkun.jetwhale.host.ui.JwTag
@@ -46,6 +49,7 @@ import com.kitakkun.jetwhale.host.ui.JwTheme
 import com.kitakkun.jetwhale.host.ui.JwTone
 import com.kitakkun.jetwhale.host.ui.JwTooltip
 import com.kitakkun.jetwhale.host.ui.JwVerticalDivider
+import com.kitakkun.jetwhale.host.ui.jwAiOperatingRingWhileOperated
 import com.kitakkun.jetwhale.host.ui.rememberJwSplitPaneState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -149,19 +153,27 @@ private fun SingleMirrorRoot(
     onToggleCaptures: () -> Unit,
     onShowGrid: () -> Unit,
 ) {
+    LaunchedEffect(mirror) { mirror.mirrorSelectedDevice() }
+    val selectedId = mirror.selectedId
+    val videoPaused = selectedId in mirror.videoPausedDeviceIds
+    LaunchedEffect(selectedId, videoPaused) {
+        if (videoPaused && selectedId != null) DevicePictureCopier(mirror.surface, thumbnails).copyThumbnailToSurfaceIfMissing(selectedId)
+    }
     val device = mirror.selectedDevice
-    LaunchedEffect(device?.id) { device?.let { mirror.mirror(it) } }
     val captures = mirror.captures
     LaunchedEffect(captures.library, device?.listing) { captures.showDevice(device?.listing) }
     MirrorScreen(
         devices = mirror.devices.map(MirrorDevice::listing),
         capabilities = device?.controller?.capabilities,
+        hasXrViewControls = device?.controller is XrViewController,
         missingTools = mirror.missingTools,
-        selectedId = mirror.selectedId,
+        selectedId = selectedId,
         state = mirror.state,
         notices = notices,
         screenPower = mirror.screenPower,
-        recordingSinceMillis = mirror.selectedId?.let(mirror.recordingsStartedAtMillis::get),
+        xrPassthrough = mirror.xrPassthrough,
+        recordingSinceMillis = selectedId?.let(mirror.recordingsStartedAtMillis::get),
+        videoPaused = videoPaused,
         surface = mirror.surface,
         actions = mirror,
         showCaptures = showCaptures,
@@ -183,11 +195,13 @@ private fun SingleMirrorRoot(
 }
 
 /**
- * While the selected device [selectedIsStreaming], its liveness comes from its stream; every other device's,
- * and every device's while the grid is shown, from the grid's last look at it, which is nothing
- * until the grid has been shown.
+ * A device whose video is paused is paused wherever it is shown. Otherwise, while the selected
+ * device [selectedIsStreaming], its liveness comes from its stream; every other device's, and every
+ * device's while the grid is shown, from the grid's last look at it, which is nothing until the grid
+ * has been shown.
  */
-internal fun livenessOf(deviceId: String, mirror: DeviceMirror, thumbnails: DeviceThumbnails, selectedIsStreaming: Boolean): DeviceLiveness {
+internal fun livenessOf(deviceId: MirrorDeviceId, mirror: DeviceMirror, thumbnails: DeviceThumbnails, selectedIsStreaming: Boolean): DeviceLiveness {
+    if (deviceId in mirror.videoPausedDeviceIds) return DeviceLiveness.Paused
     if (!selectedIsStreaming || deviceId != mirror.selectedId) {
         return when (thumbnails.thumbnailOf(deviceId).state) {
             is ThumbnailState.Live -> DeviceLiveness.Live
@@ -207,16 +221,19 @@ internal fun livenessOf(deviceId: String, mirror: DeviceMirror, thumbnails: Devi
 internal fun MirrorScreen(
     devices: List<DeviceListing>,
     capabilities: DeviceCapabilities?,
+    hasXrViewControls: Boolean,
     missingTools: List<String>,
-    selectedId: String?,
+    selectedId: MirrorDeviceId?,
     state: MirrorState,
     notices: MirrorNoticeActions,
     screenPower: ScreenPower?,
+    xrPassthrough: Boolean?,
     recordingSinceMillis: Long?,
+    videoPaused: Boolean,
     surface: MirrorSurface,
     actions: MirrorActions,
     showCaptures: Boolean,
-    livenessOf: (String) -> DeviceLiveness,
+    livenessOf: (MirrorDeviceId) -> DeviceLiveness,
     onToggleCaptures: () -> Unit,
     onShowGrid: () -> Unit,
     capturesPanel: @Composable () -> Unit,
@@ -232,7 +249,8 @@ internal fun MirrorScreen(
             )
         } else {
             val ownScreenPower = screenPower.takeIf { surface.deviceId == device.id }
-            val pane = DevicePaneState(devices, device, capabilities, state, ownScreenPower, recordingSinceMillis)
+            val ownXrPassthrough = xrPassthrough.takeIf { surface.deviceId == device.id }
+            val pane = DevicePaneState(devices, device, capabilities, hasXrViewControls, state, ownScreenPower, ownXrPassthrough, recordingSinceMillis, videoPaused)
             DevicePane(pane, surface, actions, notices, showCaptures, livenessOf, onToggleCaptures, onShowGrid, capturesPanel)
         }
     }
@@ -241,15 +259,22 @@ internal fun MirrorScreen(
 /**
  * What the device pane shows about the selected device.
  *
+ * @property hasXrViewControls whether the device's view can be turned, recentered and switched to
+ *   passthrough from here, which takes a controller that drives it: an XR emulator that takes input.
+ * @property xrPassthrough whether an XR emulator shows the room through its scene; null for any other device, and until it is read.
  * @property recordingSinceMillis when the selected device's recording started; null while it is not recording.
+ * @property videoPaused whether the device's video is paused: the view keeps its last frame and takes no input.
  */
 internal class DevicePaneState(
     val devices: List<DeviceListing>,
     val device: DeviceListing,
     val capabilities: DeviceCapabilities,
+    val hasXrViewControls: Boolean,
     val state: MirrorState,
     val screenPower: ScreenPower?,
+    val xrPassthrough: Boolean?,
     val recordingSinceMillis: Long?,
+    val videoPaused: Boolean,
 )
 
 @Composable
@@ -259,42 +284,70 @@ private fun DevicePane(
     actions: MirrorActions,
     notices: MirrorNoticeActions,
     showCaptures: Boolean,
-    livenessOf: (String) -> DeviceLiveness,
+    livenessOf: (MirrorDeviceId) -> DeviceLiveness,
     onToggleCaptures: () -> Unit,
     onShowGrid: () -> Unit,
     capturesPanel: @Composable () -> Unit,
 ) {
+    var lookingAround by remember(pane.device.id, pane.hasXrViewControls) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        DeviceToolbar(pane, actions, showCaptures, livenessOf, onToggleCaptures, onShowGrid)
+        DeviceToolbar(
+            pane = pane,
+            actions = actions,
+            showCaptures = showCaptures,
+            lookingAround = lookingAround,
+            livenessOf = livenessOf,
+            onToggleCaptures = onToggleCaptures,
+            onToggleLookingAround = { lookingAround = !lookingAround },
+            onShowGrid = onShowGrid,
+        )
         if (showCaptures) {
             JwSplitPane(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 state = rememberJwSplitPaneState(VIDEO_FRACTION),
-                first = { LiveView(pane, surface, actions, notices) },
+                first = { LiveView(pane, surface, actions, notices, lookingAround) },
                 second = capturesPanel,
             )
         } else {
-            Box(Modifier.weight(1f).fillMaxWidth()) { LiveView(pane, surface, actions, notices) }
+            Box(Modifier.weight(1f).fillMaxWidth()) { LiveView(pane, surface, actions, notices, lookingAround) }
         }
     }
 }
 
+@OptIn(ExperimentalJetWhaleApi::class)
 @Composable
-private fun LiveView(pane: DevicePaneState, surface: MirrorSurface, actions: MirrorActions, notices: MirrorNoticeActions) {
+private fun LiveView(pane: DevicePaneState, surface: MirrorSurface, actions: MirrorActions, notices: MirrorNoticeActions, lookingAround: Boolean) {
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            MirrorVideo(surface = surface, deviceId = pane.device.id, interactive = pane.capabilities.inputRefusal == null, onTap = actions::tap, onSwipe = actions::swipe, modifier = Modifier.fillMaxSize())
+        Box(Modifier.weight(1f).fillMaxWidth().jwAiOperatingRingWhileOperated(MirrorUiTarget.LiveView, shape = RectangleShape)) {
+            MirrorVideo(
+                surface = surface,
+                deviceId = pane.device.id,
+                interactive = pane.capabilities.inputRefusal == null && !pane.videoPaused,
+                onTap = actions::tap,
+                onSwipe = actions::swipe,
+                onLookAround = if (lookingAround) actions::turnXrViewWithDrag else null,
+                modifier = Modifier.fillMaxSize(),
+            )
             val switching = surface.deviceId != pane.device.id
             when {
-                surface.showingKeptFrame || (switching && surface.hasKeptFrame(pane.device.id)) -> ReconnectingScrim()
+                pane.videoPaused -> NotLiveScrim { VideoPausedTag() }
+                surface.showingKeptFrame || (switching && surface.hasKeptFrame(pane.device.id)) -> NotLiveScrim { JwTag(text = "Reconnecting…") }
                 switching -> JwEmptyState(title = "Connecting to ${pane.device.name}…")
                 else -> StateOverlay(pane.device, pane.state)
             }
             if (pane.screenPower?.awake == false) ScreenOffOverlay(onWake = actions::wake)
             MirrorNoticeHost(notices, Modifier.align(Alignment.BottomCenter).padding(JwSpacing.large))
         }
-        (pane.state as? MirrorState.Polling)?.let { JwBanner(text = "Showing screenshots, since live video is unavailable: ${it.reason}", tone = JwTone.Warning) }
+        (pane.state as? MirrorState.Polling)?.let { polling ->
+            JwBanner(
+                text = "Showing screenshots${if (pane.capabilities.inputRefusal != null) " without input" else ""}, since live video is unavailable: ${polling.reason}",
+                tone = JwTone.Warning,
+                actions = { JwButton(text = "Retry", onClick = actions::retryLiveVideo, style = JwButtonStyle.Text) },
+            )
+        }
         if (pane.device.kind == DeviceKind.IosDevice) IphoneInputBanner(pane.capabilities.inputRefusal, actions.developmentTeam, actions::updateDevelopmentTeam)
+        val isXrDevice = pane.device.kind == DeviceKind.AndroidXrEmulator || pane.device.kind == DeviceKind.AndroidXrHeadset
+        if (isXrDevice) pane.capabilities.inputRefusal?.let { JwBanner(text = "No input: $it", tone = JwTone.Info) }
         if (pane.capabilities.inputRefusal == null) TextInput(onSend = actions::inputText)
         MirrorStatsLine(surface = surface, state = pane.state)
     }
@@ -317,15 +370,16 @@ private fun StateOverlay(device: DeviceListing, state: MirrorState) {
     }
 }
 
+/** Dims a frame that is not live, with [label] centered on it saying why. */
 @Composable
-private fun ReconnectingScrim() {
-    Box(Modifier.fillMaxSize().background(JwTheme.colors.panelBackground.copy(alpha = RECONNECTING_SCRIM_ALPHA)), contentAlignment = Alignment.Center) {
-        JwTag(text = "Reconnecting…")
+private fun NotLiveScrim(label: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(JwTheme.colors.panelBackground.copy(alpha = NOT_LIVE_SCRIM_ALPHA)), contentAlignment = Alignment.Center) {
+        label()
     }
 }
 
 /** Dim enough to read as not live, light enough to recognize the screen. */
-private const val RECONNECTING_SCRIM_ALPHA = 0.5f
+private const val NOT_LIVE_SCRIM_ALPHA = 0.5f
 
 @Composable
 private fun ScreenOffOverlay(onWake: () -> Unit) {
@@ -338,6 +392,7 @@ private fun ScreenOffOverlay(onWake: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalJetWhaleApi::class)
 @Composable
 private fun TextInput(onSend: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
@@ -346,7 +401,12 @@ private fun TextInput(onSend: (String) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(JwSpacing.small),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        JwTextField(value = text, onValueChange = { text = it }, placeholder = "Text to type on the device", modifier = Modifier.weight(1f))
+        JwTextField(
+            value = text,
+            onValueChange = { text = it },
+            placeholder = "Text to type on the device",
+            modifier = Modifier.weight(1f).jwAiOperatingRingWhileOperated(MirrorUiTarget.TextInput, shape = JwShapes.small),
+        )
         JwButton(
             text = "Type",
             style = JwButtonStyle.Secondary,
