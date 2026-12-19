@@ -2,6 +2,7 @@ package com.kitakkun.jetwhale.host.data.plugin
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,6 +15,8 @@ import androidx.compose.ui.semantics.SemanticsOwner
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
+import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
+import com.kitakkun.jetwhale.host.model.AiOperatedUiTargetsService
 import com.kitakkun.jetwhale.host.model.DynamicPluginBridgeProvider
 import com.kitakkun.jetwhale.host.model.HostSession
 import com.kitakkun.jetwhale.host.model.PluginComposeScene
@@ -23,6 +26,7 @@ import com.kitakkun.jetwhale.host.model.WindowInfoUpdater
 import com.kitakkun.jetwhale.host.sdk.InternalJetWhaleHostApi
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPlugin
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPluginUi
+import com.kitakkun.jetwhale.host.sdk.LocalAiOperatedUiTargets
 import com.kitakkun.jetwhale.host.sdk.LocalIsMcpCapture
 import com.kitakkun.jetwhale.host.sdk.LocalJetWhalePluginStorage
 import dev.zacsweers.metro.AppScope
@@ -32,13 +36,14 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-@OptIn(InternalComposeUiApi::class, InternalJetWhaleHostApi::class)
+@OptIn(InternalComposeUiApi::class, InternalJetWhaleHostApi::class, ExperimentalJetWhaleApi::class)
 @ContributesBinding(AppScope::class)
 @SingleIn(AppScope::class)
 @Inject
 class DefaultPluginComposeSceneService(
     private val pluginBridgeProvider: DynamicPluginBridgeProvider,
     private val pluginInstanceService: PluginInstanceService,
+    private val aiOperatedUiTargetsService: AiOperatedUiTargetsService,
 ) : PluginComposeSceneService {
     /** A scene together with the plugin instance it composes, so a replaced instance invalidates it. */
     private class CachedScene(
@@ -78,11 +83,14 @@ class DefaultPluginComposeSceneService(
                 platformContext = windowUpdatableContext,
             )
             val isMcpCapture = mutableStateOf(false)
+            val operatedUiTargetsFlow = aiOperatedUiTargetsService.operatedUiTargetsFlow(pluginId = pluginId, sessionId = sessionId)
 
             composeScene.setContent {
+                val operatedUiTargets by operatedUiTargetsFlow.collectAsState(initial = emptySet())
                 CompositionLocalProvider(
                     LocalJetWhalePluginStorage provides pluginInstance.boundStorageForRuntime(),
                     LocalIsMcpCapture provides isMcpCapture.value,
+                    LocalAiOperatedUiTargets provides operatedUiTargets,
                 ) {
                     pluginBridgeProvider.PluginEntryPoint {
                         val ui = pluginInstance as? JetWhaleHostPluginUi ?: return@PluginEntryPoint

@@ -23,23 +23,27 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.layout.ContentScale
+import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.host.ui.JwButton
 import com.kitakkun.jetwhale.host.ui.JwCodeBlock
 import com.kitakkun.jetwhale.host.ui.JwEmptyState
 import com.kitakkun.jetwhale.host.ui.JwKeyValueRow
 import com.kitakkun.jetwhale.host.ui.JwSegmentedButtons
+import com.kitakkun.jetwhale.host.ui.JwShapes
 import com.kitakkun.jetwhale.host.ui.JwSpacing
 import com.kitakkun.jetwhale.host.ui.JwSplitPane
 import com.kitakkun.jetwhale.host.ui.JwText
 import com.kitakkun.jetwhale.host.ui.JwTheme
 import com.kitakkun.jetwhale.host.ui.JwTone
 import com.kitakkun.jetwhale.host.ui.JwTreeRow
+import com.kitakkun.jetwhale.host.ui.jwAiOperatingRingWhileOperated
 import com.kitakkun.jetwhale.host.ui.rememberJwSplitPaneState
 import com.kitakkun.jetwhale.plugins.storage.protocol.DirectoryMeasurement
 import com.kitakkun.jetwhale.plugins.storage.protocol.FileEntry
@@ -87,7 +91,7 @@ internal fun FilesPane(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalJetWhaleApi::class)
 @Composable
 private fun FileTreeSplit(
     treeRows: List<FileTreeRow>,
@@ -101,7 +105,11 @@ private fun FileTreeSplit(
     JwSplitPane(
         state = rememberJwSplitPaneState(TREE_FRACTION),
         first = {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(
+                Modifier
+                    .fillMaxSize()
+                    .jwAiOperatingRingWhileOperated(StorageUiTarget.FileTree, shape = RectangleShape),
+            ) {
                 items(treeRows, key = FileTreeRow::location) { row ->
                     var pressedWithAlt by remember { mutableStateOf(false) }
                     JwTreeRow(
@@ -117,6 +125,7 @@ private fun FileTreeSplit(
                         // the click: the arrow keys and Enter run the same callbacks with no press
                         // behind them.
                         modifier = Modifier
+                            .jwAiOperatingRingWhileOperated(StorageUiTarget.FileEntry(row.location), shape = JwShapes.small)
                             .onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) {
                                 pressedWithAlt = it.keyboardModifiers.isAltPressed
                             }
@@ -140,17 +149,19 @@ private fun FileTreeSplit(
             if (selectedRow == null) {
                 JwEmptyState(title = "Nothing selected", description = "Pick a file to preview it, or a directory to see where it is.")
             } else {
-                EntryDetail(
-                    row = selectedRow,
-                    facts = EntryFacts(
+                Box(Modifier.fillMaxSize().jwAiOperatingRingWhileOperated(StorageUiTarget.FileEntry(selectedRow.location), shape = RectangleShape)) {
+                    EntryDetail(
                         row = selectedRow,
-                        root = fileRoots.firstOrNull { it.name == selectedRow.location.rootName },
-                        loadedFile = loadedFile?.takeIf { it.location == selectedRow.location },
-                        directoryMeasurement = directoryMeasurement,
-                        fileSha256 = fileSha256,
-                    ),
-                    actions = actions,
-                )
+                        facts = EntryFacts(
+                            row = selectedRow,
+                            root = fileRoots.firstOrNull { it.name == selectedRow.location.rootName },
+                            loadedFile = loadedFile?.takeIf { it.location == selectedRow.location },
+                            directoryMeasurement = directoryMeasurement,
+                            fileSha256 = fileSha256,
+                        ),
+                        actions = actions,
+                    )
+                }
             }
         },
     )

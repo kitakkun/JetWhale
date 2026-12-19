@@ -55,7 +55,7 @@ class CaptureSelectionTest {
 }
 
 private fun info(kind: CaptureKind) = CaptureInfo(
-    deviceId = "emulator-5554",
+    deviceId = MirrorDeviceId("emulator-5554"),
     deviceName = "Pixel 9",
     platform = "Android",
     deviceKind = "Emulator",
