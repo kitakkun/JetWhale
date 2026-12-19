@@ -17,6 +17,8 @@ import com.kitakkun.jetwhale.host.model.McpClientSetup
 import com.kitakkun.jetwhale.host.model.McpHostToolGroup
 import com.kitakkun.jetwhale.host.model.OfficialPluginCatalog
 import com.kitakkun.jetwhale.host.sdk.InternalJetWhaleHostApi
+import com.kitakkun.jetwhale.host.sdk.JetWhaleAdb
+import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPluginContext
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCapablePlugin
 import com.kitakkun.jetwhale.host.settings.plugin.OfficialPluginUiState
 import com.kitakkun.jetwhale.host.settings.plugin.PluginSettingsScreen
@@ -202,10 +204,15 @@ private fun serverSettingsUiState(permissions: McpPermissionsUiState): ServerSet
 @OptIn(ExperimentalJetWhaleApi::class, InternalJetWhaleHostApi::class)
 private fun networkToolPermissions(): List<McpPluginToolUiState> {
     val pluginScope = CoroutineScope(Job())
-    val plugin = NetworkHostPluginFactory().createPlugin()
+    val plugin = NetworkHostPluginFactory().createPlugin(NoAdbContext)
     plugin.bindPluginScope(pluginScope)
     plugin.bindStorage(InMemoryPluginStorage(emptyMap()))
     val tools = (plugin as JetWhaleMcpCapablePlugin).mcpCommands.map { McpPluginToolUiState(toolName = it.name, allowed = true) }
     pluginScope.cancel()
     return tools
+}
+
+@OptIn(ExperimentalJetWhaleApi::class)
+private object NoAdbContext : JetWhaleHostPluginContext {
+    override val adb: JetWhaleAdb get() = error("the Network Inspector does not run adb")
 }

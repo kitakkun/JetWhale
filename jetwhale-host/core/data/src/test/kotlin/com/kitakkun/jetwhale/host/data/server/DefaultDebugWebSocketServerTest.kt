@@ -1,5 +1,6 @@
 package com.kitakkun.jetwhale.host.data.server
 
+import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.host.data.plugin.DefaultPluginInstanceService
 import com.kitakkun.jetwhale.host.data.plugin.DefaultPluginSessionReconciliationService
 import com.kitakkun.jetwhale.host.data.plugin.SinglePluginFactoryRepository
@@ -15,7 +16,9 @@ import com.kitakkun.jetwhale.host.model.EnabledPluginsRepository
 import com.kitakkun.jetwhale.host.model.HostDiscoveryAdvertiser
 import com.kitakkun.jetwhale.host.model.LoadedHostPlugin
 import com.kitakkun.jetwhale.host.model.PluginDataStoreRepository
+import com.kitakkun.jetwhale.host.sdk.JetWhaleAdb
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPlugin
+import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPluginContext
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPluginFactory
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPluginManifest
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMessagingHostPlugin
@@ -73,7 +76,7 @@ class DefaultDebugWebSocketServerTest {
                 factoryClass = "com.example.TestFactory",
             ),
             factory = object : JetWhaleHostPluginFactory {
-                override fun createPlugin(): JetWhaleHostPlugin = RequestingOnPreparePlugin()
+                override fun createPlugin(context: JetWhaleHostPluginContext): JetWhaleHostPlugin = RequestingOnPreparePlugin()
             },
         ),
     )
@@ -83,6 +86,7 @@ class DefaultDebugWebSocketServerTest {
         pluginDataStoreRepository = mock<PluginDataStoreRepository> {
             every { storageFor(any()) } returns mock()
         },
+        pluginContext = NoAdbContext,
     )
     private val server = DefaultDebugWebSocketServer(
         adbAutoPortMappingService = adbAutoPortMappingService,
@@ -242,4 +246,9 @@ class DefaultDebugWebSocketServerTest {
         const val MAPPING_TIMEOUT_MILLIS = 10_000L
         const val UNMAPPING_DURATION_MILLIS = 2_000L
     }
+}
+
+@OptIn(ExperimentalJetWhaleApi::class)
+private object NoAdbContext : JetWhaleHostPluginContext {
+    override val adb: JetWhaleAdb get() = error("no plugin here runs adb")
 }

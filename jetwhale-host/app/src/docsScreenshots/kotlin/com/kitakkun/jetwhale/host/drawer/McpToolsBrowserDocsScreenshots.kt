@@ -18,6 +18,8 @@ import com.kitakkun.jetwhale.host.model.McpToolParameterSummary
 import com.kitakkun.jetwhale.host.model.McpToolSummary
 import com.kitakkun.jetwhale.host.model.SessionTransportSecurity
 import com.kitakkun.jetwhale.host.sdk.InternalJetWhaleHostApi
+import com.kitakkun.jetwhale.host.sdk.JetWhaleAdb
+import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPluginContext
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCapablePlugin
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCommand
 import com.kitakkun.jetwhale.plugins.network.host.NetworkHostPluginFactory
@@ -86,7 +88,7 @@ private const val NETWORK_PLUGIN_NAME = "Network Inspector"
 @OptIn(ExperimentalJetWhaleApi::class, InternalJetWhaleHostApi::class)
 private fun toolsBrowserUiState(): McpToolsScreenUiState {
     val pluginScope = CoroutineScope(Job())
-    val plugin = NetworkHostPluginFactory().createPlugin()
+    val plugin = NetworkHostPluginFactory().createPlugin(NoAdbContext)
     plugin.bindPluginScope(pluginScope)
     plugin.bindStorage(InMemoryPluginStorage(emptyMap()))
     val toolRows = (plugin as JetWhaleMcpCapablePlugin).mcpCommands.map { command ->
@@ -165,3 +167,8 @@ private val CALLS = persistentListOf(
         response = """{"transactions":[{"txId":"tx-2","method":"GET","url":"https://example.com/api/items?page=1&size=20","statusCode":200}]}""",
     ),
 )
+
+@OptIn(ExperimentalJetWhaleApi::class)
+private object NoAdbContext : JetWhaleHostPluginContext {
+    override val adb: JetWhaleAdb get() = error("the Network Inspector does not run adb")
+}
