@@ -88,7 +88,7 @@ class McpToolRegistry(
      * The command runs with the plugin instance's [AiOperatedUiTargetsReporter] in its coroutine
      * context, so its marked blocks reach that instance's UI.
      *
-     * @return The result string, or null if not found or plugin returned null.
+     * @return The result string, or null when no live instance in that session offers [toolName].
      */
     @OptIn(InternalJetWhaleHostApi::class)
     suspend fun dispatch(toolName: String, arguments: Map<String, JsonElement>): String? {
