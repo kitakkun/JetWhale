@@ -35,8 +35,8 @@ internal class HtmlInteropContainer(private val containerElement: Element) {
      * The elements apps handed `HtmlElementView`, each with its subtree, as nodes at [depth], in the
      * order Compose stacks them: the last is drawn on top.
      *
-     * @param canvasPlacement where the canvas is now, whose corner an element's bounds in the
-     *   composition are measured from.
+     * @param canvasPlacement where the canvas is drawn now, which turns an element's rectangle in
+     *   the browser's viewport into its bounds in the composition.
      */
     fun htmlNodes(options: NodeTreeCaptureOptions, depth: Int, canvasPlacement: CanvasPlacement): List<HtmlNode> {
         val capture = HtmlElementCapture(options = options, htmlNodeIds = htmlNodeIds, canvasPlacement = canvasPlacement)
@@ -55,12 +55,14 @@ internal class HtmlInteropContainer(private val containerElement: Element) {
     }
 
     /**
-     * The part of the element [nodeId] names that shows now, in CSS pixels from [canvas]'s corner:
-     * its rectangle cut down to Compose's clip on its wrapper and to every element between the two
-     * that clips its overflow. Empty while none of it shows or CSS hides it, and `null` once the
-     * element is gone.
+     * The part of the element [nodeId] names that shows now, in the composition's pixels from its
+     * origin: its rectangle cut down to Compose's clip on its wrapper and to every element between
+     * the two that clips its overflow. Empty while none of it shows or CSS hides it, and `null` once
+     * the element is gone.
+     *
+     * @param canvasPlacement where the canvas is drawn now.
      */
-    fun visibleBoundsOf(nodeId: Int, canvas: Element): NodeBounds? {
+    fun visibleBoundsOf(nodeId: Int, canvasPlacement: CanvasPlacement): NodeBounds? {
         val element = htmlNodeIds.elementOf(nodeId) ?: return null
         if (window.getComputedStyle(element).visibility != "visible") return NodeBounds(left = 0f, top = 0f, right = 0f, bottom = 0f)
         var visibleBounds = element.getBoundingClientRect().toNodeBounds()
@@ -70,14 +72,7 @@ internal class HtmlInteropContainer(private val containerElement: Element) {
             ancestor = ancestor.parentElement
         }
         (ancestor as? HTMLElement)?.let { wrapper -> visibleBounds = visibleBounds.intersect(wrapper.clipPathBounds()) }
-        if (visibleBounds.isEmpty) return visibleBounds
-        val canvasRect = canvas.getBoundingClientRect()
-        return NodeBounds(
-            left = visibleBounds.left - canvasRect.left.toFloat(),
-            top = visibleBounds.top - canvasRect.top.toFloat(),
-            right = visibleBounds.right - canvasRect.left.toFloat(),
-            bottom = visibleBounds.bottom - canvasRect.top.toFloat(),
-        )
+        return if (visibleBounds.isEmpty) visibleBounds else canvasPlacement.boundsInCompositionOf(visibleBounds)
     }
 
     /**
@@ -229,10 +224,13 @@ private fun writeValueThroughElementPrototype(field: Element, value: String) {
  * The part of this interop wrapper that shows, in the browser viewport's coordinates. Compose
  * clips an `HtmlElementView` to what the composition shows of it — scrolled partly out of a list,
  * say — by writing `inset(...)` lengths into the wrapper's `clip-path`, which no rectangle the
- * browser reports takes into account. Anything else there is not Compose's and clips nothing here.
+ * browser reports takes into account. The lengths are the wrapper's own pixels, which a scale
+ * transform around the viewport scales as it does the wrapper. Anything else there is not Compose's
+ * and clips nothing here.
  */
 private fun HTMLElement.clipPathBounds(): NodeBounds {
-    val wholeRect = getBoundingClientRect().toNodeBounds()
+    val rect = getBoundingClientRect()
+    val wholeRect = rect.toNodeBounds()
     val insetLengths = INSET_CLIP_PATH.matchEntire(style.getPropertyValue("clip-path").trim())
         ?.groupValues?.get(1)
         ?.split(' ')
@@ -246,11 +244,13 @@ private fun HTMLElement.clipPathBounds(): NodeBounds {
     val rightInset = insetLengths.getOrNull(1) ?: topInset
     val bottomInset = insetLengths.getOrNull(2) ?: topInset
     val leftInset = insetLengths.getOrNull(3) ?: rightInset
+    val scaleX = renderedScaleX(rect).toFloat()
+    val scaleY = renderedScaleY(rect).toFloat()
     return NodeBounds(
-        left = wholeRect.left + leftInset,
-        top = wholeRect.top + topInset,
-        right = wholeRect.right - rightInset,
-        bottom = wholeRect.bottom - bottomInset,
+        left = wholeRect.left + leftInset * scaleX,
+        top = wholeRect.top + topInset * scaleY,
+        right = wholeRect.right - rightInset * scaleX,
+        bottom = wholeRect.bottom - bottomInset * scaleY,
     )
 }
 

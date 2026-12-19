@@ -23,8 +23,8 @@ import org.w3c.dom.css.CSSStyleDeclaration
  * [MAX_ELEMENT_DEPTH] in the tree, so a whole page embedded in a viewport cannot hold the capture
  * up; the elements past either bound are left out.
  *
- * @param canvasPlacement where the canvas is now, whose corner an element's bounds in the
- *   composition are measured from.
+ * @param canvasPlacement where the canvas is drawn now, which turns an element's rectangle in the
+ *   browser's viewport into its bounds in the composition.
  */
 internal class HtmlElementCapture(
     private val options: NodeTreeCaptureOptions,
@@ -71,12 +71,7 @@ internal class HtmlElementCapture(
         val rect = element.getBoundingClientRect()
         val boundsInViewport = NodeBounds(left = rect.left.toFloat(), top = rect.top.toFloat(), right = rect.right.toFloat(), bottom = rect.bottom.toFloat())
         return HtmlElementBounds(
-            bounds = NodeBounds(
-                left = boundsInViewport.left - canvasPlacement.left,
-                top = boundsInViewport.top - canvasPlacement.top,
-                right = boundsInViewport.right - canvasPlacement.left,
-                bottom = boundsInViewport.bottom - canvasPlacement.top,
-            ),
+            bounds = canvasPlacement.boundsInCompositionOf(boundsInViewport),
             boundsInScreen = if (computedStyle.visibility == "visible") {
                 boundsInViewport.intersect(visibleArea)
             } else {

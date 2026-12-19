@@ -11,9 +11,9 @@ import kotlin.time.Duration
  * The box the host draws over one node of a viewport, as an element over the canvas.
  *
  * It goes next to the canvas in the viewport's shadow root, positioned from the composition's
- * origin, so the bounds a capture reports place it as they are and it scrolls with the canvas. In
- * the shadow root it stays out of the document the app's own code walks, and it is not part of the
- * accessibility DOM, so a capture never reports it.
+ * origin, so the bounds a capture reports place it as they are and it scrolls and scales with the
+ * canvas. In the shadow root it stays out of the document the app's own code walks, and it is not
+ * part of the accessibility DOM, so a capture never reports it.
  *
  * The invariant it holds is that a box on screen is in the right place. Compose moves a node by
  * rewriting the accessibility DOM, and an embedded HTML element moves with what changes or scrolls

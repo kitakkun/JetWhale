@@ -25,7 +25,11 @@ import kotlin.time.TimeSource
  * Nothing here reads a field's content. A field's text is replaced by selecting all of its input,
  * not by measuring what it holds.
  */
-internal class FieldTextInput(private val accessibilityDom: AccessibilityDom, private val changeWatcher: AccessibilityDomChangeWatcher) {
+internal class FieldTextInput(
+    private val viewportCanvas: ViewportCanvas,
+    private val accessibilityDom: AccessibilityDom,
+    private val changeWatcher: AccessibilityDomChangeWatcher,
+) {
     /** Replaces the content of [element]'s field with [text]. */
     suspend fun replaceText(element: HTMLElement, text: String): NodeActionResult {
         if (!element.isEditableNode) return NOT_A_FIELD
@@ -62,12 +66,13 @@ internal class FieldTextInput(private val accessibilityDom: AccessibilityDom, pr
         while (started.elapsedNow() < FIELD_INPUT_WAIT) {
             val input = focusedFieldInput()
             val inputBounds = focusedFieldInputBounds()
-            val nodeBounds = accessibilityDom.boundsOf(element)
+            val nodeBounds = accessibilityDom.boundsOf(element, viewportCanvas.measurePlacement())
             // The input's left edge is the caret, and Compose makes the input at least a pixel
             // wide, so for a caret at the field's right edge the rest of the input lies past the
             // field.
             val isInputOverField = inputBounds != null && nodeBounds != null &&
-                inputBounds.left in nodeBounds.left..nodeBounds.right && inputBounds.centerY in nodeBounds.top..nodeBounds.bottom
+                inputBounds.left in (nodeBounds.left - CARET_MATCH_SLACK)..(nodeBounds.right + CARET_MATCH_SLACK) &&
+                inputBounds.centerY in (nodeBounds.top - CARET_MATCH_SLACK)..(nodeBounds.bottom + CARET_MATCH_SLACK)
             if (input != null && isInputOverField) return input
             delay(POLL_INTERVAL)
         }
@@ -81,10 +86,10 @@ internal class FieldTextInput(private val accessibilityDom: AccessibilityDom, pr
     private fun focusedFieldInput(): HTMLElement? = accessibilityDom.canvasContainer?.children?.asList()?.firstOrNull { it.hasAttribute("inputmode") } as? HTMLElement
 
     /**
-     * Where Compose places its input, from the composition's origin, as it sets it on the canvas's
-     * container, or `null` while the input has no area, as before Compose first places it. The
-     * input's own rectangle is no substitute: its CSS keeps it inside the browser's viewport,
-     * wherever the field is.
+     * Where Compose places its input, in the composition's pixels from its origin, as it sets it on
+     * the canvas's container, or `null` while the input has no area, as before Compose first places
+     * it. The input's own rectangle is no substitute: its CSS keeps it inside the browser's
+     * viewport, wherever the field is.
      */
     private fun focusedFieldInputBounds(): NodeBounds? {
         val style = (accessibilityDom.canvasContainer as? HTMLElement)?.style ?: return null
@@ -107,6 +112,14 @@ private val FIELD_WITHOUT_INPUT: NodeActionResult = NodeActionResult(
 private val FIELD_INPUT_WAIT: Duration = 1200.milliseconds
 
 private val POLL_INTERVAL: Duration = 20.milliseconds
+
+/**
+ * How far past a node's bounds, in the composition's pixels, the input may sit and still count as
+ * over its field. Compose writes the input's place exactly, while the node's bounds come back
+ * through the page's layout and the canvas's scale, so a caret on the field's edge can land a
+ * fraction of a pixel outside it; half a pixel is still far short of any other field.
+ */
+private const val CARET_MATCH_SLACK: Float = 0.5f
 
 /** Built in JavaScript: kotlinx-browser's `InputEventInit` has no `inputType`, which is what Compose reads. */
 @OptIn(ExperimentalWasmJsInterop::class)

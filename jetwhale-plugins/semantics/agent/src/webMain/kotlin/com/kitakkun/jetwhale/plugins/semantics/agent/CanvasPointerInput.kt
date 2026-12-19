@@ -11,7 +11,6 @@ import org.w3c.dom.events.WheelEvent
 import org.w3c.dom.events.WheelEventInit
 import org.w3c.dom.pointerevents.PointerEvent
 import org.w3c.dom.pointerevents.PointerEventInit
-import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -26,7 +25,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * of it that handles the input itself, or a container around it that handles what the node does not.
  */
 internal class CanvasPointerInput(
-    private val canvas: HTMLElement,
+    private val viewportCanvas: ViewportCanvas,
     private val accessibilityDom: AccessibilityDom,
     private val changeWatcher: AccessibilityDomChangeWatcher,
 ) {
@@ -42,21 +41,21 @@ internal class CanvasPointerInput(
      */
     suspend fun turnWheelAt(element: HTMLElement, scrollX: Float, scrollY: Float): NodeActionResult {
         if (scrollX == 0f && scrollY == 0f) return NodeActionResult(performed = false, message = "ScrollBy needs a scrollX or scrollY other than 0")
-        val bounds = accessibilityDom.boundsOf(element)?.takeUnless(NodeBounds::isEmpty) ?: return NODE_WITHOUT_AREA
+        val bounds = accessibilityDom.boundsOf(element, viewportCanvas.measurePlacement())?.takeUnless(NodeBounds::isEmpty) ?: return NODE_WITHOUT_AREA
         if (scrollY != 0f) {
             changeWatcher.expectChangeFromAction()
-            dispatchAtCenterOf(bounds) { clientX, clientY -> pixelWheelEvent(clientX, clientY, deltaX = 0.0, deltaY = scrollY.toDouble()) }
+            viewportCanvas.dispatchEventAt(bounds.centerX, bounds.centerY) { clientX, clientY -> pixelWheelEvent(clientX, clientY, deltaX = 0.0, deltaY = scrollY.toDouble()) }
         }
         if (scrollX != 0f) {
             val boundsForHorizontalTurn = if (scrollY == 0f) {
                 bounds
             } else {
                 changeWatcher.awaitSettled()
-                accessibilityDom.boundsOf(element)?.takeIf { accessibilityDom.contains(element) && !it.isEmpty }
+                accessibilityDom.boundsOf(element, viewportCanvas.measurePlacement())?.takeIf { accessibilityDom.contains(element) && !it.isEmpty }
                     ?: return NodeActionResult(performed = true, message = "the vertical turn took the node out of reach, so the wheel did not turn horizontally")
             }
             changeWatcher.expectChangeFromAction()
-            dispatchAtCenterOf(boundsForHorizontalTurn) { clientX, clientY -> pixelWheelEvent(clientX, clientY, deltaX = scrollX.toDouble(), deltaY = 0.0) }
+            viewportCanvas.dispatchEventAt(boundsForHorizontalTurn.centerX, boundsForHorizontalTurn.centerY) { clientX, clientY -> pixelWheelEvent(clientX, clientY, deltaX = scrollX.toDouble(), deltaY = 0.0) }
         }
         return NodeActionResult(
             performed = true,
@@ -74,27 +73,17 @@ internal class CanvasPointerInput(
      * write during the hold may show no more than the node being pressed.
      */
     suspend fun longClick(element: HTMLElement): NodeActionResult {
-        val bounds = accessibilityDom.boundsOf(element)?.takeUnless(NodeBounds::isEmpty) ?: return NODE_WITHOUT_AREA
-        dispatchAtCenterOf(bounds) { clientX, clientY -> primaryMousePointerEvent("pointerdown", clientX, clientY, buttons = 1) }
+        val bounds = accessibilityDom.boundsOf(element, viewportCanvas.measurePlacement())?.takeUnless(NodeBounds::isEmpty) ?: return NODE_WITHOUT_AREA
+        viewportCanvas.dispatchEventAt(bounds.centerX, bounds.centerY) { clientX, clientY -> primaryMousePointerEvent("pointerdown", clientX, clientY, buttons = 1) }
         withContext(NonCancellable) {
             delay(LONG_PRESS_HOLD)
             changeWatcher.expectChangeFromAction()
-            dispatchAtCenterOf(bounds) { clientX, clientY -> primaryMousePointerEvent("pointerup", clientX, clientY, buttons = 0) }
+            viewportCanvas.dispatchEventAt(bounds.centerX, bounds.centerY) { clientX, clientY -> primaryMousePointerEvent("pointerup", clientX, clientY, buttons = 0) }
         }
         return NodeActionResult(
             performed = true,
             message = "the page does not say whether this node takes a long click: a press was held at its center, which a node with only OnClick takes as a click",
         )
-    }
-
-    /**
-     * Dispatches to the canvas the event [createEvent] builds for the center of [bounds], in the
-     * browser viewport's coordinates as of now, so the event lands at the same point in the
-     * composition however the page has scrolled since an earlier one.
-     */
-    private fun dispatchAtCenterOf(bounds: NodeBounds, createEvent: (clientX: Int, clientY: Int) -> Event) {
-        val canvasRect = canvas.getBoundingClientRect()
-        canvas.dispatchEvent(createEvent((canvasRect.left + bounds.centerX).roundToInt(), (canvasRect.top + bounds.centerY).roundToInt()))
     }
 }
 

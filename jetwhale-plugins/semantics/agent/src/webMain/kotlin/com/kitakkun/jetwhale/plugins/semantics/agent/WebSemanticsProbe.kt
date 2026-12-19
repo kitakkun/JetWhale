@@ -124,7 +124,7 @@ private fun Element.createViewportNodeSource(): ComposeNodeSource? {
     return ComposeViewportNodeSource(
         sourceId = sourceId,
         label = viewportLabel(),
-        canvas = canvas,
+        viewportCanvas = ViewportCanvas(canvas),
         accessibilityRoot = accessibilityRoot,
         htmlInteropContainer = nextElementSibling?.let(::HtmlInteropContainer),
     )

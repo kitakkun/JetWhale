@@ -16,8 +16,10 @@ import kotlin.time.Duration
  *
  * The tree is the merged semantics tree, the only one Compose writes into the page, so
  * [NodeTreeCaptureOptions.merged] has no effect. Bounds are CSS pixels, the unit every browser tool
- * takes, and the root's density is `1`: a CSS pixel is what Compose for Web calls a dp. On screen
- * means in the browser's viewport.
+ * takes, and the root's density is `1`: a CSS pixel is what Compose for Web calls a dp. A node's
+ * bounds are in the composition's own pixels, and its bounds on screen are where the page draws it
+ * in the browser's viewport, so a scale transform on the viewport or around it changes the second
+ * alone; [CanvasPlacement] converts between the two.
  *
  * The HTML elements the app embeds with `HtmlElementView` follow the Compose content as the root
  * node's last children, read from [htmlInteropContainer] when the viewport has one.
@@ -27,7 +29,7 @@ import kotlin.time.Duration
 internal class ComposeViewportNodeSource(
     override val sourceId: String,
     private val label: String,
-    private val canvas: HTMLElement,
+    private val viewportCanvas: ViewportCanvas,
     accessibilityRoot: HTMLElement,
     private val htmlInteropContainer: HtmlInteropContainer?,
 ) : RegistryAwareNodeSource,
@@ -36,8 +38,8 @@ internal class ComposeViewportNodeSource(
     private val elementIds = AccessibilityElementIds(accessibilityDom)
     private val changeWatcher = AccessibilityDomChangeWatcher(accessibilityDom)
     private val highlightOverlay = NodeHighlightOverlay(accessibilityDom, htmlInteropContainer)
-    private val canvasPointerInput = CanvasPointerInput(canvas, accessibilityDom, changeWatcher)
-    private val fieldTextInput = FieldTextInput(accessibilityDom, changeWatcher)
+    private val canvasPointerInput = CanvasPointerInput(viewportCanvas, accessibilityDom, changeWatcher)
+    private val fieldTextInput = FieldTextInput(viewportCanvas, accessibilityDom, changeWatcher)
     private val actionMutex = Mutex()
     private var unregistered = false
 
@@ -53,7 +55,7 @@ internal class ComposeViewportNodeSource(
         if (!accessibilityDom.isConnected) return null
 
         elementIds.releaseElementsRemovedFromDom()
-        val canvasPlacement = measureCanvasPlacement()
+        val canvasPlacement = viewportCanvas.measurePlacement()
         val capture = AccessibilityDomCapture(
             options = options,
             accessibilityDom = accessibilityDom,
@@ -151,17 +153,13 @@ internal class ComposeViewportNodeSource(
 
     /** Where node [nodeId] is now, visible exactly when a capture would report it visible. */
     private fun highlightedNodePositionOf(nodeId: Int): HighlightedNodePosition {
+        val canvasPlacement = viewportCanvas.measurePlacement()
         if (nodeId < 0 && htmlInteropContainer != null) {
-            val visibleBounds = htmlInteropContainer.visibleBoundsOf(nodeId, canvas) ?: return HighlightedNodePosition.Gone
+            val visibleBounds = htmlInteropContainer.visibleBoundsOf(nodeId, canvasPlacement) ?: return HighlightedNodePosition.Gone
             return if (visibleBounds.isEmpty) HighlightedNodePosition.Invisible else HighlightedNodePosition.Visible(visibleBounds)
         }
-        val bounds = elementIds.elementOf(nodeId)?.let(accessibilityDom::boundsOf) ?: return HighlightedNodePosition.Gone
-        return if (measureCanvasPlacement().boundsInScreenOf(bounds).isEmpty) HighlightedNodePosition.Invisible else HighlightedNodePosition.Visible(bounds)
-    }
-
-    private fun measureCanvasPlacement(): CanvasPlacement {
-        val canvasRect = canvas.getBoundingClientRect()
-        return CanvasPlacement(left = canvasRect.left.toFloat(), top = canvasRect.top.toFloat(), clipBounds = canvas.clipBounds())
+        val bounds = elementIds.elementOf(nodeId)?.let { accessibilityDom.boundsOf(it, canvasPlacement) } ?: return HighlightedNodePosition.Gone
+        return if (canvasPlacement.boundsInScreenOf(bounds).isEmpty) HighlightedNodePosition.Invisible else HighlightedNodePosition.Visible(bounds)
     }
 }
 
