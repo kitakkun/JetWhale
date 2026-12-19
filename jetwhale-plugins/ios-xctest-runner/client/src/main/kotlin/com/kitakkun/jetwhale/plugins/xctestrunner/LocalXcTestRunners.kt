@@ -4,27 +4,41 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.ProducerScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import java.io.File
 import java.io.IOException
 import java.time.Clock
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.DurationUnit
 
 internal const val IPROXY_INSTALL_COMMAND = "brew install libimobiledevice"
 
 internal const val IPROXY_MISSING_REFUSAL = "driving an iPhone needs iproxy, which forwards a port to it over USB: $IPROXY_INSTALL_COMMAND"
+
+private const val JVM_EXITING_REFUSAL = "this process is exiting, so it starts no XCTest runner"
 
 internal const val NO_DEVELOPMENT_TEAM_REFUSAL = "driving an iPhone needs your Apple development team, which signs the XCTest runner that sends its input"
 
@@ -48,8 +62,9 @@ internal class Attachment(
  * replaced. Starting or replacing a device's runner holds that device's lock, so two plugins never
  * start two runners for one device.
  *
- * A runner ends its own test after [idleTimeout] without commands, so it never outlives the hosts
- * that use it for long; the ones this process started are also ended when it exits.
+ * A runner ends its own test after [idleTimeout] without commands or streamed frames, unless a lease
+ * holds it; a lease runs out too, so a runner never outlives the hosts that use it for long. The ones
+ * this process started are also ended when it exits.
  */
 internal class LocalXcTestRunners(
     private val runnerStateDirectory: RunnerStateDirectory,
@@ -64,6 +79,7 @@ internal class LocalXcTestRunners(
     private val idleTimeout: Duration,
     private val startTimeout: Duration,
     private val lockTimeout: Duration,
+    private val clock: Clock,
     private val scope: CoroutineScope,
 ) : XcTestRunners {
     private class StartedRunnerProcesses(val xcodebuild: Process, val forwarder: Process?)
@@ -75,6 +91,10 @@ internal class LocalXcTestRunners(
 
     /** Destinations whose last start failed; a background start leaves them alone until [runnerFor] tries again. */
     private val failedDestinations: MutableSet<RunnerDestination> = ConcurrentHashMap.newKeySet()
+
+    /** Set once this process is exiting, from when no runner may start: none would be ended. */
+    @Volatile
+    private var isJvmExiting = false
 
     override fun refusalFor(target: XcTestRunnerTarget): String? {
         val iosMajorVersion = target.iosMajorVersion
@@ -112,8 +132,30 @@ internal class LocalXcTestRunners(
         }
     }
 
-    /** Kills what this process started, without waiting; for when it exits. */
+    override fun keptAliveUntil(target: XcTestRunnerTarget): Instant? {
+        val keptAliveUntil = runnerStateDirectory.readRunnerState(target.udid)?.keptAliveUntilEpochMillis?.let(Instant::ofEpochMilli) ?: return null
+        return keptAliveUntil.takeIf { it.isAfter(clock.instant()) }
+    }
+
+    /**
+     * Records that [attachment]'s runner is kept alive for [leaseDuration] from now, unless its record is
+     * already another runner's, and returns the time the lease ends.
+     */
+    suspend fun recordLease(attachment: Attachment, leaseDuration: Duration): Instant {
+        val until = clock.instant().plusMillis(leaseDuration.inWholeMilliseconds)
+        runnerStateDirectory.withDeviceLock(attachment.destination.udid, lockTimeout) {
+            val runnerState = runnerStateDirectory.readRunnerState(attachment.destination.udid)?.takeIf { it.pid == attachment.pid } ?: return@withDeviceLock
+            runnerStateDirectory.writeRunnerState(attachment.destination.udid, runnerState.copy(keptAliveUntilEpochMillis = until.toEpochMilli()))
+        }
+        return until
+    }
+
+    /**
+     * Kills what this process started, without waiting, and starts nothing from now on; for when it
+     * exits. A screen stream that its runner's end breaks would otherwise start another.
+     */
     fun destroyStartedRunnerProcesses() {
+        isJvmExiting = true
         startedRunnerProcesses.values.forEach {
             it.xcodebuild.destroyForcibly()
             it.forwarder?.destroyForcibly()
@@ -196,6 +238,7 @@ internal class LocalXcTestRunners(
     private class LaunchedTest(val xcodebuild: Process, val output: KeptOutput)
 
     private suspend fun startRunner(destination: RunnerDestination): Attachment {
+        if (isJvmExiting) throw XcTestRunnerStartException(JVM_EXITING_REFUSAL, null)
         val xctestrun = builds.xctestrunFor(destination)
         val runnerPort = portSource.freePort()
         val token = UUID.randomUUID().toString()
@@ -203,7 +246,10 @@ internal class LocalXcTestRunners(
         var launchedTest: LaunchedTest? = null
         try {
             launchedTest = launchRunnerTest(xctestrun, destination.udid, runnerPort, token)
+            // Registered before isJvmExiting is read again: an exit that begins meanwhile either
+            // finds this xcodebuild to kill or has set the flag the next check sees.
             startedRunnerProcesses[launchedTest.xcodebuild.pid()] = StartedRunnerProcesses(launchedTest.xcodebuild, forward?.process)
+            if (isJvmExiting) throw XcTestRunnerStartException(JVM_EXITING_REFUSAL, null)
             val connection = connector.connect(forward?.localPort ?: runnerPort, token)
             val status = awaitRunnerAnswer(connection, launchedTest, destination)
             recordStartedRunner(destination, launchedTest.xcodebuild, forward, RunnerState(status.protocolVersion, launchedTest.xcodebuild.pid(), forward?.localPort ?: runnerPort, token, destination.developmentTeam))
@@ -314,11 +360,15 @@ internal class LocalXcTestRunners(
                 idleTimeout = IDLE_TIMEOUT,
                 startTimeout = START_TIMEOUT,
                 lockTimeout = LOCK_TIMEOUT,
+                clock = Clock.systemUTC(),
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
             ).also { runners -> Runtime.getRuntime().addShutdownHook(Thread(runners::destroyStartedRunnerProcesses)) }
         }
     }
 }
+
+/** The most frames a second the runner streams its screen at. */
+private const val MAX_SCREEN_STREAM_FPS = 60
 
 /**
  * The most characters one `/typeText` carries; a longer text goes in parts. The runner types 60
@@ -334,39 +384,58 @@ private const val RUNNER_PROJECT_RESOURCE = "/com/kitakkun/jetwhale/plugins/xcte
  * answering is replaced through [runners] and the command sent once more.
  */
 private class AttachedXcTestRunner(
-    private var attachment: Attachment,
+    @Volatile private var attachment: Attachment,
     private val runners: LocalXcTestRunners,
 ) : XcTestRunner {
     override val screen: XcTestRunnerScreen
         get() = attachment.status.let { XcTestRunnerScreen(widthPixels = it.screenWidthPixels, heightPixels = it.screenHeightPixels, scale = it.scale) }
 
-    override suspend fun tap(x: Double, y: Double) = send(
-        "/tap",
-        buildJsonObject {
-            put("x", x)
-            put("y", y)
-        },
-    )
+    override suspend fun tap(x: Double, y: Double, space: XcTestRunnerPointSpace) {
+        send(
+            "/tap",
+            buildJsonObject {
+                put("x", x)
+                put("y", y)
+                put("space", space.wireName)
+            },
+        )
+    }
 
-    override suspend fun longPress(x: Double, y: Double, durationMillis: Int) = send(
-        "/longPress",
-        buildJsonObject {
-            put("x", x)
-            put("y", y)
-            put("durationMillis", durationMillis)
-        },
-    )
+    override suspend fun longPress(x: Double, y: Double, durationMillis: Int, space: XcTestRunnerPointSpace) {
+        send(
+            "/longPress",
+            buildJsonObject {
+                put("x", x)
+                put("y", y)
+                put("durationMillis", durationMillis)
+                put("space", space.wireName)
+            },
+        )
+    }
 
-    override suspend fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMillis: Int) = send(
-        "/swipe",
-        buildJsonObject {
-            put("fromX", fromX)
-            put("fromY", fromY)
-            put("toX", toX)
-            put("toY", toY)
-            put("durationMillis", durationMillis)
-        },
-    )
+    override suspend fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMillis: Int, space: XcTestRunnerPointSpace) {
+        send(
+            "/swipe",
+            buildJsonObject {
+                put("fromX", fromX)
+                put("fromY", fromY)
+                put("toX", toX)
+                put("toY", toY)
+                put("durationMillis", durationMillis)
+                put("space", space.wireName)
+            },
+        )
+    }
+
+    override suspend fun interfaceScreen(): XcTestRunnerInterfaceScreen {
+        val answer = send("/interfaceScreen", JsonObject(emptyMap()))
+        val orientationName = answer.stringField("orientation")
+        return XcTestRunnerInterfaceScreen(
+            orientation = XcTestRunnerOrientation.entries.firstOrNull { it.wireName == orientationName } ?: throw XcTestRunnerException("the XCTest runner reported an unknown orientation: $orientationName", null),
+            widthPixels = answer.intField("widthPixels"),
+            heightPixels = answer.intField("heightPixels"),
+        )
+    }
 
     override suspend fun typeText(text: String) {
         var start = 0
@@ -379,23 +448,83 @@ private class AttachedXcTestRunner(
         }
     }
 
-    override suspend fun pressButton(button: XcTestRunnerButton) = send("/pressButton", buildJsonObject { put("button", button.wireName) })
+    override suspend fun pressButton(button: XcTestRunnerButton) {
+        send("/pressButton", buildJsonObject { put("button", button.wireName) })
+    }
 
-    override suspend fun openAppSwitcher() = send("/openAppSwitcher", JsonObject(emptyMap()))
+    override suspend fun openAppSwitcher() {
+        send("/openAppSwitcher", JsonObject(emptyMap()))
+    }
 
-    override suspend fun activateApp(bundleId: String) = send("/activateApp", buildJsonObject { put("bundleId", bundleId) })
+    override suspend fun activateApp(bundleId: String) {
+        send("/activateApp", buildJsonObject { put("bundleId", bundleId) })
+    }
 
-    private suspend fun send(path: String, body: JsonObject) {
+    override fun streamScreenAsJpeg(maxFps: Int): Flow<ByteArray> {
+        require(maxFps in 1..MAX_SCREEN_STREAM_FPS) { "maxFps must be 1 to $MAX_SCREEN_STREAM_FPS, not $maxFps" }
+        return channelFlow {
+            var attachedSinceLastFrame = false
+            while (true) {
+                val sentFrameCount = try {
+                    sendScreenFrames(attachment, maxFps)
+                } catch (_: RunnerUnreachableException) {
+                    0
+                }
+                if (sentFrameCount > 0) attachedSinceLastFrame = false
+                if (attachedSinceLastFrame) throw XcTestRunnerException("the XCTest runner's screen stream ended before its first frame", null)
+                attachment = runners.reattach(attachment)
+                attachedSinceLastFrame = true
+            }
+        }.conflate()
+    }
+
+    /** Sends the frames of [attachment]'s screen stream into this flow until it ends; returns how many. */
+    private suspend fun ProducerScope<ByteArray>.sendScreenFrames(attachment: Attachment, maxFps: Int): Int {
+        val stream = attachment.connection.openScreenStream(maxFps)
+        return coroutineScope {
+            // A read waits on the socket and ignores cancellation; only closing the stream ends it.
+            val reading = async(Dispatchers.IO) {
+                var sentFrameCount = 0
+                while (true) {
+                    val frame = try {
+                        stream.readJpegFrame()
+                    } catch (_: IOException) {
+                        null
+                    } ?: break
+                    send(frame)
+                    sentFrameCount++
+                }
+                sentFrameCount
+            }
+            try {
+                reading.await()
+            } finally {
+                stream.close()
+            }
+        }
+    }
+
+    override suspend fun keepAlive(duration: Duration): Instant {
+        val answer = send("/lease", buildJsonObject { put("seconds", duration.toDouble(DurationUnit.SECONDS)) })
+        return runners.recordLease(attachment, answer.doubleField("leaseSeconds").seconds)
+    }
+
+    private suspend fun send(path: String, body: JsonObject): JsonObject {
         try {
-            attachment.connection.send(path, body)
-            return
+            return attachment.connection.send(path, body)
         } catch (_: RunnerUnreachableException) {
             attachment = runners.reattach(attachment)
         }
         try {
-            attachment.connection.send(path, body)
+            return attachment.connection.send(path, body)
         } catch (e: RunnerUnreachableException) {
             throw XcTestRunnerException(e.message.orEmpty(), e)
         }
     }
 }
+
+private fun JsonObject.stringField(name: String): String = (this[name] as? JsonPrimitive)?.contentOrNull ?: throw XcTestRunnerException("the XCTest runner's answer has no $name", null)
+
+private fun JsonObject.intField(name: String): Int = doubleField(name).toInt()
+
+private fun JsonObject.doubleField(name: String): Double = (this[name] as? JsonPrimitive)?.doubleOrNull ?: throw XcTestRunnerException("the XCTest runner's answer has no number $name", null)

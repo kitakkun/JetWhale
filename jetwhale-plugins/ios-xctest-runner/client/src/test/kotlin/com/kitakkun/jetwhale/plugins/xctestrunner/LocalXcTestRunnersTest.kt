@@ -1,13 +1,30 @@
 package com.kitakkun.jetwhale.plugins.xctestrunner
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.io.File
 import java.nio.file.Files
 import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.zip.ZipInputStream
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -17,6 +34,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -27,6 +45,7 @@ class LocalXcTestRunnersTest {
     private val launched = mutableListOf<FakeToolProcess>()
     private val connections = mutableMapOf<Int, FakeRunnerConnection>()
     private val settings = TeamSettings()
+    private val clock = MutableClock(Instant.parse("2026-10-09T00:00:00Z"))
     private var nextPort = 20_000
     private var nextPid = 500L
 
@@ -40,8 +59,12 @@ class LocalXcTestRunnersTest {
 
     private val xcodebuildProcesses: List<FakeToolProcess> get() = launched.filter { it.command.first() == "/usr/bin/env" }
 
+    /** Where runners started outside [runTest] run their background work, on real time. */
+    private val realTimeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     @AfterTest
     fun deleteStateRoot() {
+        realTimeScope.cancel()
         stateRoot.deleteRecursively()
     }
 
@@ -63,7 +86,7 @@ class LocalXcTestRunnersTest {
     fun `another plugin uses the recorded runner rather than starting a second one`() = runTest {
         runners().runnerFor(simulator)
 
-        runners().runnerFor(simulator).tap(x = 201.0, y = 437.0)
+        runners().runnerFor(simulator).tap(x = 201.0, y = 437.0, space = XcTestRunnerPointSpace.Fixed)
 
         assertEquals(1, xcodebuildProcesses.size)
         assertEquals(listOf("/tap"), connections.getValue(20_000).paths)
@@ -119,12 +142,62 @@ class LocalXcTestRunnersTest {
         xcodebuildProcesses.single().exit()
         connections.getValue(20_000).unreachable = true
 
-        runner.tap(x = 1.0, y = 2.0)
+        runner.tap(x = 1.0, y = 2.0, space = XcTestRunnerPointSpace.Fixed)
 
         assertEquals(2, xcodebuildProcesses.size)
         val (path, body) = connections.getValue(20_001).sent.single()
         assertEquals("/tap", path)
         assertEquals(2.0, body.getValue("y").jsonPrimitive.double)
+    }
+
+    @Test
+    fun `a point is sent with the space it is in`() = runTest {
+        val runner = runners().runnerFor(simulator)
+
+        runner.tap(x = 300.0, y = 100.0, space = XcTestRunnerPointSpace.Interface)
+        runner.swipe(fromX = 1.0, fromY = 2.0, toX = 3.0, toY = 4.0, durationMillis = 250, space = XcTestRunnerPointSpace.Fixed)
+
+        assertEquals(listOf("interface", "fixed"), connections.getValue(20_000).sent.map { (_, body) -> body.getValue("space").jsonPrimitive.content })
+    }
+
+    @Test
+    fun `the interface screen is how the runner reports it`() = runTest {
+        val runner = runners().runnerFor(simulator)
+        connections.getValue(20_000).answers["/interfaceScreen"] = buildJsonObject {
+            put("orientation", "landscapeRight")
+            put("widthPixels", 2622)
+            put("heightPixels", 1206)
+        }
+
+        val screen = runner.interfaceScreen()
+
+        assertEquals(XcTestRunnerOrientation.LandscapeRight, screen.orientation)
+        assertEquals(2622 to 1206, screen.widthPixels to screen.heightPixels)
+    }
+
+    @Test
+    fun `a lease the runner grants is recorded for every client until it ends`() = runTest {
+        val runner = runners().runnerFor(simulator)
+        connections.getValue(20_000).answers["/lease"] = buildJsonObject { put("leaseSeconds", 600) }
+
+        val until = runner.keepAlive(10.minutes)
+
+        assertEquals(600.0, connections.getValue(20_000).sent.last().second.getValue("seconds").jsonPrimitive.double)
+        assertEquals(Instant.parse("2026-10-09T00:10:00Z"), until)
+        assertEquals(until, runners().keptAliveUntil(simulator))
+        clock.now = Instant.parse("2026-10-09T00:10:01Z")
+        assertNull(runners().keptAliveUntil(simulator))
+    }
+
+    @Test
+    fun `a lease shorter than a second keeps its length rather than ending the lease`() = runTest {
+        val runner = runners().runnerFor(simulator)
+        connections.getValue(20_000).answers["/lease"] = buildJsonObject { put("leaseSeconds", 0.5) }
+
+        val until = runner.keepAlive(500.milliseconds)
+
+        assertEquals(0.5, connections.getValue(20_000).sent.last().second.getValue("seconds").jsonPrimitive.double)
+        assertEquals(Instant.parse("2026-10-09T00:00:00.500Z"), until)
     }
 
     @Test
@@ -147,7 +220,7 @@ class LocalXcTestRunnersTest {
         val runner = runners().runnerFor(simulator)
         connections.getValue(20_000).stopsAnsweringMidCommand = true
 
-        assertFailsWith<XcTestRunnerException> { runner.tap(x = 1.0, y = 2.0) }
+        assertFailsWith<XcTestRunnerException> { runner.tap(x = 1.0, y = 2.0, space = XcTestRunnerPointSpace.Fixed) }
 
         assertEquals(1, xcodebuildProcesses.size)
         assertEquals(listOf("/tap"), connections.getValue(20_000).paths)
@@ -274,6 +347,79 @@ class LocalXcTestRunnersTest {
     }
 
     @Test
+    fun `a process that is exiting starts no runner in place of one that went away`() = runTest {
+        val runners = runners()
+        val runner = runners.runnerFor(simulator)
+        runners.destroyStartedRunnerProcesses()
+        connections.getValue(20_000).unreachable = true
+
+        val failure = assertFailsWith<XcTestRunnerStartException> { runner.tap(x = 1.0, y = 2.0, space = XcTestRunnerPointSpace.Fixed) }
+
+        assertEquals("this process is exiting, so it starts no XCTest runner", failure.message)
+        assertEquals(1, xcodebuildProcesses.size)
+    }
+
+    @Test
+    fun `a collector slower than the screen stream gets the newest frame next and none of those in between`() = runBlocking {
+        val runner = runners(realTimeScope, iproxyPath = null).runnerFor(simulator)
+        val stream = FakeScreenStream().also { connections.getValue(20_000).screenStreams += it }
+        val received = Channel<String>(Channel.UNLIMITED)
+        val firstFrameTaken = CompletableDeferred<Unit>()
+        val collectorCaughtUp = CompletableDeferred<Unit>()
+        val collecting = launch {
+            runner.streamScreenAsJpeg(maxFps = 30).collect { frame ->
+                received.send(frame.decodeToString())
+                firstFrameTaken.complete(Unit)
+                collectorCaughtUp.await()
+            }
+        }
+
+        stream.offer("frame-1")
+        withTimeout(5.seconds) { firstFrameTaken.await() }
+        listOf("frame-2", "frame-3", "frame-4").forEach(stream::offer)
+        withTimeout(5.seconds) { stream.readsBegun.first { it >= 5 } }
+        collectorCaughtUp.complete(Unit)
+
+        assertEquals("frame-1", received.receive())
+        assertEquals("frame-4", withTimeout(5.seconds) { received.receive() })
+        collecting.cancelAndJoin()
+        assertTrue(stream.closed)
+    }
+
+    @Test
+    fun `a screen stream whose runner restarts goes on from the new runner`() = runBlocking {
+        val runner = runners(realTimeScope, iproxyPath = null).runnerFor(simulator)
+        val firstStream = FakeScreenStream()
+        connections.getValue(20_000).screenStreams += firstStream
+        val secondStream = FakeScreenStream()
+        connections[20_001] = FakeRunnerConnection(answering = true).apply { screenStreams += secondStream }
+        val received = Channel<String>(Channel.UNLIMITED)
+        val collecting = launch { runner.streamScreenAsJpeg(maxFps = 30).collect { received.send(it.decodeToString()) } }
+
+        firstStream.offer("from the first runner")
+        assertEquals("from the first runner", withTimeout(5.seconds) { received.receive() })
+        xcodebuildProcesses.single().exit()
+        connections.getValue(20_000).unreachable = true
+        firstStream.end()
+        secondStream.offer("from the second runner")
+
+        assertEquals("from the second runner", withTimeout(5.seconds) { received.receive() })
+        assertEquals(2, xcodebuildProcesses.size)
+        collecting.cancelAndJoin()
+    }
+
+    @Test
+    fun `a screen stream that ends again before its first frame fails rather than reopening in a loop`() = runBlocking {
+        val runner = runners(realTimeScope, iproxyPath = null).runnerFor(simulator)
+        repeat(2) { connections.getValue(20_000).screenStreams += FakeScreenStream().apply { end() } }
+
+        val failure = assertFailsWith<XcTestRunnerException> { withTimeout(5.seconds) { runner.streamScreenAsJpeg(maxFps = 30).collect {} } }
+
+        assertEquals("the XCTest runner's screen stream ended before its first frame", failure.message)
+        assertEquals(1, xcodebuildProcesses.size)
+    }
+
+    @Test
     fun `a process that exits while a runner starts ends that runner's xcodebuild`() = runTest {
         val runners = runners()
         var destroyedByExit = false
@@ -306,7 +452,9 @@ class LocalXcTestRunnersTest {
         connections.getValue(19_000).onShutdown = process::exit
     }
 
-    private fun TestScope.runners(iproxyPath: String? = null) = LocalXcTestRunners(
+    private fun TestScope.runners(iproxyPath: String? = null) = runners(backgroundScope, iproxyPath)
+
+    private fun runners(scope: CoroutineScope, iproxyPath: String?) = LocalXcTestRunners(
         runnerStateDirectory = stateDirectory,
         builds = RunnerBuilds(File(stateRoot, "builds"), runnerProjectZip(), "xcrun", xcodebuildCommands, lockTimeout = 1.minutes, unusedBuildLifetime = 7.days, clock = Clock.systemUTC()),
         xcrunPath = "xcrun",
@@ -328,10 +476,20 @@ class LocalXcTestRunnersTest {
         idleTimeout = 5.minutes,
         startTimeout = 2.minutes,
         lockTimeout = 1.minutes,
-        scope = backgroundScope,
+        clock = clock,
+        scope = scope,
     )
 }
 
 private class TeamSettings : XcTestRunnerSettings {
     override var developmentTeam: String? = null
+}
+
+/** A clock the test moves by hand. */
+private class MutableClock(var now: Instant) : Clock() {
+    override fun instant(): Instant = now
+
+    override fun getZone(): ZoneId = ZoneOffset.UTC
+
+    override fun withZone(zone: ZoneId?): Clock = this
 }

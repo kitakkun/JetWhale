@@ -64,7 +64,7 @@ class MirrorCapturesTest {
     private fun screenshot(name: String) = Capture(
         File(folder, name).apply { writeBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)) },
         CaptureInfo(
-            deviceId = "emulator-5554",
+            deviceId = MirrorDeviceId("emulator-5554"),
             deviceName = "Pixel 9",
             platform = "Android",
             deviceKind = "Emulator",
