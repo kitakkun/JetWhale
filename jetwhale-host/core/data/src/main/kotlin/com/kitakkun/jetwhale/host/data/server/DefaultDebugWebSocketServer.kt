@@ -104,6 +104,7 @@ class DefaultDebugWebSocketServer(
                 transportSecurity = opened.transportSecurity,
                 installedPlugins = opened.result.plugin.requestedPlugins,
                 appMetadata = opened.result.session.appMetadata,
+                appPlatform = opened.result.capabilities.appPlatform,
             )
         }
     }

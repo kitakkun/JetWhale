@@ -1,16 +1,20 @@
 package com.kitakkun.jetwhale.host.mcp
 
+import com.kitakkun.jetwhale.host.model.AiOperatedUiTargetsService
 import com.kitakkun.jetwhale.host.model.McpCapablePlugins
 import com.kitakkun.jetwhale.host.model.McpToolParameterSummary
 import com.kitakkun.jetwhale.host.model.McpToolSummary
 import com.kitakkun.jetwhale.host.model.PluginInstanceService
 import com.kitakkun.jetwhale.host.model.PluginVersionOrder
+import com.kitakkun.jetwhale.host.sdk.AiOperatedUiTargetsReporter
+import com.kitakkun.jetwhale.host.sdk.InternalJetWhaleHostApi
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArgumentException
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCapablePlugin
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpToolDescriptor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -28,7 +32,10 @@ import java.util.concurrent.ConcurrentHashMap
  * is described by the newest version that registers it, and a call runs the version of the target
  * session.
  */
-class McpToolRegistry(private val pluginInstanceService: PluginInstanceService) {
+class McpToolRegistry(
+    private val pluginInstanceService: PluginInstanceService,
+    private val aiOperatedUiTargetsService: AiOperatedUiTargetsService,
+) {
 
     /** Maps a tool name to the sessions that currently have it, each with the version that provides it. */
     private val registrations: ConcurrentHashMap<String, ConcurrentHashMap<String, ToolBinding>> = ConcurrentHashMap()
@@ -77,8 +84,12 @@ class McpToolRegistry(private val pluginInstanceService: PluginInstanceService) 
      * payload that names the sessions the tool is available in. A session that runs a version of the
      * plugin without the tool is answered with one that names that version.
      *
+     * The command runs with the plugin instance's [AiOperatedUiTargetsReporter] in its coroutine
+     * context, so its marked blocks reach that instance's UI.
+     *
      * @return The result string, or null if not found or plugin returned null.
      */
+    @OptIn(InternalJetWhaleHostApi::class)
     suspend fun dispatch(toolName: String, arguments: Map<String, JsonElement>): String? {
         val bindings = registrations[toolName] ?: return null
         val sessionId = (arguments["sessionId"] as? JsonPrimitive)?.content
@@ -98,7 +109,9 @@ class McpToolRegistry(private val pluginInstanceService: PluginInstanceService) 
         ) as? JetWhaleMcpCapablePlugin ?: return null
         val command = plugin.mcpCommands.firstOrNull { it.name == toolName } ?: return null
         return try {
-            command.execute(JetWhaleMcpArguments(JsonObject(arguments - "sessionId")))
+            withContext(aiOperatedUiTargetsService.reporterFor(pluginId = binding.pluginId, sessionId = sessionId)) {
+                command.execute(JetWhaleMcpArguments(JsonObject(arguments - "sessionId")))
+            }
         } catch (e: JetWhaleMcpArgumentException) {
             val listedVersion = bindings.values.newest().version
             val versionNote = if (listedVersion == binding.version) "" else " (session '$sessionId' runs ${binding.pluginId} ${binding.version}; the listed schema is from $listedVersion)"
