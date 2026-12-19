@@ -5,6 +5,8 @@ import kotlinx.collections.immutable.ImmutableList
 
 /**
  * @property transportSecurity Security of the transport carrying this session.
+ * @property appPlatform The app's platform as its agent reports it: `android`, `ios`, `desktop` or `web`;
+ *   null for an agent that does not report one.
  */
 data class DebugSession(
     val id: String,
@@ -16,6 +18,7 @@ data class DebugSession(
     val deviceId: String? = null,
     val deviceName: String? = null,
     val appIconPngBase64: String? = null,
+    val appPlatform: String? = null,
 ) {
     /** The first characters of [id], enough to tell sessions apart on screen. */
     val shortId: String

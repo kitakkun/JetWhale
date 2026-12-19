@@ -16,11 +16,11 @@ import kotlin.concurrent.thread
 import kotlin.time.Duration
 
 /** A device-control operation failed or is not supported; [message] is shown to the user as is. */
-internal class DeviceControlException(message: String, cause: Throwable?) : Exception(message, cause)
+internal open class DeviceControlException(message: String, cause: Throwable?) : Exception(message, cause)
 
 internal fun deviceControlError(message: String): DeviceControlException = DeviceControlException(message, null)
 
-/** Starts external processes; tests replace it to run without adb, simctl or idb. */
+/** Starts external processes; tests replace it to run without adb, simctl or the iPhone capture helper. */
 internal fun interface ProcessLauncher {
     fun start(command: List<String>): Process
 }
@@ -28,7 +28,7 @@ internal fun interface ProcessLauncher {
 internal object SystemProcessLauncher : ProcessLauncher {
     /**
      * The PATH the started processes get, or null to leave them the host's. A tool can search PATH
-     * itself: a pyenv or asdf shim looks there for what it runs, and idb for idb_companion.
+     * itself, as an asdf shim does for what it runs.
      */
     @Volatile
     var launchedProcessPathVariable: String? = null
@@ -36,11 +36,21 @@ internal object SystemProcessLauncher : ProcessLauncher {
     override fun start(command: List<String>): Process = try {
         ProcessBuilder(if (runsOnWindows) command.take(1) + command.drop(1).map(::windowsCommandLineArgument) else command)
             .apply { launchedProcessPathVariable?.let { environment()["PATH"] = it } }
+            .setUtf8LangIfUnset()
             .start()
     } catch (e: IOException) {
         throw DeviceControlException("failed to launch '${command.first()}': ${e.message}", e)
     }
 }
+
+/**
+ * Sets the process's `LANG` to UTF-8 when it has none, as when the host is started from Finder.
+ * Without a locale, devicectl and simctl write every non-ASCII character of CoreDevice's and
+ * CoreSimulator's messages as '?'. A `LANG` the user set is kept, and an `LC_` variable they set
+ * still overrides it.
+ */
+@VisibleForTesting
+internal fun ProcessBuilder.setUtf8LangIfUnset(): ProcessBuilder = apply { environment().putIfAbsent("LANG", "en_US.UTF-8") }
 
 internal val runsOnWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
 
@@ -136,8 +146,6 @@ internal suspend fun runCommandChecked(timeout: Duration, vararg command: String
 /** The paths of the external tools this plugin drives; a missing tool is null. */
 internal data class MirrorToolPaths(
     val adbPath: String?,
-    val idbPath: String?,
-    val idbCompanionPath: String?,
     val xcrunPath: String?,
     val ffmpegPath: String?,
     val iproxyPath: String?,
@@ -165,7 +173,7 @@ internal class MirrorToolLocator(
     fun locateTools(): MirrorToolSearchResult {
         val directories = (directoriesOn(hostPathVariable) + wellKnownDirectories).distinct()
         val toolPaths = findToolPathsIn(directories)
-        val isAnySearchedToolMissing = listOf(toolPaths.adbPath, toolPaths.idbPath, toolPaths.idbCompanionPath, toolPaths.ffmpegPath, toolPaths.iproxyPath).any { it == null }
+        val isAnySearchedToolMissing = listOf(toolPaths.adbPath, toolPaths.ffmpegPath, toolPaths.iproxyPath).any { it == null }
         val loginShellPathVariable = if (isAnySearchedToolMissing) loginShellPathVariableResolver?.resolveLoginShellPathVariable() else null
         if (loginShellPathVariable == null) return MirrorToolSearchResult(toolPaths, directories)
         val directoriesWithLoginShell = (directories + directoriesOn(loginShellPathVariable)).distinct()
@@ -176,8 +184,6 @@ internal class MirrorToolLocator(
         val adbFileName = if (runsOnWindows) "adb.exe" else "adb"
         return MirrorToolPaths(
             adbPath = findToolPath(adbFileName, androidSdkDirectories.map { "$it/platform-tools" }) ?: findToolPath(adbFileName, directories),
-            idbPath = findToolPath("idb", directories),
-            idbCompanionPath = findToolPath("idb_companion", directories),
             xcrunPath = "/usr/bin/xcrun".takeIf(::isExecutable),
             ffmpegPath = findToolPath(if (runsOnWindows) "ffmpeg.exe" else "ffmpeg", directories),
             iproxyPath = findToolPath("iproxy", directories),

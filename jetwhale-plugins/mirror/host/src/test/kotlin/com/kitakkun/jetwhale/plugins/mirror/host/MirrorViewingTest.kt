@@ -1,6 +1,7 @@
 package com.kitakkun.jetwhale.plugins.mirror.host
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.delay
@@ -89,11 +90,22 @@ class MirrorViewingTest {
     }
 
     @Test
-    fun `a silent iPhone is explained by the lock screen and the camera permission`() {
+    fun `a stream that fails before its first frame ends the wait for one`() = runTest {
+        val watchdog = FirstFrameWatchdog(timeoutMillis = 7_000)
+        launch {
+            delay(1_000)
+            watchdog.endFirstFrameWait()
+        }
+
+        assertTrue(watchdog.awaitFirstFrame())
+    }
+
+    @Test
+    fun `a silent iPhone is explained by the lock screen and the USB connection`() {
         val hints = noFramesHints(DeviceKind.IosDevice).joinToString(" ")
 
         assertTrue("Unlock" in hints)
-        assertTrue("Camera" in hints)
+        assertTrue("USB" in hints)
     }
 
     @Test
@@ -127,9 +139,9 @@ class MirrorViewingTest {
     @Test
     fun `a stream of the device shown before a switch never reaches the screen after it`() {
         MirrorSurface().use { surface ->
-            surface.switchTo("pixel")
+            surface.switchTo(MirrorDeviceId("pixel"))
             val pixel = surface.startStream()
-            surface.switchTo("iphone")
+            surface.switchTo(MirrorDeviceId("iphone"))
 
             pixel.writeFrame(width = 4, height = 4, colorType = ColorType.BGRA_8888, write = fill(Color.RED))
 
@@ -191,7 +203,7 @@ class MirrorViewingTest {
             surface.startStream().writeFrame(width = 4, height = 4, colorType = ColorType.BGRA_8888) { target ->
                 written = target
                 thread {
-                    surface.switchTo("device-2")
+                    surface.switchTo(MirrorDeviceId("device-2"))
                     switched.countDown()
                 }
                 switchedDuringWrite = switched.await(SWITCH_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
@@ -252,7 +264,7 @@ class MirrorViewingTest {
         surface.drawFrame { bitmap ->
             drawn = bitmap
             thread {
-                surface.switchTo("device-2")
+                surface.switchTo(MirrorDeviceId("device-2"))
                 surface.close()
             }.join()
             openAfterClose = !bitmap.isClosed
@@ -310,10 +322,10 @@ class MirrorViewingTest {
     @Test
     fun `switching back to a device shows its last frame until its stream sends a new one`() {
         MirrorSurface().use { surface ->
-            surface.showLive("phone", Color.RED)
-            surface.showLive("tablet", Color.BLUE)
+            surface.showLive(MirrorDeviceId("phone"), Color.RED)
+            surface.showLive(MirrorDeviceId("tablet"), Color.BLUE)
 
-            surface.switchTo("phone")
+            surface.switchTo(MirrorDeviceId("phone"))
 
             assertEquals(Color.RED, surface.drawnFrame()?.getColor(0, 0))
             assertTrue(surface.showingKeptFrame)
@@ -325,28 +337,41 @@ class MirrorViewingTest {
     }
 
     @Test
+    fun `a picture held for the device on screen is not live until its stream sends a frame`() {
+        MirrorSurface().use { surface ->
+            surface.switchTo(MirrorDeviceId("phone"))
+
+            surface.holdStillFrame(MirrorDeviceId("phone"), ImageBitmap(width = 4, height = 4))
+            assertTrue(surface.showingKeptFrame)
+
+            surface.startStream().writeFrame(width = 4, height = 4, colorType = ColorType.BGRA_8888, write = fill(Color.GREEN))
+            assertFalse(surface.showingKeptFrame)
+        }
+    }
+
+    @Test
     fun `a device selected before its stream starts shows its own kept frame and never the previous device's`() {
         MirrorSurface().use { surface ->
-            surface.showLive("phone", Color.RED)
-            surface.showLive("tablet", Color.BLUE)
+            surface.showLive(MirrorDeviceId("phone"), Color.RED)
+            surface.showLive(MirrorDeviceId("tablet"), Color.BLUE)
 
             var kept: Int? = null
-            surface.drawKeptFrame("phone") { kept = it.getColor(0, 0) }
+            surface.drawKeptFrame(MirrorDeviceId("phone")) { kept = it.getColor(0, 0) }
 
             assertEquals(Color.RED, kept)
-            assertTrue(surface.hasKeptFrame("phone"))
-            assertFalse(surface.hasKeptFrame("tablet"))
+            assertTrue(surface.hasKeptFrame(MirrorDeviceId("phone")))
+            assertFalse(surface.hasKeptFrame(MirrorDeviceId("tablet")))
         }
     }
 
     @Test
     fun `the newest frame is kept even when the screen had no time to show it`() {
         MirrorSurface().use { surface ->
-            surface.showLive("phone", Color.RED)
+            surface.showLive(MirrorDeviceId("phone"), Color.RED)
             surface.startStream().writeFrame(width = 4, height = 4, colorType = ColorType.BGRA_8888, write = fill(Color.GREEN))
 
-            surface.switchTo("tablet")
-            surface.switchTo("phone")
+            surface.switchTo(MirrorDeviceId("tablet"))
+            surface.switchTo(MirrorDeviceId("phone"))
 
             assertEquals(Color.GREEN, surface.drawnFrame()?.getColor(0, 0))
         }
@@ -355,12 +380,12 @@ class MirrorViewingTest {
     @Test
     fun `only the devices shown most recently keep a frame`() {
         MirrorSurface().use { surface ->
-            listOf("a", "b", "c", "d", "e", "f").forEach { surface.showLive(it, Color.RED) }
+            listOf("a", "b", "c", "d", "e", "f").map(::MirrorDeviceId).forEach { surface.showLive(it, Color.RED) }
 
-            surface.switchTo("a")
+            surface.switchTo(MirrorDeviceId("a"))
             assertNull(surface.drawnFrame())
 
-            surface.switchTo("e")
+            surface.switchTo(MirrorDeviceId("e"))
             assertEquals(Color.RED, surface.drawnFrame()?.getColor(0, 0))
         }
     }
@@ -368,11 +393,11 @@ class MirrorViewingTest {
     @Test
     fun `a device that is no longer connected loses its kept frame`() {
         MirrorSurface().use { surface ->
-            surface.showLive("phone", Color.RED)
-            surface.showLive("tablet", Color.BLUE)
+            surface.showLive(MirrorDeviceId("phone"), Color.RED)
+            surface.showLive(MirrorDeviceId("tablet"), Color.BLUE)
 
-            surface.keepFramesOf(setOf("tablet"))
-            surface.switchTo("phone")
+            surface.keepFramesOf(setOf(MirrorDeviceId("tablet")))
+            surface.switchTo(MirrorDeviceId("phone"))
 
             assertNull(surface.drawnFrame())
         }
@@ -382,7 +407,7 @@ class MirrorViewingTest {
     fun `closing frees the frames kept for every device`() {
         val surface = MirrorSurface()
         val written = mutableListOf<Bitmap>()
-        listOf("a", "b", "c").forEach { device ->
+        listOf("a", "b", "c").map(::MirrorDeviceId).forEach { device ->
             surface.switchTo(device)
             surface.startStream().writeFrame(width = 4, height = 4, colorType = ColorType.BGRA_8888) { bitmap ->
                 written += bitmap
@@ -404,7 +429,7 @@ private fun MirrorSurface.drawnFrame(): Bitmap? {
 }
 
 /** Mirrors [device] until a frame of [color] is on screen. */
-private fun MirrorSurface.showLive(device: String, color: Int) {
+private fun MirrorSurface.showLive(device: MirrorDeviceId, color: Int) {
     switchTo(device)
     startStream().writeFrame(width = 4, height = 4, colorType = ColorType.BGRA_8888, write = fill(color))
     drawnFrame()
