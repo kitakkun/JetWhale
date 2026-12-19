@@ -4,7 +4,7 @@ import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArgumentException
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCommand
-import kotlinx.serialization.json.buildJsonArray
+import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpResult
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -21,23 +21,26 @@ internal class StopRecordingCommand(
     private val all by booleanOrNull("Stop every running recording. Not combined with deviceId or deviceIds.")
     private val deviceIds by stringListOrNull("Device ids whose recordings to stop at once. Not combined with deviceId or all.")
 
-    override suspend fun execute(arguments: JetWhaleMcpArguments): String {
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
         val single = arguments[deviceId]?.let(::MirrorDeviceId)
         val several = arguments[deviceIds]?.map(::MirrorDeviceId)
         val everyDevice = arguments[all] == true
         if (listOf(single != null, several != null, everyDevice).count { it } > 1) {
             throw JetWhaleMcpArgumentException("pass one of deviceId, deviceIds or all=true")
         }
+        if (several?.isEmpty() == true) throw JetWhaleMcpArgumentException("deviceIds names no device; pass at least one id, or all=true")
         return markingAiOperationOn(MirrorUiTarget.RecordingButton) {
             if (several == null && !everyDevice) {
                 val capture = deviceOperation { mirror.stopRecording(single) }
-                buildJsonObject {
-                    put("path", capture.file.absolutePath)
-                    capture.info.durationMillis?.let { put("durationMillis", it) }
-                }.toString()
+                JetWhaleMcpResult.json(
+                    buildJsonObject {
+                        put("path", capture.file.absolutePath)
+                        capture.info.durationMillis?.let { put("durationMillis", it) }
+                    },
+                )
             } else {
                 val results = mirror.stopRecordings(several)
-                buildJsonObject { put("results", buildJsonArray { results.forEach { add(it.toJson()) } }) }.toString()
+                results.toMcpResult(nothingToDoMessage = "there is no recording to stop")
             }
         }
     }

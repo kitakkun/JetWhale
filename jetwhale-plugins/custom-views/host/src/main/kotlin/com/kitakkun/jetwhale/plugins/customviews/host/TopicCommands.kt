@@ -4,6 +4,7 @@ import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArgumentException
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCommand
+import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpResult
 import com.kitakkun.jetwhale.plugins.customviews.protocol.EventTopic
 import com.kitakkun.jetwhale.plugins.customviews.protocol.RequestTopic
 import com.kitakkun.jetwhale.protocol.messaging.JetWhaleMessagingException
@@ -25,16 +26,18 @@ internal class ListTopicsCommand(private val browser: CustomViewsBrowser) : JetW
     override val description =
         "Lists what the connected app offers to Custom Views: the requests it answers (a view reads them as data sources with {\"request\": topic} and sends them with {\"send\": topic}), the events it receives (sent with {\"send\": topic}), and the events it sends (read with {\"event\": topic}), each with its description and, when declared with types, the JSON Schema of its payload and reply. Also lists event topics the app sent without declaring, and how many payloads of each were dropped or evicted. Start here before writing a view with putView."
 
-    override suspend fun execute(arguments: JetWhaleMcpArguments): String {
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
         val catalog = browser.catalog ?: browser.loadCatalog().let { browser.catalog } ?: throw JetWhaleMcpArgumentException("the app's topics have not loaded")
-        return buildJsonObject {
-            put("namespace", catalog.namespace)
-            putJsonArray("requests") { catalog.requestTopics.forEach { add(it.toJson()) } }
-            putJsonArray("receivedEvents") { catalog.receivedEventTopics.forEach { add(it.toJson(browser)) } }
-            putJsonArray("sentEvents") { catalog.sentEventTopics.forEach { add(it.toJson(browser)) } }
-            putJsonArray("undeclaredEvents") { browser.undeclaredTopics.forEach(::add) }
-            if (browser.keptTopics.refusedPayloadCount > 0) put("refusedUndeclaredPayloads", browser.keptTopics.refusedPayloadCount)
-        }.toString()
+        return JetWhaleMcpResult.json(
+            buildJsonObject {
+                put("namespace", catalog.namespace)
+                putJsonArray("requests") { catalog.requestTopics.forEach { add(it.toJson()) } }
+                putJsonArray("receivedEvents") { catalog.receivedEventTopics.forEach { add(it.toJson(browser)) } }
+                putJsonArray("sentEvents") { catalog.sentEventTopics.forEach { add(it.toJson(browser)) } }
+                putJsonArray("undeclaredEvents") { browser.undeclaredTopics.forEach(::add) }
+                if (browser.keptTopics.refusedPayloadCount > 0) put("refusedUndeclaredPayloads", browser.keptTopics.refusedPayloadCount)
+            },
+        )
     }
 }
 
@@ -61,14 +64,14 @@ private fun EventTopic.toJson(browser: CustomViewsBrowser): JsonObject = buildJs
 internal class SendMessageCommand(private val browser: CustomViewsBrowser) : JetWhaleMcpCommand() {
     override val name = "$TOOL_PREFIX.sendMessage"
     override val description =
-        "Sends a request or an event to the app, as a view's button would, and returns the request's reply. Use it to try a topic before binding a view to it. A request the app marks destructive is refused unless confirmDestructive is true."
+        "Sends a request or an event to the app, as a view's button would, and returns the request's reply; a reply the app marks as an error comes back as a failed call. Use it to try a topic before binding a view to it. A request the app marks destructive is refused unless confirmDestructive is true."
 
     private val topic by string("A request the app answers or an event it receives, as listTopics reports them.")
     private val payload by jsonObjectOrNull("The payload, when it is a JSON object; {} when omitted.")
     private val payloadJson by stringOrNull("The payload as JSON text, for a payload that is not an object, such as \"debug\" or 42.")
     private val confirmDestructive by booleanOrNull("Must be true to send a request listTopics marks destructive; it changes or discards something that cannot be restored.")
 
-    override suspend fun execute(arguments: JetWhaleMcpArguments): String {
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
         val topicName = arguments[topic]
         val payloadValue = arguments[payloadJson]?.let { json ->
             try {
@@ -86,13 +89,12 @@ internal class SendMessageCommand(private val browser: CustomViewsBrowser) : Jet
         } catch (e: JetWhaleMessagingException) {
             throw JetWhaleMcpArgumentException("the app did not answer: ${e.message}")
         }
-        return buildJsonObject {
-            when {
-                reply == null -> put("sent", true)
-                reply.error != null -> put("error", reply.error)
-                else -> put("reply", reply.payload ?: JsonNull)
-            }
-        }.toString()
+        reply?.error?.let { error -> return JetWhaleMcpResult.error("the app answered '$topicName' with an error: $error") }
+        return JetWhaleMcpResult.json(
+            buildJsonObject {
+                if (reply == null) put("sent", true) else put("reply", reply.payload ?: JsonNull)
+            },
+        )
     }
 }
 
@@ -105,51 +107,55 @@ internal class ReadStateCommand(private val browser: CustomViewsBrowser) : JetWh
     private val view by stringOrNull("A saved view's id.")
     private val topic by stringOrNull("An event topic the app sends.")
 
-    override suspend fun execute(arguments: JetWhaleMcpArguments): String {
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
         val viewId = arguments[view]
         val topicName = arguments[topic]
         if ((viewId == null) == (topicName == null)) throw JetWhaleMcpArgumentException("give exactly one of view and topic")
         if (topicName != null) {
             val kept = browser.keptTopics[topicName] ?: throw JetWhaleMcpArgumentException("nothing is kept for '$topicName'; the app has sent no payload on it in this session")
-            return buildJsonObject {
-                put("topic", kept.topic)
-                put("declared", kept.declared)
-                put("latest", kept.latest ?: JsonNull)
-                if (kept.history.isNotEmpty()) put("history", JsonArray(kept.history))
-                put("droppedPayloads", kept.droppedPayloadCount)
-                put("evictedPayloads", kept.evictedPayloadCount)
-            }.toString()
+            return JetWhaleMcpResult.json(
+                buildJsonObject {
+                    put("topic", kept.topic)
+                    put("declared", kept.declared)
+                    put("latest", kept.latest ?: JsonNull)
+                    if (kept.history.isNotEmpty()) put("history", JsonArray(kept.history))
+                    put("droppedPayloads", kept.droppedPayloadCount)
+                    put("evictedPayloads", kept.evictedPayloadCount)
+                },
+            )
         }
         val runtime = markingAiOperationOn(CustomViewsUiTarget.ViewPane) { browser.openViewRuntime(viewId.orEmpty()) }
             ?: throw JetWhaleMcpArgumentException("no view has the id '$viewId'; call listViews")
         runtime.awaitFirstLoad()
-        return buildJsonObject {
-            put("view", runtime.viewId)
-            putJsonObject("data") {
-                (runtime.definition["data"] as? JsonObject).orEmpty().keys.forEach { name ->
-                    putJsonObject(name) {
-                        when (val value = runtime.dataValue(name)) {
-                            is DataValue.Loading -> put("state", "loading")
+        return JetWhaleMcpResult.json(
+            buildJsonObject {
+                put("view", runtime.viewId)
+                putJsonObject("data") {
+                    (runtime.definition["data"] as? JsonObject).orEmpty().keys.forEach { name ->
+                        putJsonObject(name) {
+                            when (val value = runtime.dataValue(name)) {
+                                is DataValue.Loading -> put("state", "loading")
 
-                            is DataValue.Waiting -> put("state", "waiting for the first '${value.topic}' event")
+                                is DataValue.Waiting -> put("state", "waiting for the first '${value.topic}' event")
 
-                            is DataValue.Loaded -> {
-                                put("state", "loaded")
-                                put("value", value.value)
-                            }
+                                is DataValue.Loaded -> {
+                                    put("state", "loaded")
+                                    put("value", value.value)
+                                }
 
-                            is DataValue.Failed -> {
-                                put("state", "failed")
-                                put("error", value.message)
+                                is DataValue.Failed -> {
+                                    put("state", "failed")
+                                    put("error", value.message)
+                                }
                             }
                         }
                     }
                 }
-            }
-            put("local", JsonObject(runtime.localValues))
-            putJsonArray("problems") { runtime.problems.forEach { add(it.toJson()) } }
-            putJsonArray("actionErrors") { runtime.actionErrors.forEach(::add) }
-        }.toString()
+                put("local", JsonObject(runtime.localValues))
+                putJsonArray("problems") { runtime.problems.forEach { add(it.toJson()) } }
+                putJsonArray("actionErrors") { runtime.actionErrors.forEach(::add) }
+            },
+        )
     }
 }
 
@@ -159,34 +165,36 @@ internal class ListComponentsCommand(private val browser: CustomViewsBrowser) : 
     override val description =
         "Lists every component a view can use here, with its props as JSON Schema: the built-ins and the JSON-defined components saved for this app. A prop marked x-binding also takes a path, x-condition also takes a {\"not\"} or {\"equals\"} condition, x-action takes an action, x-component takes a component, and x-perItem is evaluated per item of a repeating component, where \$. is the item. Read the rules field for paths, conditions and actions before writing a view."
 
-    override suspend fun execute(arguments: JetWhaleMcpArguments): String = buildJsonObject {
-        put("rules", VIEW_RULES)
-        putJsonArray("builtIn") {
-            BUILT_IN_COMPONENTS.forEach { spec ->
-                addJsonObject {
-                    put("name", spec.name)
-                    put("description", spec.description)
-                    spec.itemsPropName?.let { put("repeatsOver", it) }
-                    put("fillsSpace", spec.fillsSpace)
-                    put("props", spec.propsSchema())
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = JetWhaleMcpResult.json(
+        buildJsonObject {
+            put("rules", VIEW_RULES)
+            putJsonArray("builtIn") {
+                BUILT_IN_COMPONENTS.forEach { spec ->
+                    addJsonObject {
+                        put("name", spec.name)
+                        put("description", spec.description)
+                        spec.itemsPropName?.let { put("repeatsOver", it) }
+                        put("fillsSpace", spec.fillsSpace)
+                        put("props", spec.propsSchema())
+                    }
                 }
             }
-        }
-        putJsonArray("jsonDefined") {
-            browser.definitions.components.forEach { stored ->
-                val spec = jsonComponentSpec(stored.definition)
-                addJsonObject {
-                    put("name", spec.name)
-                    put("description", spec.description)
-                    put("origin", stored.origin.label)
-                    put("props", spec.propsSchema())
+            putJsonArray("jsonDefined") {
+                browser.definitions.components.forEach { stored ->
+                    val spec = jsonComponentSpec(stored.definition)
+                    addJsonObject {
+                        put("name", spec.name)
+                        put("description", spec.description)
+                        put("origin", stored.origin.label)
+                        put("props", spec.propsSchema())
+                    }
                 }
             }
-        }
-        // Components other plugins contribute go here once the host has a registry for them; until
-        // then the field stays, empty.
-        putJsonArray("contributed") {}
-    }.toString()
+            // Components other plugins contribute go here once the host has a registry for them;
+            // until then the field stays, empty.
+            putJsonArray("contributed") {}
+        },
+    )
 }
 
 private val VIEW_RULES = """

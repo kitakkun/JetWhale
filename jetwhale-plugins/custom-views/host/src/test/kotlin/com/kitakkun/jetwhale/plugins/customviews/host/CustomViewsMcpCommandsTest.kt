@@ -4,11 +4,11 @@ import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArgumentException
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCommand
+import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpContent
 import com.kitakkun.jetwhale.plugins.customviews.protocol.TopicReply
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -79,6 +79,17 @@ class CustomViewsMcpCommandsTest {
     }
 
     @Test
+    fun `sendMessage answers a reply the app marks as an error with a failed call`() {
+        val failingClient = FakeTopicClient(shopCatalog, replies = mapOf("users/list" to TopicReply(payload = null, error = "the user store is offline")))
+        val failingBrowser = CustomViewsBrowser(failingClient, InMemoryPluginStorage(), CoroutineScope(Dispatchers.Unconfined), FixedClock(0)).also { runBlocking { it.loadCatalog() } }
+
+        val result = runBlocking { SendMessageCommand(failingBrowser).run(JetWhaleMcpArguments(buildJsonObject { put("topic", "users/list") })) }
+
+        assertTrue(result.isError)
+        assertEquals("the app answered 'users/list' with an error: the user store is offline", (result.content.single() as JetWhaleMcpContent.Text).text)
+    }
+
+    @Test
     fun `readState opens a view and answers its data and local values`() {
         runBlocking { browser.putView(json("""{"id": "users", "data": {"users": {"request": "users/list"}}, "local": {"query": "ad"}, "root": {"type": "Divider"}}""")) }
 
@@ -114,6 +125,4 @@ class CustomViewsMcpCommandsTest {
 }
 
 @OptIn(ExperimentalJetWhaleApi::class)
-private fun JetWhaleMcpCommand.callTool(arguments: JsonObject): JsonObject = runBlocking {
-    Json.parseToJsonElement(execute(JetWhaleMcpArguments(arguments))).jsonObject
-}
+private fun JetWhaleMcpCommand.callTool(arguments: JsonObject): JsonObject = checkNotNull(runBlocking { run(JetWhaleMcpArguments(arguments)) }.structuredContent)

@@ -3,6 +3,7 @@ package com.kitakkun.jetwhale.plugins.mirror.host
 import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCommand
+import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpResult
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -18,12 +19,12 @@ internal class SetXrPassthroughCommand(
     private val deviceId by stringOrNull(DEVICE_ID_DESCRIPTION)
     private val on by boolean("true to show the room, false to show the virtual environment.")
 
-    override suspend fun execute(arguments: JetWhaleMcpArguments): String = markingAiOperationOn(MirrorUiTarget.XrPassthroughButton) {
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = markingAiOperationOn(MirrorUiTarget.XrPassthroughButton) {
         val xrViewController = requireXrViewController(deviceOperation { mirror.resolve(arguments[deviceId]?.let(::MirrorDeviceId)) })
         val passthrough = deviceOperation {
             xrViewController.setPassthrough(arguments[on])
             xrViewController.isPassthroughOn()
         }
-        buildJsonObject { put("passthrough", passthrough) }.toString()
+        JetWhaleMcpResult.json(buildJsonObject { put("passthrough", passthrough) })
     }
 }
