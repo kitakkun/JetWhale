@@ -79,4 +79,7 @@ jobs:
             :jetwhale-plugins:custom-views:protocol:checkKotlinAbi \
             :jetwhale-plugins:custom-views:agent:checkKotlinAbi \
             :jetwhale-plugins:custom-views:host:checkKotlinAbi \
-            :jetwhale-plugins:mirror:host:checkKotlinAbi
+            :jetwhale-plugins:mirror:host:checkKotlinAbi \
+            :jetwhale-plugins:coroutines:protocol:checkKotlinAbi \
+            :jetwhale-plugins:coroutines:agent:checkKotlinAbi \
+            :jetwhale-plugins:coroutines:host:checkKotlinAbi
