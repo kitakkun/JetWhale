@@ -44,7 +44,8 @@ class DefaultJetWhaleAdbTest {
             environment = mapOf("PATH" to bin.path),
             userHome = null,
             isWindows = false,
-            fixedDirectories = emptyList(),
+            wellKnownDirectories = emptyList(),
+            loginShellPathVariableResolver = null,
         ),
     )
 
@@ -155,7 +156,8 @@ class DefaultJetWhaleAdbTest {
                 environment = environmentReadAfterCancellation,
                 userHome = null,
                 isWindows = false,
-                fixedDirectories = emptyList(),
+                wellKnownDirectories = emptyList(),
+                loginShellPathVariableResolver = null,
             ),
         )
         val call = launch(Dispatchers.IO) { adb.run("hang", timeout = 1.minutes) }

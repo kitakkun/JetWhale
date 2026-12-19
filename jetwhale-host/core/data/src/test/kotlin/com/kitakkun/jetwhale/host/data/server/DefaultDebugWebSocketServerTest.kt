@@ -1,5 +1,7 @@
 package com.kitakkun.jetwhale.host.data.server
 
+import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
+import com.kitakkun.jetwhale.host.sdk.JetWhaleAdb
 import com.kitakkun.jetwhale.host.data.plugin.DefaultPluginInstanceService
 import com.kitakkun.jetwhale.host.data.plugin.DefaultPluginSessionReconciliationService
 import com.kitakkun.jetwhale.host.data.plugin.SinglePluginFactoryRepository
@@ -84,6 +86,7 @@ class DefaultDebugWebSocketServerTest {
         pluginDataStoreRepository = mock<PluginDataStoreRepository> {
             every { storageFor(any()) } returns mock()
         },
+        pluginContext = NoAdbContext,
     )
     private val server = DefaultDebugWebSocketServer(
         adbAutoPortMappingService = adbAutoPortMappingService,
@@ -243,4 +246,9 @@ class DefaultDebugWebSocketServerTest {
         const val MAPPING_TIMEOUT_MILLIS = 10_000L
         const val UNMAPPING_DURATION_MILLIS = 2_000L
     }
+}
+
+@OptIn(ExperimentalJetWhaleApi::class)
+private object NoAdbContext : JetWhaleHostPluginContext {
+    override val adb: JetWhaleAdb get() = error("no plugin here runs adb")
 }

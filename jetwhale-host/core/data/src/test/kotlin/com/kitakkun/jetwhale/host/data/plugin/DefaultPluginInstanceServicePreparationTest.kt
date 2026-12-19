@@ -1,5 +1,7 @@
 package com.kitakkun.jetwhale.host.data.plugin
 
+import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
+import com.kitakkun.jetwhale.host.sdk.JetWhaleAdb
 import com.kitakkun.jetwhale.host.model.HostPluginFrameSender
 import com.kitakkun.jetwhale.host.model.HostSession
 import com.kitakkun.jetwhale.host.model.LoadedHostPlugin
@@ -76,6 +78,7 @@ class DefaultPluginInstanceServicePreparationTest {
         pluginDataStoreRepository = mock<PluginDataStoreRepository> {
             every { storageFor(any()) } returns mock()
         },
+        pluginContext = NoAdbContext,
     )
 
     private class RequestingOnPreparePlugin : JetWhaleMessagingHostPlugin() {
@@ -88,4 +91,9 @@ class DefaultPluginInstanceServicePreparationTest {
         const val PLUGIN_ID = "com.example.plugin"
         const val SESSION_ID = "session-1"
     }
+}
+
+@OptIn(ExperimentalJetWhaleApi::class)
+private object NoAdbContext : JetWhaleHostPluginContext {
+    override val adb: JetWhaleAdb get() = error("no plugin here runs adb")
 }
