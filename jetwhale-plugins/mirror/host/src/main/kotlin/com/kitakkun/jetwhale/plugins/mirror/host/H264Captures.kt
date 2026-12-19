@@ -1,5 +1,6 @@
 package com.kitakkun.jetwhale.plugins.mirror.host
 
+import androidx.annotation.VisibleForTesting
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -47,6 +48,7 @@ internal fun ffmpegFirstFramePngCommand(ffmpegPath: String): List<String> = list
  * again. Raw H.264 carries no timestamps, so each frame is stamped with when it arrived, which is
  * when the device sent it. `+faststart` puts the index first, so the file plays while it loads.
  */
+@VisibleForTesting
 internal fun ffmpegRemuxCommand(ffmpegPath: String, outputPath: String): List<String> = listOf(
     ffmpegPath, "-hide_banner", "-nostats", "-loglevel", "error",
     "-use_wallclock_as_timestamps", "1", "-f", "h264", "-i", "pipe:0",
@@ -54,10 +56,10 @@ internal fun ffmpegRemuxCommand(ffmpegPath: String, outputPath: String): List<St
 )
 
 /**
- * Writes the raw H.264 that [sourceProcess] prints into [outputFile] as an mp4, through the ffmpeg
- * at [ffmpegPath], until [stop].
+ * Writes the raw H.264 read from [h264] into [outputFile] as an mp4, through the ffmpeg at
+ * [ffmpegPath], until [stop]. [endSource] ends [h264] after what it has already sent.
  */
-internal class H264FileRecorder(private val sourceProcess: Process, ffmpegPath: String, private val outputFile: File) {
+internal class H264FileRecorder(h264: InputStream, ffmpegPath: String, private val outputFile: File, private val endSource: () -> Unit) {
     private val ffmpegProcess = SystemProcessLauncher.start(ffmpegRemuxCommand(ffmpegPath, outputFile.absolutePath))
     private val errors = StringBuilder()
     private val log = thread(isDaemon = true, name = "mirror-recording-ffmpeg-log") {
@@ -66,15 +68,14 @@ internal class H264FileRecorder(private val sourceProcess: Process, ffmpegPath: 
         } catch (_: IOException) {
         }
     }
-    private val feeding = thread(isDaemon = true, name = "mirror-recording-ffmpeg-input") { feed(sourceProcess.inputStream, ffmpegProcess) }
+    private val feeding = thread(isDaemon = true, name = "mirror-recording-ffmpeg-input") { feed(h264, ffmpegProcess) }
 
     /**
      * Ends the source, which ends ffmpeg's input; ffmpeg then writes the mp4's index and exits.
      * Killing ffmpeg instead would leave a file without an index, which does not play.
      */
     fun stop(): File {
-        sourceProcess.destroy()
-        if (!sourceProcess.waitFor(FFMPEG_EXIT_WAIT_MILLIS, TimeUnit.MILLISECONDS)) sourceProcess.destroyForcibly()
+        endSource()
         feeding.join(FFMPEG_EXIT_WAIT_MILLIS)
         val finished = ffmpegProcess.waitFor(RECORDING_FINISH_WAIT_MILLIS, TimeUnit.MILLISECONDS)
         if (!finished) ffmpegProcess.destroyForcibly()

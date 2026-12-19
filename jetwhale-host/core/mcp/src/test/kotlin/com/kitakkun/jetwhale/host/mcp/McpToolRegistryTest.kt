@@ -6,16 +6,24 @@ import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPlugin
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCapablePlugin
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCommand
+import dev.mokkery.answering.returns
+import dev.mokkery.every
 import dev.mokkery.mock
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalJetWhaleApi::class)
 class McpToolRegistryTest {
 
-    private val registry = McpToolRegistry(mock<PluginInstanceService>())
+    private val registry = McpToolRegistry(mock<PluginInstanceService>(), FakeAiOperatedUiTargetsService())
 
     @Test
     fun `no plugins are reported as MCP-capable before anything registers`() {
@@ -46,7 +54,7 @@ class McpToolRegistryTest {
     @Test
     fun `plugins registering at the same time from several threads are all reported`() {
         repeat(ROUNDS) { round ->
-            val registry = McpToolRegistry(mock<PluginInstanceService>())
+            val registry = McpToolRegistry(mock<PluginInstanceService>(), FakeAiOperatedUiTargetsService())
             val start = CountDownLatch(1)
             val threads = (0 until THREADS).map { index ->
                 thread {
@@ -95,6 +103,58 @@ class McpToolRegistryTest {
         assertEquals(null, registry.pluginIdFor("a.greet", "session-2"))
         assertEquals(null, registry.pluginIdFor("nope", "session-1"))
     }
+
+    @Test
+    fun `a plugin tool called without a sessionId answers with an error naming the sessions it runs in`() = runBlocking {
+        registry.register("com.example.a", "session-2", FakeTooledPlugin("a.greet"))
+        registry.register("com.example.a", "session-1", FakeTooledPlugin("a.greet"))
+
+        val error = Json.parseToJsonElement(checkNotNull(registry.dispatch("a.greet", emptyMap()))).jsonObject.getValue("error").jsonPrimitive.content
+
+        assertContains(error, "'sessionId' is required")
+        assertContains(error, "session-1, session-2")
+    }
+
+    @Test
+    fun `a plugin tool called in a session it is not offered in answers with an error naming the sessions it runs in`() = runBlocking {
+        registry.register("com.example.a", "session-1", FakeTooledPlugin("a.greet"))
+
+        val error = Json.parseToJsonElement(checkNotNull(registry.dispatch("a.greet", mapOf("sessionId" to JsonPrimitive("session-9"))))).jsonObject.getValue("error").jsonPrimitive.content
+
+        assertContains(error, "'a.greet' is not available in session 'session-9'")
+        assertContains(error, "session-1")
+    }
+
+    @Test
+    fun `a plugin command's marked block is reported for the plugin instance it runs in`() = runBlocking {
+        val aiOperatedUiTargetsService = FakeAiOperatedUiTargetsService()
+        val plugin = ScreenTappingPlugin()
+        val registry = McpToolRegistry(
+            pluginInstanceService = mock<PluginInstanceService> {
+                every { getPluginInstanceForSession("com.example.a", "session-1") } returns plugin
+            },
+            aiOperatedUiTargetsService = aiOperatedUiTargetsService,
+        )
+        registry.register("com.example.a", "session-1", plugin)
+
+        registry.dispatch("a.tap", mapOf("sessionId" to JsonPrimitive("session-1")))
+
+        assertEquals(listOf("com.example.a/session-1 started [screen]", "com.example.a/session-1 ended [screen]"), aiOperatedUiTargetsService.reports)
+    }
+}
+
+@OptIn(ExperimentalJetWhaleApi::class)
+private class ScreenTappingPlugin :
+    JetWhaleHostPlugin(),
+    JetWhaleMcpCapablePlugin {
+
+    override val mcpCommands: List<JetWhaleMcpCommand> = listOf(
+        object : JetWhaleMcpCommand() {
+            override val name = "a.tap"
+            override val description = "Taps the screen"
+            override suspend fun execute(arguments: JetWhaleMcpArguments): String = markingAiOperationOn("screen") { "ok" }
+        },
+    )
 }
 
 @OptIn(ExperimentalJetWhaleApi::class)

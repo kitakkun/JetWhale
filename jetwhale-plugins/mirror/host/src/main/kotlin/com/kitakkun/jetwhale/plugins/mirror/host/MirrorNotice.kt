@@ -1,5 +1,6 @@
 package com.kitakkun.jetwhale.plugins.mirror.host
 
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Long enough to read a file name and reach Open, short enough that the notice is gone before the next one. */
+@VisibleForTesting
 internal const val SUCCESS_NOTICE_MILLIS = 6_000L
 
 /** What a button on a notice does. */
@@ -32,17 +34,17 @@ internal sealed interface NoticeAction {
     }
 
     /** Takes a screenshot of each of [deviceIds] again. */
-    data class RetryScreenshots(val deviceIds: List<String>) : NoticeAction {
+    data class RetryScreenshots(val deviceIds: List<MirrorDeviceId>) : NoticeAction {
         override val label: String get() = "Retry"
     }
 
     /** Starts recording [deviceId] again. */
-    data class RetryRecording(val deviceId: String) : NoticeAction {
+    data class RetryRecording(val deviceId: MirrorDeviceId) : NoticeAction {
         override val label: String get() = "Retry"
     }
 
     /** Starts recording each of [deviceIds] again. */
-    data class RetryRecordings(val deviceIds: List<String>) : NoticeAction {
+    data class RetryRecordings(val deviceIds: List<MirrorDeviceId>) : NoticeAction {
         override val label: String get() = "Retry"
     }
 }
@@ -117,7 +119,7 @@ internal class MirrorNotice(
 internal sealed interface ScreenshotResult {
     data class Saved(val capture: Capture) : ScreenshotResult
 
-    data class Failed(val deviceId: String, val deviceName: String, val reason: String) : ScreenshotResult
+    data class Failed(val deviceId: MirrorDeviceId, val deviceName: String, val reason: String) : ScreenshotResult
 }
 
 /** The notice on screen, and what its UI can ask of it. */
@@ -125,7 +127,7 @@ internal interface MirrorNoticeActions {
     val notice: MirrorNotice?
 
     /** Dismisses the notice, then does what [action] says. */
-    fun perform(action: NoticeAction)
+    fun dismissAndRun(action: NoticeAction)
 
     fun dismiss()
 

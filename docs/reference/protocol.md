@@ -7,7 +7,7 @@ published as `com.kitakkun.jetwhale:jetwhale-protocol-core`.
 
 Messages travel as JSON over one WebSocket connection (plain **ws**, or **wss** when the agent
 declares a `wss` endpoint — `ssl { }` says what TLS trusts, not whether it is spoken; see
-[Secure connections](/guide/getting-started#secure-connections-wss)). Every message carries a stable
+[Secure connections](/guide/connecting#secure-connections-wss)). Every message carries a stable
 `type` discriminator; the current **protocol version is 2**.
 
 ## Finding the Host
@@ -24,9 +24,9 @@ plain-ws port. The rest is carried in TXT records:
 | `wssPort` | The port serving **wss**. Absent while the host has wss disabled. |
 | `hostName` | The host machine's hostname. Carried separately from the instance name because mDNS may uniquify that on collision (`name (2)`), and this is what the agent's `allowHostName` filter compares against. |
 
-A discovered host is only ever dialled over **wss**, on `wssPort`: the host binds plain ws to
+A discovered host is only ever dialed over **wss**, on `wssPort`: the host binds plain ws to
 loopback, which is not the address discovery returns, so a host advertising no `wssPort` is skipped.
-See [Zero-config host discovery](/guide/getting-started#zero-config-host-discovery-recommended-for-physical-devices)
+See [Finding the host on the network](/guide/connecting#finding-the-host-on-the-network)
 for the agent-side configuration.
 
 ## The two phases
@@ -52,7 +52,7 @@ The negotiation phase consists of the following steps:
    `deviceId` (a stable per-device identifier the debugger uses to group sessions), `deviceName`,
    and `appIconPngBase64` (a small app icon, at most 64×64 px; icons whose base64 form exceeds
    32KB are dropped to keep the negotiation payload small). See
-   [Session metadata](/guide/getting-started#session-metadata) for how the agent resolves and
+   [Session metadata](/guide/agent-configuration#session-metadata) for how the agent resolves and
    overrides these values.
 3. **Capabilities Exchange**: Both the debugger and debuggee exchange their capabilities to
    understand what features are supported during the debugging session.
@@ -81,9 +81,15 @@ plugin enabled, but the agent's `pluginVersion` falls outside the host plugin ma
 [`agentVersionRange`](/guide/developing-plugins#manifest-reference)); a plugin the host does not have
 at all — or has, but has disabled — is absent from both.
 
-Capabilities are exchanged as a plain `Map<String, String>` in both directions. Nothing consumes them
-yet — the step exists so future versions can negotiate optional features without another protocol
-version bump.
+Capabilities are exchanged as a plain `Map<String, String>` in both directions, so future versions
+can negotiate optional features without another protocol version bump. A side ignores a key it does
+not know. The agent sends one today:
+
+| Key | Values | Meaning |
+|-----|--------|---------|
+| `platform` | `android`, `ios`, `desktop`, `web` | The app's platform. Kotlin/JVM and native desktop targets report `desktop`; Kotlin/JS and Wasm report `web`. The host keeps it on the session, and leaves it unknown for an agent that does not send it. |
+
+The host sends none yet.
 
 ## Debugging Session
 

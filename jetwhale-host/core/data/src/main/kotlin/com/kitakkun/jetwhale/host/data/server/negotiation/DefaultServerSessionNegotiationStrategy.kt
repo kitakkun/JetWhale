@@ -18,18 +18,18 @@ class DefaultServerSessionNegotiationStrategy(
     context(logger: Logger)
     override suspend fun DefaultWebSocketServerSession.negotiate(): ServerSessionNegotiationResult {
         // A failure in any negotiation step fails this session, and is reported as its result.
-        @Suppress("KOTRAIL_CATCH_TOO_BROAD")
         try {
             with(protocolNegotiationStrategy) { negotiate() }
 
             val session = with(sessionNegotiationStrategy) { negotiate() }
 
-            with(capabilitiesNegotiationStrategy) { negotiate() }
+            val capabilities = with(capabilitiesNegotiationStrategy) { negotiate() }
 
             val plugin = with(pluginNegotiationStrategy) { negotiate() }
 
             return ServerSessionNegotiationResult.Success(
                 session = session,
+                capabilities = capabilities,
                 plugin = plugin,
             )
         } catch (e: CancellationException) {
