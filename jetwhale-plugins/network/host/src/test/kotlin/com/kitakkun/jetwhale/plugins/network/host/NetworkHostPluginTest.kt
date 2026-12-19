@@ -2,6 +2,8 @@ package com.kitakkun.jetwhale.plugins.network.host
 
 import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.host.sdk.InternalJetWhaleHostApi
+import com.kitakkun.jetwhale.host.sdk.JetWhaleAdb
+import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPluginContext
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCapablePlugin
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpContent
@@ -49,7 +51,7 @@ class NetworkHostPluginTest {
                 reply(RedactionConfig(listOf(RedactionRule(RedactionTarget.URL_QUERY_PARAM, "token", RedactionScope.MCP_ONLY, RedactionStrategy.PLACEHOLDER))))
             }
         }
-        val plugin = NetworkHostPluginFactory().createPlugin() as JetWhaleMessagingHostPlugin
+        val plugin = NetworkHostPluginFactory().createPlugin(NoAdbContext) as JetWhaleMessagingHostPlugin
         plugin.bindMessenger(hostPeer.messenger)
         hostPeer.configure { plugin.registerHandlers(this) }
         plugin.dispatchPrepare()
@@ -90,7 +92,7 @@ class NetworkHostPluginTest {
                 reply(RedactionConfig(listOf(RedactionRule(RedactionTarget.URL_QUERY_PARAM, "token", RedactionScope.MCP_ONLY, RedactionStrategy.PLACEHOLDER))))
             }
         }
-        val plugin = NetworkHostPluginFactory().createPlugin() as JetWhaleMessagingHostPlugin
+        val plugin = NetworkHostPluginFactory().createPlugin(NoAdbContext) as JetWhaleMessagingHostPlugin
         plugin.bindPluginScope(backgroundScope)
         plugin.bindMessenger(hostPeer.messenger)
         hostPeer.configure { plugin.registerHandlers(this) }
@@ -122,4 +124,9 @@ class NetworkHostPluginTest {
         const val PLUGIN_ID = "com.kitakkun.jetwhale.network"
         const val NOT_ACTIVE_IN_AGENT = "Plugin 'com.kitakkun.jetwhale.network' is not active in the agent."
     }
+}
+
+@OptIn(ExperimentalJetWhaleApi::class)
+private object NoAdbContext : JetWhaleHostPluginContext {
+    override val adb: JetWhaleAdb get() = error("the Network Inspector does not run adb")
 }

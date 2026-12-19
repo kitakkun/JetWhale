@@ -16,6 +16,7 @@ import com.kitakkun.jetwhale.host.model.HostDiscoveryAdvertiser
 import com.kitakkun.jetwhale.host.model.LoadedHostPlugin
 import com.kitakkun.jetwhale.host.model.PluginDataStoreRepository
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPlugin
+import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPluginContext
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPluginFactory
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPluginManifest
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMessagingHostPlugin
@@ -73,7 +74,7 @@ class DefaultDebugWebSocketServerTest {
                 factoryClass = "com.example.TestFactory",
             ),
             factory = object : JetWhaleHostPluginFactory {
-                override fun createPlugin(): JetWhaleHostPlugin = RequestingOnPreparePlugin()
+                override fun createPlugin(context: JetWhaleHostPluginContext): JetWhaleHostPlugin = RequestingOnPreparePlugin()
             },
         ),
     )
