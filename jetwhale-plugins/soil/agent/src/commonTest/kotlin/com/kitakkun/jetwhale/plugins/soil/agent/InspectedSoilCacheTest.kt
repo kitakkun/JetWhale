@@ -110,16 +110,16 @@ class InspectedSoilCacheTest {
         val client = SwrCache(policy)
         val reporter = SoilCacheReporter(InspectedSoilCache(client, policy), SoilEntryHandles(), Clock.System)
         val snapshot = reporter.takeSnapshot()
-        val events = mutableListOf<SoilEntriesChanged>()
-        backgroundScope.launch { reporter.reportChanges { events += it } }
+        val entriesChangedMessages = mutableListOf<SoilEntriesChanged>()
+        backgroundScope.launch { reporter.reportChanges { entriesChangedMessages += it } }
         runCurrent()
 
         client.getQuery(buildQueryKey(QueryId<String>("settings")) { "dark" })
         advanceTimeBy(1_000)
 
-        val event = events.single()
-        assertEquals(listOf("settings"), event.upserts.map { it.id.namespace })
-        assertTrue(event.revision > snapshot.revision)
+        val entriesChanged = entriesChangedMessages.single()
+        assertEquals(listOf("settings"), entriesChanged.upserts.map { it.id.namespace })
+        assertTrue(entriesChanged.revision > snapshot.revision)
     }
 
     private fun TestScope.policyWithCachedProfileAndFeed(): SwrCachePolicy = SwrCachePolicy(

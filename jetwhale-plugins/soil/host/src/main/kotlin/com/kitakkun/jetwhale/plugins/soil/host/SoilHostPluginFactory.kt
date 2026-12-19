@@ -38,11 +38,11 @@ private class SoilHostPlugin :
     private val timeOfDayFormatter = TimeOfDayFormatter(ZoneId.systemDefault())
 
     override fun JetWhaleMessageHandlers.configure() {
-        onEvent { event: SoilEntriesChanged -> browser.adopt(event) }
+        onEvent { changes: SoilEntriesChanged -> browser.adoptChanges(changes) }
     }
 
     override suspend fun onPrepare() {
-        browser.load()
+        browser.loadSnapshot()
     }
 
     override suspend fun takeSnapshot(): SoilCacheSnapshot = messenger.request(GetSoilCacheSnapshot)

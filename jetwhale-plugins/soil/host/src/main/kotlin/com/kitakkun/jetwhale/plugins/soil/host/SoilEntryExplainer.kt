@@ -16,7 +16,7 @@ import kotlin.time.Duration
  * How long after a mutation's run ended other entries' events still count as what followed it.
  * Soil applies a mutation's effects right after the run, so they land well within this.
  */
-private const val FOLLOW_UP_WINDOW_MILLIS = 2_000L
+private const val FOLLOW_UP_TIME_WINDOW_MILLIS = 2_000L
 
 /**
  * The events a mutation's effects can set off in other entries. A subscription's values arrive on
@@ -36,10 +36,10 @@ internal data class SoilEntryNote(val text: String, val tone: JwTone)
 
 /**
  * What other entries did right after a mutation's run ended: invalidations, data updates, fetches
- * and subscription restarts. They followed [runEnd] in time; the app's code may not have caused all
+ * and subscription restarts. They followed [runEndEvent] in time; the app's code may not have caused all
  * of them.
  */
-internal data class SoilMutationFollowUps(val runEnd: SoilEvent, val events: List<SoilEvent>)
+internal data class SoilMutationFollowUps(val runEndEvent: SoilEvent, val events: List<SoilEvent>)
 
 /**
  * Puts into words what an entry's state means and what Soil does next, judged by the app's clock at
@@ -85,14 +85,14 @@ internal class SoilEntryExplainer(
      * not among the events.
      */
     fun followUpsOf(mutationHandle: String): SoilMutationFollowUps? {
-        val runEnd = events.lastOrNull { it.handle == mutationHandle && (it.kind == SoilEventKind.MUTATION_SUCCEEDED || it.kind == SoilEventKind.MUTATION_FAILED) } ?: return null
+        val runEndEvent = events.lastOrNull { it.handle == mutationHandle && (it.kind == SoilEventKind.MUTATION_SUCCEEDED || it.kind == SoilEventKind.MUTATION_FAILED) } ?: return null
         val followingEvents = events.filter {
-            it.sequence > runEnd.sequence &&
-                it.atEpochMillis - runEnd.atEpochMillis <= FOLLOW_UP_WINDOW_MILLIS &&
+            it.sequence > runEndEvent.sequence &&
+                it.atEpochMillis - runEndEvent.atEpochMillis <= FOLLOW_UP_TIME_WINDOW_MILLIS &&
                 it.handle != mutationHandle &&
                 it.kind in FollowUpEventKinds
         }
-        return SoilMutationFollowUps(runEnd = runEnd, events = followingEvents)
+        return SoilMutationFollowUps(runEndEvent = runEndEvent, events = followingEvents)
     }
 
     private fun queryProgressNotesOn(entry: SoilEntry, state: SoilEntryState.Query): List<SoilEntryNote> = buildList {
@@ -101,7 +101,7 @@ internal class SoilEntryExplainer(
             is SoilFetchStatus.Idle -> Unit
 
             is SoilFetchStatus.Fetching -> {
-                val running = inFlightSpanOf(entry)?.let { "Fetching for $it" } ?: "Fetching"
+                val running = describeInFlightSpan(entry)?.let { "Fetching for $it" } ?: "Fetching"
                 val meanwhile = if (fetchStatus.isValidating) " to refresh the data from ${describeRelativeToNow(state.replyUpdatedAt)}, which screens show meanwhile." else "."
                 add(SoilEntryNote(running + meanwhile, JwTone.Accent))
             }
@@ -123,7 +123,7 @@ internal class SoilEntryExplainer(
      * How long the entry's fetch or run has gone on, e.g. `3s`; `at least 3s` when it was already
      * under way when the agent first saw the entry, which its start event then is not there to show.
      */
-    private fun inFlightSpanOf(entry: SoilEntry): String? {
+    private fun describeInFlightSpan(entry: SoilEntry): String? {
         val since = entry.inFlightSinceEpochMillis ?: return null
         val isStartRecorded = events.any { it.handle == entry.handle && it.atEpochMillis == since && (it.kind == SoilEventKind.FETCH_STARTED || it.kind == SoilEventKind.MUTATION_STARTED) }
         return (if (isStartRecorded) "" else "at least ") + describeSeconds((agentNowEpochMillis - since) / 1000)
@@ -175,7 +175,7 @@ internal class SoilEntryExplainer(
         when (state.status) {
             SoilStatus.IDLE -> add(SoilEntryNote(if (state.mutatedCount == 0) "Has not run yet." else "Reset after ${describeRunCount(state.mutatedCount)}.", JwTone.Neutral))
 
-            SoilStatus.PENDING -> add(SoilEntryNote(inFlightSpanOf(entry)?.let { "Running for $it." } ?: "Running.", JwTone.Accent))
+            SoilStatus.PENDING -> add(SoilEntryNote(describeInFlightSpan(entry)?.let { "Running for $it." } ?: "Running.", JwTone.Accent))
 
             SoilStatus.SUCCESS -> {
                 val tookMillis = events.lastOrNull { it.handle == entry.handle && it.kind == SoilEventKind.MUTATION_SUCCEEDED }?.durationMillis
@@ -188,9 +188,9 @@ internal class SoilEntryExplainer(
     }
 
     private fun followUpNoteOn(followUpEvents: List<SoilEvent>): SoilEntryNote {
-        if (followUpEvents.isEmpty()) return SoilEntryNote("No query was invalidated, updated or refetched within ${FOLLOW_UP_WINDOW_MILLIS / 1000}s after the last run.", JwTone.Neutral)
+        if (followUpEvents.isEmpty()) return SoilEntryNote("No query was invalidated, updated or refetched within ${FOLLOW_UP_TIME_WINDOW_MILLIS / 1000}s after the last run.", JwTone.Neutral)
         val byEntry = followUpEvents.groupBy(SoilEvent::handle).values.joinToString("; ") { events -> "${events.first().entryId.label} (${events.map { it.kind.label.lowercase() }.distinct().joinToString()})" }
-        return SoilEntryNote("Within ${FOLLOW_UP_WINDOW_MILLIS / 1000}s after the last run: $byEntry.", JwTone.Info)
+        return SoilEntryNote("Within ${FOLLOW_UP_TIME_WINDOW_MILLIS / 1000}s after the last run: $byEntry.", JwTone.Info)
     }
 
     private fun subscriptionNoteOn(state: SoilEntryState.Subscription): SoilEntryNote {
@@ -207,7 +207,7 @@ internal class SoilEntryExplainer(
         return when {
             listed.isGone -> SoilEntryNote("Soil dropped this mutation when nothing used it any more; this is the last state the app reported.", JwTone.Neutral)
 
-            entry.location == SoilEntryLocation.INACTIVE -> SoilEntryNote(cacheLifetimeOf(entry), JwTone.Neutral)
+            entry.location == SoilEntryLocation.INACTIVE -> SoilEntryNote(describeCacheLifetime(entry), JwTone.Neutral)
 
             entry.location == SoilEntryLocation.ACTIVE_AND_CACHED -> SoilEntryNote("Active, with an older copy still in the cache.", JwTone.Neutral)
 
@@ -221,7 +221,7 @@ internal class SoilEntryExplainer(
         }
     }
 
-    private fun cacheLifetimeOf(entry: SoilEntry): String {
+    private fun describeCacheLifetime(entry: SoilEntry): String {
         val gcTime = entry.options["gcTime"]?.let(Duration::parseOrNull)
         val since = entry.inactiveSinceEpochMillis
         val unused = if (since == null) "Cached since before the inspector first read the cache" else "Cached and unused for ${describeSeconds((agentNowEpochMillis - since) / 1000)}"

@@ -14,8 +14,8 @@ class SoilEntryListFilterTest {
     private val freshFeed = listed(queryEntry(handle = "query-2", namespace = "posts/feed", replyUpdatedAt = 990, staleAt = 1_050))
     private val cachedProfile = listed(queryEntry(handle = "query-3", namespace = "users/profile", location = SoilEntryLocation.INACTIVE, replyUpdatedAt = 800, staleAt = 1_050, isObserved = false))
     private val failedSettingsQuery = listed(queryEntry(handle = "query-4", namespace = "settings", status = SoilStatus.FAILURE, replyUpdatedAt = 0))
-    private val goneRename = ListedSoilEntry(mutationEntry(handle = "mutation-5", namespace = "users/rename"), isGone = true)
-    private val entries = listOf(staleProfile, freshFeed, cachedProfile, failedSettingsQuery, goneRename)
+    private val goneRenameMutation = ListedSoilEntry(mutationEntry(handle = "mutation-5", namespace = "users/rename"), isGone = true)
+    private val entries = listOf(staleProfile, freshFeed, cachedProfile, failedSettingsQuery, goneRenameMutation)
 
     private val listFilter = SoilEntryListFilter(agentNowEpochMillis = HOST_NOW * 1000, lastActivityEpochMillisByHandle = mapOf("query-2" to 999_000L, "query-4" to 995_000L))
 
@@ -47,8 +47,8 @@ class SoilEntryListFilterTest {
 
     @Test
     fun `a gone mutation is neither active nor fetching`() {
-        assertEquals(false, listFilter.meets(goneRename, SoilEntryCondition.ACTIVE))
-        assertEquals(true, listFilter.meets(goneRename, SoilEntryCondition.GONE))
+        assertEquals(false, listFilter.meets(goneRenameMutation, SoilEntryCondition.ACTIVE))
+        assertEquals(true, listFilter.meets(goneRenameMutation, SoilEntryCondition.GONE))
     }
 
     @Test
@@ -67,9 +67,9 @@ class SoilEntryListFilterTest {
 
     @Test
     fun `sorting by recent activity puts the entry with the latest event first and falls back on its last update`() {
-        val shown = listFilter.shownEntriesOf(listOf(staleProfile, freshFeed, failedSettingsQuery, goneRename), SoilEntryListSettings.Initial.copy(sort = SoilEntrySort.RECENT_ACTIVITY))
+        val shown = listFilter.shownEntriesOf(listOf(staleProfile, freshFeed, failedSettingsQuery, goneRenameMutation), SoilEntryListSettings.Initial.copy(sort = SoilEntrySort.RECENT_ACTIVITY))
 
-        assertEquals(listOf(freshFeed, failedSettingsQuery, goneRename, staleProfile), shown)
+        assertEquals(listOf(freshFeed, failedSettingsQuery, goneRenameMutation, staleProfile), shown)
     }
 
     @Test

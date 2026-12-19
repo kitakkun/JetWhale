@@ -31,7 +31,7 @@ internal class FakeSoilCacheClient(
     var snapshot: SoilCacheSnapshot,
 ) : SoilCacheClient {
     var actionResult = SoilEntryActionResult(error = null)
-    val valueRequests = mutableListOf<String>()
+    val valueRequestHandles = mutableListOf<String>()
     val actionRequests = mutableListOf<Pair<String, SoilEntryAction>>()
 
     var snapshotRequestCount = 0
@@ -45,7 +45,7 @@ internal class FakeSoilCacheClient(
     }
 
     override suspend fun readValue(handle: String): SoilEntryValue {
-        valueRequests += handle
+        valueRequestHandles += handle
         return SoilEntryValue.Json(encoding = SoilValueEncoding.CLASS_SERIALIZERS, json = JsonPrimitive("value of $handle"))
     }
 

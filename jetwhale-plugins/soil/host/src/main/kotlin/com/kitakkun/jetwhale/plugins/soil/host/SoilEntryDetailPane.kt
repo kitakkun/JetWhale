@@ -59,7 +59,7 @@ internal fun SoilEntryDetailPane(
     notes: List<SoilEntryNote>,
     recentEvents: List<SoilEvent>,
     followUps: SoilMutationFollowUps?,
-    value: SoilValueLoad?,
+    valueLoad: SoilValueLoad?,
     agentNowEpochSeconds: Long,
     timeOfDayFormatter: TimeOfDayFormatter,
     onRunAction: (SoilEntryAction) -> Unit,
@@ -92,7 +92,7 @@ internal fun SoilEntryDetailPane(
             Section(title = "What followed the last run", trailing = null) {
                 followUps.events.forEach { event ->
                     EventLine(
-                        time = "+${describeDurationMillis(event.atEpochMillis - followUps.runEnd.atEpochMillis)}",
+                        time = "+${describeDurationMillis(event.atEpochMillis - followUps.runEndEvent.atEpochMillis)}",
                         timeWidth = OffsetColumnWidth,
                         kind = event.kind,
                         description = listOfNotNull(event.entryId.label, event.durationMillis?.let(::describeDurationMillis), event.detail).joinToString("  ·  "),
@@ -102,7 +102,7 @@ internal fun SoilEntryDetailPane(
             }
         }
         Section(title = "Value", trailing = { JwButton(text = "Reload", onClick = onReloadValue, style = JwButtonStyle.Text, enabled = !listed.isGone) }) {
-            SoilValueView(value)
+            SoilValueView(valueLoad)
         }
         if (recentEvents.isNotEmpty()) {
             Section(title = "Recent events", trailing = null) {
@@ -183,7 +183,7 @@ private fun Section(title: String, trailing: (@Composable RowScope.() -> Unit)?,
 
 /** The state's fields under Soil's own names, timestamps relative to the app's clock. */
 private fun stateRowsOf(state: SoilEntryState, agentNowEpochSeconds: Long): List<Pair<String, String>> {
-    fun time(epochSeconds: Long, whenZero: String) = describeEpochSeconds(epochSeconds, agentNowEpochSeconds, whenZero) + if (epochSeconds == 0L) "" else "  ·  $epochSeconds"
+    fun describeTimestamp(epochSeconds: Long, whenZero: String) = describeEpochSeconds(epochSeconds, agentNowEpochSeconds, whenZero) + if (epochSeconds == 0L) "" else "  ·  $epochSeconds"
     return buildList {
         add("status" to state.status.label)
         if (state is SoilEntryState.Query) {
@@ -191,25 +191,25 @@ private fun stateRowsOf(state: SoilEntryState, agentNowEpochSeconds: Long): List
                 "fetchStatus" to when (val fetchStatus = state.fetchStatus) {
                     is SoilFetchStatus.Idle -> "Idle"
                     is SoilFetchStatus.Fetching -> if (fetchStatus.isValidating) "Fetching (validating)" else "Fetching"
-                    is SoilFetchStatus.Paused -> "Paused until ${time(fetchStatus.unpauseAt, whenZero = "0")}"
+                    is SoilFetchStatus.Paused -> "Paused until ${describeTimestamp(fetchStatus.unpauseAt, whenZero = "0")}"
                 },
             )
         }
         add("reply" to if (state.hasReply) "present" else "none")
-        add("replyUpdatedAt" to time(state.replyUpdatedAt, whenZero = if (state.hasReply) "0 (initial or preloaded data)" else "never"))
-        add("errorUpdatedAt" to time(state.errorUpdatedAt, whenZero = "never"))
+        add("replyUpdatedAt" to describeTimestamp(state.replyUpdatedAt, whenZero = if (state.hasReply) "0 (initial or preloaded data)" else "never"))
+        add("errorUpdatedAt" to describeTimestamp(state.errorUpdatedAt, whenZero = "never"))
         when (state) {
             is SoilEntryState.Query -> {
-                add("staleAt" to time(state.staleAt, whenZero = if (state.hasReply) "0 (stale from the start)" else "never"))
+                add("staleAt" to describeTimestamp(state.staleAt, whenZero = if (state.hasReply) "0 (stale from the start)" else "never"))
                 add("isInvalidated" to state.isInvalidated.toString())
             }
 
             is SoilEntryState.Mutation -> {
                 add("mutatedCount" to state.mutatedCount.toString())
-                add("submittedAt" to time(state.submittedAt, whenZero = "never"))
+                add("submittedAt" to describeTimestamp(state.submittedAt, whenZero = "never"))
             }
 
-            is SoilEntryState.Subscription -> add("restartedAt" to time(state.restartedAt, whenZero = "never"))
+            is SoilEntryState.Subscription -> add("restartedAt" to describeTimestamp(state.restartedAt, whenZero = "never"))
         }
     }
 }

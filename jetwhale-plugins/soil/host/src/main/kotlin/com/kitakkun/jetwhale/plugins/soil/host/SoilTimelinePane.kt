@@ -83,10 +83,10 @@ internal fun SoilTimelinePane(
     selectedEventSequence: Long?,
     selectedHandle: String?,
     settings: SoilTimelineSettings,
-    isFollowing: Boolean,
+    isFollowingNewestEvent: Boolean,
     timeOfDayFormatter: TimeOfDayFormatter,
     onSettingsChange: (SoilTimelineSettings) -> Unit,
-    onFollowingChange: (Boolean) -> Unit,
+    onFollowingNewestEventChange: (Boolean) -> Unit,
     onSelectEvent: (Long) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
@@ -118,14 +118,14 @@ internal fun SoilTimelinePane(
                 }
             }
             JwCheckbox(checked = settings.isSelectedEntryOnly, label = "Selected entry only", onCheckedChange = { onSettingsChange(settings.copy(isSelectedEntryOnly = it)) })
-            JwCheckbox(checked = isFollowing, label = "Follow newest", onCheckedChange = onFollowingChange)
+            JwCheckbox(checked = isFollowingNewestEvent, label = "Follow newest", onCheckedChange = onFollowingNewestEventChange)
             JwButton(text = "Clear", onClick = onClear, style = JwButtonStyle.Text, enabled = events.isNotEmpty())
         }
         JwHorizontalDivider()
         when {
             events.isEmpty() -> JwEmptyState(title = "No events yet", description = "Fetches, mutations and invalidations appear here as the app runs. Changes shorter than one reading of the cache can be missed.")
             shownEvents.isEmpty() -> JwEmptyState(title = "No matching events", description = if (settings.isSelectedEntryOnly && selectedHandle == null) "Select an entry to see its events." else "No event is in the selected categories.")
-            else -> EventList(shownEvents, selectedEventSequence, selectedHandle, isFollowing, timeOfDayFormatter, onSelectEvent, onFollowingChange)
+            else -> EventList(shownEvents, selectedEventSequence, selectedHandle, isFollowingNewestEvent, timeOfDayFormatter, onSelectEvent, onFollowingNewestEventChange)
         }
     }
 }
@@ -135,10 +135,10 @@ private fun EventList(
     shownEvents: List<SoilEvent>,
     selectedEventSequence: Long?,
     selectedHandle: String?,
-    isFollowing: Boolean,
+    isFollowingNewestEvent: Boolean,
     timeOfDayFormatter: TimeOfDayFormatter,
     onSelectEvent: (Long) -> Unit,
-    onFollowingChange: (Boolean) -> Unit,
+    onFollowingNewestEventChange: (Boolean) -> Unit,
 ) {
     val eventRows = shownEvents.fold(mutableListOf<MutableList<SoilEvent>>()) { groups, event ->
         val group = groups.lastOrNull()?.takeIf { it.last().handle == event.handle && it.last().kind == event.kind && event.atEpochMillis - it.last().atEpochMillis <= BURST_GAP_MILLIS }
@@ -151,13 +151,13 @@ private fun EventList(
     }
     val listState = rememberLazyListState()
     val focusRequester = remember(calculation = ::FocusRequester)
-    LaunchedEffect(rows.size, isFollowing) {
+    LaunchedEffect(rows.size, isFollowingNewestEvent) {
         // Not scrollToItem: it measures on the spot, and in a plugin scene that measure can land
         // while a composition is still pending, which breaks the scene.
-        if (isFollowing) listState.requestScrollToItem(rows.lastIndex)
+        if (isFollowingNewestEvent) listState.requestScrollToItem(rows.lastIndex)
     }
     fun selectRow(row: TimelineRow.Events) {
-        onFollowingChange(false)
+        onFollowingNewestEventChange(false)
         onSelectEvent(row.events.last().sequence)
         listState.requestRevealItem(rows.indexOf(row))
     }

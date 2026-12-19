@@ -25,9 +25,9 @@ internal val FixtureExplainer = SoilEntryExplainer(FIXTURE_NOW_MILLIS, FixtureEv
 internal val FixtureListFilter = SoilEntryListFilter(FIXTURE_NOW_MILLIS, FixtureEvents.associate { it.handle to it.atEpochMillis })
 
 internal object NoSoilInspectorActions : SoilInspectorActions {
-    override fun refresh() = Unit
+    override fun reloadSnapshot() = Unit
 
-    override fun select(handle: String) = Unit
+    override fun selectEntry(handle: String) = Unit
 
     override fun reloadSelectedValue() = Unit
 
@@ -37,7 +37,7 @@ internal object NoSoilInspectorActions : SoilInspectorActions {
 
     override fun clearEvents() = Unit
 
-    override fun dismissStatus() = Unit
+    override fun dismissBrowserStatus() = Unit
 }
 
 /**
@@ -46,19 +46,19 @@ internal object NoSoilInspectorActions : SoilInspectorActions {
  * their badges.
  */
 @Composable
-internal fun FixtureSoilInspectorScreen(selectedEntry: ListedSoilEntry?, selectedValue: SoilValueLoad?, selectedEventSequence: Long?, isFollowingEvents: Boolean) {
+internal fun FixtureSoilInspectorScreen(selectedEntry: ListedSoilEntry?, selectedValueLoad: SoilValueLoad?, selectedEventSequence: Long?, isFollowingNewestEvent: Boolean) {
     SoilInspectorScreen(
         coverage = FixtureCoverage,
         listedEntries = FixtureEntries,
         selectedEntry = selectedEntry,
-        selectedValue = selectedValue,
-        status = null,
+        selectedValueLoad = selectedValueLoad,
+        browserStatus = null,
         events = FixtureEvents,
         selectedEventSequence = selectedEventSequence,
         lastActivityEpochMillisByHandle = FixtureEvents.associate { it.handle to it.atEpochMillis },
         listSettings = SoilEntryListSettings.Initial,
         timelineSettings = SoilTimelineSettings.Initial,
-        isFollowingEvents = isFollowingEvents,
+        isFollowingNewestEvent = isFollowingNewestEvent,
         agentNowEpochMillis = FIXTURE_NOW_MILLIS,
         timeOfDayFormatter = FixtureTimeOfDayFormatter,
         listSplitPaneState = rememberJwSplitPaneState(0.5f),
@@ -66,7 +66,7 @@ internal fun FixtureSoilInspectorScreen(selectedEntry: ListedSoilEntry?, selecte
         actions = NoSoilInspectorActions,
         onListSettingsChange = {},
         onTimelineSettingsChange = {},
-        onFollowingEventsChange = {},
+        onFollowingNewestEventChange = {},
     )
 }
 
@@ -74,7 +74,7 @@ internal fun FixtureSoilInspectorScreen(selectedEntry: ListedSoilEntry?, selecte
 @Composable
 private fun SoilInspectorScreenPreview() {
     JwTheme(darkTheme = false) {
-        FixtureSoilInspectorScreen(selectedEntry = FixtureUserQuery, selectedValue = FixtureUserValue, selectedEventSequence = null, isFollowingEvents = true)
+        FixtureSoilInspectorScreen(selectedEntry = FixtureUserQuery, selectedValueLoad = FixtureUserValue, selectedEventSequence = null, isFollowingNewestEvent = true)
     }
 }
 
@@ -86,14 +86,14 @@ private fun SoilInspectorScreenUnsupportedClientPreview() {
             coverage = FixtureCoverage.copy(clientClassName = "LoggingSwrClient", isClientReadable = false),
             listedEntries = emptyList(),
             selectedEntry = null,
-            selectedValue = null,
-            status = null,
+            selectedValueLoad = null,
+            browserStatus = null,
             events = emptyList(),
             selectedEventSequence = null,
             lastActivityEpochMillisByHandle = emptyMap(),
             listSettings = SoilEntryListSettings.Initial,
             timelineSettings = SoilTimelineSettings.Initial,
-            isFollowingEvents = true,
+            isFollowingNewestEvent = true,
             agentNowEpochMillis = FIXTURE_NOW_MILLIS,
             timeOfDayFormatter = FixtureTimeOfDayFormatter,
             listSplitPaneState = rememberJwSplitPaneState(0.44f),
@@ -101,7 +101,7 @@ private fun SoilInspectorScreenUnsupportedClientPreview() {
             actions = NoSoilInspectorActions,
             onListSettingsChange = {},
             onTimelineSettingsChange = {},
-            onFollowingEventsChange = {},
+            onFollowingNewestEventChange = {},
         )
     }
 }
@@ -131,7 +131,7 @@ private fun SoilEntryDetailPaneMutationPreview() {
             notes = FixtureExplainer.notesOn(FixtureRenameMutation),
             recentEvents = FixtureExplainer.recentEventsOf(FixtureRenameMutation.entry.handle, limit = 8),
             followUps = FixtureExplainer.followUpsOf(FixtureRenameMutation.entry.handle),
-            value = FixtureRenamedUserValue,
+            valueLoad = FixtureRenamedUserValue,
             agentNowEpochSeconds = FIXTURE_NOW,
             timeOfDayFormatter = FixtureTimeOfDayFormatter,
             onRunAction = {},
@@ -150,7 +150,7 @@ private fun SoilEntryDetailPaneFailedQueryPreview() {
             notes = FixtureExplainer.notesOn(FixtureFailedQuery),
             recentEvents = FixtureExplainer.recentEventsOf(FixtureFailedQuery.entry.handle, limit = 8),
             followUps = null,
-            value = SoilValueLoad.Failed("Failed to reach the app: closed"),
+            valueLoad = SoilValueLoad.Failed("Failed to reach the app: closed"),
             agentNowEpochSeconds = FIXTURE_NOW,
             timeOfDayFormatter = FixtureTimeOfDayFormatter,
             onRunAction = {},
@@ -169,10 +169,10 @@ private fun SoilTimelinePanePreview() {
             selectedEventSequence = 5,
             selectedHandle = FixtureUserQuery.entry.handle,
             settings = SoilTimelineSettings.Initial.copy(categories = setOf(SoilEventCategory.FETCHES, SoilEventCategory.INVALIDATIONS)),
-            isFollowing = false,
+            isFollowingNewestEvent = false,
             timeOfDayFormatter = FixtureTimeOfDayFormatter,
             onSettingsChange = {},
-            onFollowingChange = {},
+            onFollowingNewestEventChange = {},
             onSelectEvent = {},
             onClear = {},
         )

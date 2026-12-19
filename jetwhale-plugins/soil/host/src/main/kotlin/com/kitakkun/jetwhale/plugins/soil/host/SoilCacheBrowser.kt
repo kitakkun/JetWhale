@@ -52,10 +52,10 @@ internal sealed interface SoilValueLoad {
 
 /** What the inspector's UI does with the cache. */
 internal interface SoilInspectorActions {
-    fun refresh()
+    fun reloadSnapshot()
 
     /** Shows the entry [handle] names in the detail pane and reads its value. */
-    fun select(handle: String)
+    fun selectEntry(handle: String)
 
     fun reloadSelectedValue()
 
@@ -67,13 +67,13 @@ internal interface SoilInspectorActions {
     /** Empties the timeline; events that arrive later still show. */
     fun clearEvents()
 
-    fun dismissStatus()
+    fun dismissBrowserStatus()
 }
 
 /**
  * The app's Soil cache as the host has been told about it: a snapshot taken on connect, kept
  * current by the agent's change events. Every call to the app goes through [client] on [scope], and
- * a failure to reach it lands in [status] rather than being thrown. Staleness is judged by the
+ * a failure to reach it lands in [browserStatus] rather than being thrown. Staleness is judged by the
  * app's clock, estimated from [clock] and the agent's timestamps.
  */
 @Stable
@@ -93,10 +93,10 @@ internal class SoilCacheBrowser(
         private set
 
     /** Null while nothing is selected. */
-    var selectedValue: SoilValueLoad? by mutableStateOf(null)
+    var selectedValueLoad: SoilValueLoad? by mutableStateOf(null)
         private set
 
-    var status: SoilBrowserStatus? by mutableStateOf(null)
+    var browserStatus: SoilBrowserStatus? by mutableStateOf(null)
         private set
 
     /** What happened to the entries, oldest first, since the timeline was last cleared. */
@@ -127,8 +127,8 @@ internal class SoilCacheBrowser(
     /** The app's clock now, in epoch milliseconds, as far as the agent's last timestamp tells. */
     fun agentNowEpochMillis(): Long = clock.now().toEpochMilliseconds() + agentClockOffsetMillis
 
-    suspend fun load() {
-        adopt(client.takeSnapshot())
+    suspend fun loadSnapshot() {
+        adoptSnapshot(client.takeSnapshot())
     }
 
     /**
@@ -136,12 +136,12 @@ internal class SoilCacheBrowser(
      * applied — a reload's reply can arrive after them. A snapshot meant to make up for a missing
      * event that arrives too late for that is taken again.
      */
-    fun adopt(snapshot: SoilCacheSnapshot) {
+    fun adoptSnapshot(snapshot: SoilCacheSnapshot) {
         synchronized(adoptionLock) {
             if (snapshot.revision < appliedRevision) {
                 if (recoverySnapshotRetakesLeft > 0) {
                     recoverySnapshotRetakesLeft--
-                    launchReporting(::load)
+                    launchReportingFailures(::loadSnapshot)
                 }
                 return
             }
@@ -163,7 +163,7 @@ internal class SoilCacheBrowser(
      * agent bumps the revision by one, so a revision further ahead means an event never arrived,
      * and a fresh snapshot is taken to make up for it.
      */
-    fun adopt(changes: SoilEntriesChanged) {
+    fun adoptChanges(changes: SoilEntriesChanged) {
         synchronized(adoptionLock) {
             if (changes.revision <= appliedRevision) return
             val isEventMissing = changes.revision > appliedRevision + 1
@@ -187,26 +187,26 @@ internal class SoilCacheBrowser(
             appendEvents(changes.events)
             if (isEventMissing) {
                 recoverySnapshotRetakesLeft = RECOVERY_SNAPSHOT_RETAKE_LIMIT
-                launchReporting(::load)
+                launchReportingFailures(::loadSnapshot)
             }
         }
     }
 
-    override fun refresh() = launchReporting {
-        load()
-        status = SoilBrowserStatus(message = "Reloaded from the app.", isError = false)
+    override fun reloadSnapshot() = launchReportingFailures {
+        loadSnapshot()
+        browserStatus = SoilBrowserStatus(message = "Reloaded from the app.", isError = false)
     }
 
-    override fun select(handle: String) {
+    override fun selectEntry(handle: String) {
         if (handle == selectedHandle) return
         if (events.firstOrNull { it.sequence == selectedEventSequence }?.handle != handle) selectedEventSequence = null
         selectedHandle = handle
-        selectedValue = SoilValueLoad.Loading
-        loadValue(handle)
+        selectedValueLoad = SoilValueLoad.Loading
+        loadSelectedValue(handle)
     }
 
     override fun reloadSelectedValue() {
-        selectedHandle?.let(::loadValue)
+        selectedHandle?.let(::loadSelectedValue)
     }
 
     override fun runActionOnSelected(action: SoilEntryAction) {
@@ -219,7 +219,7 @@ internal class SoilCacheBrowser(
             } catch (e: Exception) {
                 SoilEntryActionResult(error = "unexpected error: $e")
             }
-            status = when (val error = result.error) {
+            browserStatus = when (val error = result.error) {
                 null -> SoilBrowserStatus(message = "${action.label} ${entry.id.namespace}: done.", isError = false)
                 else -> SoilBrowserStatus(message = "${action.label} ${entry.id.namespace}: $error", isError = true)
             }
@@ -229,7 +229,7 @@ internal class SoilCacheBrowser(
     override fun selectEvent(sequence: Long) {
         val event = events.firstOrNull { it.sequence == sequence } ?: return
         selectedEventSequence = sequence
-        if (listedEntries.any { it.entry.handle == event.handle }) select(event.handle)
+        if (listedEntries.any { it.entry.handle == event.handle }) selectEntry(event.handle)
     }
 
     override fun clearEvents() {
@@ -240,8 +240,8 @@ internal class SoilCacheBrowser(
         }
     }
 
-    override fun dismissStatus() {
-        status = null
+    override fun dismissBrowserStatus() {
+        browserStatus = null
     }
 
     /** Runs [action] on the entry [handle] names; the MCP commands wait on it directly. */
@@ -266,12 +266,12 @@ internal class SoilCacheBrowser(
         lastActivityEpochMillisByHandle = lastActivityEpochMillisByHandle.filterKeys(listedHandles::contains)
         if (selectedHandle != null && selectedEntry == null) {
             selectedHandle = null
-            selectedValue = null
+            selectedValueLoad = null
         }
         val goneValue = SoilValueLoad.Loaded(SoilEntryValue.EntryGone)
-        if (selectedEntry?.isGone == true && selectedValue != goneValue) {
+        if (selectedEntry?.isGone == true && selectedValueLoad != goneValue) {
             valueRequestNumber++
-            selectedValue = goneValue
+            selectedValueLoad = goneValue
         }
     }
 
@@ -295,10 +295,10 @@ internal class SoilCacheBrowser(
         val currentSelection = selectedEntry ?: return
         if (previousSelection == null) return
         val isReplyChanged = currentSelection.entry.replyRevision != previousSelection.entry.replyRevision
-        if (isReplyChanged || (previousSelection.isGone && !currentSelection.isGone)) loadValue(currentSelection.entry.handle)
+        if (isReplyChanged || (previousSelection.isGone && !currentSelection.isGone)) loadSelectedValue(currentSelection.entry.handle)
     }
 
-    private fun loadValue(handle: String) {
+    private fun loadSelectedValue(handle: String) {
         val requestNumber = synchronized(adoptionLock) { ++valueRequestNumber }
         scope.launch {
             val load = try {
@@ -309,21 +309,21 @@ internal class SoilCacheBrowser(
                 SoilValueLoad.Failed("Unexpected error: $e")
             }
             synchronized(adoptionLock) {
-                if (requestNumber == valueRequestNumber && handle == selectedHandle) selectedValue = load
+                if (requestNumber == valueRequestNumber && handle == selectedHandle) selectedValueLoad = load
             }
         }
     }
 
-    private fun launchReporting(block: suspend () -> Unit) {
+    private fun launchReportingFailures(block: suspend () -> Unit) {
         scope.launch {
             try {
                 block()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: JetWhaleMessagingException) {
-                status = SoilBrowserStatus(message = "Failed to reach the app: ${e.message}", isError = true)
+                browserStatus = SoilBrowserStatus(message = "Failed to reach the app: ${e.message}", isError = true)
             } catch (e: Exception) {
-                status = SoilBrowserStatus(message = "Unexpected error: $e", isError = true)
+                browserStatus = SoilBrowserStatus(message = "Unexpected error: $e", isError = true)
             }
         }
     }

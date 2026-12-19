@@ -24,7 +24,7 @@ class SoilInspectorDocsScreenshots {
     ) { darkTheme ->
         setContent {
             PluginSceneSurface(darkTheme = darkTheme, storage = InMemoryPluginStorage(emptyMap())) {
-                FixtureSoilInspectorScreen(selectedEntry = FixtureUserQuery, selectedValue = FixtureUserValue, selectedEventSequence = null, isFollowingEvents = true)
+                FixtureSoilInspectorScreen(selectedEntry = FixtureUserQuery, selectedValueLoad = FixtureUserValue, selectedEventSequence = null, isFollowingNewestEvent = true)
             }
         }
         onSurface()
@@ -36,7 +36,7 @@ class SoilInspectorDocsScreenshots {
     ) { darkTheme ->
         setContent {
             PluginSceneSurface(darkTheme = darkTheme, storage = InMemoryPluginStorage(emptyMap())) {
-                FixtureSoilInspectorScreen(selectedEntry = FixtureRenameMutation, selectedValue = FixtureRenamedUserValue, selectedEventSequence = 2, isFollowingEvents = false)
+                FixtureSoilInspectorScreen(selectedEntry = FixtureRenameMutation, selectedValueLoad = FixtureRenamedUserValue, selectedEventSequence = 2, isFollowingNewestEvent = false)
             }
         }
         onSurface()

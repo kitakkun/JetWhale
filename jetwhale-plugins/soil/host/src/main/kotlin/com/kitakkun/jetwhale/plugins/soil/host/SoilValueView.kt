@@ -54,16 +54,16 @@ private enum class JsonValueMode(val label: String) { TREE("Tree"), JSON("JSON")
 
 /** The selected entry's value as the agent encoded it, and how. */
 @Composable
-internal fun SoilValueView(value: SoilValueLoad?) {
-    when (value) {
+internal fun SoilValueView(valueLoad: SoilValueLoad?) {
+    when (valueLoad) {
         null, is SoilValueLoad.Loading -> Row(horizontalArrangement = Arrangement.spacedBy(JwSpacing.small), verticalAlignment = Alignment.CenterVertically) {
             JwProgressIndicator()
             JwText(text = "Reading the value from the app…", color = JwTheme.colors.textSecondary)
         }
 
-        is SoilValueLoad.Failed -> JwText(text = value.message, color = JwTheme.colors.error)
+        is SoilValueLoad.Failed -> JwText(text = valueLoad.message, color = JwTheme.colors.error)
 
-        is SoilValueLoad.Loaded -> when (val loaded = value.value) {
+        is SoilValueLoad.Loaded -> when (val loaded = valueLoad.value) {
             is SoilEntryValue.NoReply -> JwText(text = "No reply yet.", color = JwTheme.colors.textSecondary)
 
             is SoilEntryValue.EntryGone -> JwText(text = "Soil no longer holds this entry, so its value is gone.", color = JwTheme.colors.textSecondary)

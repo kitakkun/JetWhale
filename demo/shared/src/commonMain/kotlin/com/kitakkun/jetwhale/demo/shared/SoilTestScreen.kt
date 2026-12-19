@@ -53,19 +53,19 @@ internal fun SoilTestScreen() {
 
 @Composable
 private fun ProfileSection() {
-    val profile = rememberQuery(remember { DemoProfileQueryKey() })
-    val rename = rememberMutation(remember { DemoRenameProfileMutationKey() })
+    val profileQuery = rememberQuery(remember { DemoProfileQueryKey() })
+    val renameMutation = rememberMutation(remember { DemoRenameProfileMutationKey() })
     val failingQuery = rememberQuery(remember { DemoFailingQueryKey() })
     val scope = rememberCoroutineScope()
     Section(title = "Query and mutation") {
-        Text("Profile: ${profile.data ?: profile.status.name}")
-        Text("Rename: ${rename.status.name}, ${rename.mutatedCount} run(s)")
+        Text("Profile: ${profileQuery.data ?: profileQuery.status.name}")
+        Text("Rename: ${renameMutation.status.name}, ${renameMutation.mutatedCount} run(s)")
         Text("Failing query: ${failingQuery.error?.message ?: failingQuery.status.name}")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { scope.launch { rename.mutate(if (profile.data?.name == "Ada Lovelace") "Grace Hopper" else "Ada Lovelace") } }) {
+            Button(onClick = { scope.launch { renameMutation.mutate(if (profileQuery.data?.name == "Ada Lovelace") "Grace Hopper" else "Ada Lovelace") } }) {
                 Text("Rename")
             }
-            OutlinedButton(onClick = { scope.launch { profile.refresh() } }) {
+            OutlinedButton(onClick = { scope.launch { profileQuery.refresh() } }) {
                 Text("Refresh")
             }
         }

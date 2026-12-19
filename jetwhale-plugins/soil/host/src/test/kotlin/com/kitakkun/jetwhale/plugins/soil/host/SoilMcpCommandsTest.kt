@@ -44,11 +44,11 @@ class SoilMcpCommandsTest {
         eventOf(4, failedSettingsQuery, SoilEventKind.FETCH_FAILED, atEpochMillis = 995_000),
     )
     private val client = FakeSoilCacheClient(snapshotOf(profile, cachedProfile, failedSettingsQuery, renameMutation, recentEvents = recentEvents))
-    private val browser = SoilCacheBrowser(client, CoroutineScope(Dispatchers.Unconfined), FixedClock).apply { runBlocking { load() } }
+    private val browser = SoilCacheBrowser(client, CoroutineScope(Dispatchers.Unconfined), FixedClock).apply { runBlocking { loadSnapshot() } }
 
     @Test
     fun `listEntries narrows by search and conditions as the list does and says which conditions hold`() {
-        val entries = ListSoilEntriesCommand(browser).run(
+        val entries = ListSoilEntriesCommand(browser).callTool(
             buildJsonObject {
                 put("search", "PROFILE")
                 putJsonArray("conditions") { add("STALE") }
@@ -61,7 +61,7 @@ class SoilMcpCommandsTest {
 
     @Test
     fun `listEntries widens within a group of conditions and narrows across groups`() {
-        val widened = ListSoilEntriesCommand(browser).run(
+        val widened = ListSoilEntriesCommand(browser).callTool(
             buildJsonObject {
                 putJsonArray("conditions") {
                     add("STALE")
@@ -69,7 +69,7 @@ class SoilMcpCommandsTest {
                 }
             },
         ).entryObjects()
-        val narrowed = ListSoilEntriesCommand(browser).run(
+        val narrowed = ListSoilEntriesCommand(browser).callTool(
             buildJsonObject {
                 putJsonArray("conditions") {
                     add("STALE")
@@ -85,14 +85,14 @@ class SoilMcpCommandsTest {
 
     @Test
     fun `listEntries sorts by recent activity like the list`() {
-        val entries = ListSoilEntriesCommand(browser).run(buildJsonObject { put("sort", "RECENT_ACTIVITY") }).entryObjects()
+        val entries = ListSoilEntriesCommand(browser).callTool(buildJsonObject { put("sort", "RECENT_ACTIVITY") }).entryObjects()
 
         assertEquals(listOf("query-3", "query-1", "mutation-4"), entries.take(3).map { it.getValue("handle").jsonPrimitive.content })
     }
 
     @Test
     fun `listEntries calls out failures as problems`() {
-        val problems = ListSoilEntriesCommand(browser).run(buildJsonObject {}).getValue("problems").jsonArray.map(JsonElement::jsonObject)
+        val problems = ListSoilEntriesCommand(browser).callTool(buildJsonObject {}).getValue("problems").jsonArray.map(JsonElement::jsonObject)
 
         assertEquals(listOf("FAILED"), problems.map { it.getValue("condition").jsonPrimitive.content })
         assertEquals("1 failed", problems.single().getValue("text").jsonPrimitive.content)
@@ -100,16 +100,16 @@ class SoilMcpCommandsTest {
 
     @Test
     fun `listEntries keeps a mutation the app dropped and marks it gone`() {
-        browser.adopt(SoilEntriesChanged(upserts = emptyList(), removedHandles = listOf(renameMutation.handle), revision = 2, agentEpochMillis = HOST_NOW * 1000, events = emptyList()))
+        browser.adoptChanges(SoilEntriesChanged(upserts = emptyList(), removedHandles = listOf(renameMutation.handle), revision = 2, agentEpochMillis = HOST_NOW * 1000, events = emptyList()))
 
-        val listed = ListSoilEntriesCommand(browser).run(buildJsonObject { put("kind", "mutation") }).entryObjects().single()
+        val entryObject = ListSoilEntriesCommand(browser).callTool(buildJsonObject { put("kind", "mutation") }).entryObjects().single()
 
-        assertEquals(true, listed.getValue("isGone").jsonPrimitive.boolean)
+        assertEquals(true, entryObject.getValue("isGone").jsonPrimitive.boolean)
     }
 
     @Test
     fun `listEvents without a cursor returns the latest events and the sequence to read on from`() {
-        val result = ListSoilEventsCommand(browser).run(buildJsonObject { put("limit", 2) })
+        val result = ListSoilEventsCommand(browser).callTool(buildJsonObject { put("limit", 2) })
 
         assertEquals(listOf(3L, 4L), result.sequences())
         assertEquals(4L, result.getValue("lastSequence").jsonPrimitive.long)
@@ -117,7 +117,7 @@ class SoilMcpCommandsTest {
 
     @Test
     fun `listEvents after a cursor returns what came next and whether more is left`() {
-        val result = ListSoilEventsCommand(browser).run(
+        val result = ListSoilEventsCommand(browser).callTool(
             buildJsonObject {
                 put("since", 1)
                 put("limit", 2)
@@ -130,7 +130,7 @@ class SoilMcpCommandsTest {
 
     @Test
     fun `listEvents moves the cursor past events its filters skipped`() {
-        val result = ListSoilEventsCommand(browser).run(
+        val result = ListSoilEventsCommand(browser).callTool(
             buildJsonObject {
                 put("since", 2)
                 putJsonArray("categories") { add("MUTATIONS") }
@@ -143,8 +143,8 @@ class SoilMcpCommandsTest {
 
     @Test
     fun `listEvents narrows by entry and category`() {
-        val byHandle = ListSoilEventsCommand(browser).run(buildJsonObject { put("handle", "query-1") })
-        val invalidations = ListSoilEventsCommand(browser).run(buildJsonObject { putJsonArray("categories") { add("INVALIDATIONS") } })
+        val byHandle = ListSoilEventsCommand(browser).callTool(buildJsonObject { put("handle", "query-1") })
+        val invalidations = ListSoilEventsCommand(browser).callTool(buildJsonObject { putJsonArray("categories") { add("INVALIDATIONS") } })
 
         assertEquals(listOf(2L, 3L), byHandle.sequences())
         assertEquals(listOf(2L), invalidations.sequences())
@@ -153,9 +153,9 @@ class SoilMcpCommandsTest {
     @Test
     fun `listEvents says when events after the cursor are no longer kept`() {
         browser.clearEvents()
-        browser.adopt(SoilEntriesChanged(upserts = emptyList(), removedHandles = emptyList(), revision = 2, agentEpochMillis = HOST_NOW * 1000, events = listOf(eventOf(9, profile, SoilEventKind.DATA_UPDATED))))
+        browser.adoptChanges(SoilEntriesChanged(upserts = emptyList(), removedHandles = emptyList(), revision = 2, agentEpochMillis = HOST_NOW * 1000, events = listOf(eventOf(9, profile, SoilEventKind.DATA_UPDATED))))
 
-        val result = ListSoilEventsCommand(browser).run(buildJsonObject { put("since", 4) })
+        val result = ListSoilEventsCommand(browser).callTool(buildJsonObject { put("since", 4) })
 
         assertEquals(listOf(9L), result.sequences())
         assertEquals("Events after 4 and before 9 are no longer kept.", result.getValue("note").jsonPrimitive.content)
@@ -165,7 +165,7 @@ class SoilMcpCommandsTest {
     fun `getEntry reads the value and says which actions apply`() {
         val result = getEntry("query-2")
 
-        assertEquals(listOf("query-2"), client.valueRequests)
+        assertEquals(listOf("query-2"), client.valueRequestHandles)
         assertEquals("value of query-2", result.getValue("value").jsonObject.getValue("json").jsonPrimitive.content)
         val actions = result.getValue("actions").jsonObject
         assertEquals(true, actions.getValue("removeInactiveEntry").jsonObject.getValue("applies").jsonPrimitive.boolean)
@@ -192,7 +192,7 @@ class SoilMcpCommandsTest {
     fun `an action tool hands the action to the app and passes its refusal on`() {
         client.actionResult = SoilEntryActionResult(error = "The entry has become active, and active entries are not removed.")
 
-        val result = SoilEntryActionCommand(browser, SoilEntryAction.REMOVE_INACTIVE).run(buildJsonObject { put("handle", "query-2") })
+        val result = SoilEntryActionCommand(browser, SoilEntryAction.REMOVE_INACTIVE).callTool(buildJsonObject { put("handle", "query-2") })
 
         assertEquals(listOf("query-2" to SoilEntryAction.REMOVE_INACTIVE), client.actionRequests)
         assertEquals(false, result.getValue("applied").jsonPrimitive.boolean)
@@ -202,7 +202,7 @@ class SoilMcpCommandsTest {
     @Test
     fun `a handle nothing has is a caller mistake`() {
         assertFailsWith<JetWhaleMcpArgumentException> {
-            SoilEntryActionCommand(browser, SoilEntryAction.INVALIDATE).run(buildJsonObject { put("handle", "query-99") })
+            SoilEntryActionCommand(browser, SoilEntryAction.INVALIDATE).callTool(buildJsonObject { put("handle", "query-99") })
         }
     }
 
@@ -214,11 +214,11 @@ class SoilMcpCommandsTest {
         )
     }
 
-    private fun getEntry(handle: String): JsonObject = GetSoilEntryCommand(browser, TimeOfDayFormatter(ZoneOffset.UTC)).run(buildJsonObject { put("handle", handle) })
+    private fun getEntry(handle: String): JsonObject = GetSoilEntryCommand(browser, TimeOfDayFormatter(ZoneOffset.UTC)).callTool(buildJsonObject { put("handle", handle) })
 }
 
 @OptIn(ExperimentalJetWhaleApi::class)
-private fun JetWhaleMcpCommand.run(arguments: JsonObject): JsonObject = runBlocking {
+private fun JetWhaleMcpCommand.callTool(arguments: JsonObject): JsonObject = runBlocking {
     Json.parseToJsonElement(execute(JetWhaleMcpArguments(arguments))).jsonObject
 }
 

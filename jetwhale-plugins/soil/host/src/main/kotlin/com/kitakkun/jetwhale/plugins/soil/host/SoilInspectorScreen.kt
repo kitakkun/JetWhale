@@ -50,7 +50,7 @@ private const val RECENT_EVENT_COUNT = 8
 internal fun SoilInspectorScreenRoot(browser: SoilCacheBrowser, timeOfDayFormatter: TimeOfDayFormatter, modifier: Modifier = Modifier) {
     var listSettings by rememberPersistent("entryList.settings", SoilEntryListSettings.Initial)
     var timelineSettings by rememberPersistent("timeline.settings", SoilTimelineSettings.Initial)
-    var isFollowingEvents by remember { mutableStateOf(true) }
+    var isFollowingNewestEvent by remember { mutableStateOf(true) }
     val agentNowEpochMillis by produceState(browser.agentNowEpochMillis()) {
         while (true) {
             delay(CLOCK_TICK_MILLIS)
@@ -61,14 +61,14 @@ internal fun SoilInspectorScreenRoot(browser: SoilCacheBrowser, timeOfDayFormatt
         coverage = browser.coverage,
         listedEntries = browser.listedEntries,
         selectedEntry = browser.selectedEntry,
-        selectedValue = browser.selectedValue,
-        status = browser.status,
+        selectedValueLoad = browser.selectedValueLoad,
+        browserStatus = browser.browserStatus,
         events = browser.events,
         selectedEventSequence = browser.selectedEventSequence,
         lastActivityEpochMillisByHandle = browser.lastActivityEpochMillisByHandle,
         listSettings = listSettings,
         timelineSettings = timelineSettings,
-        isFollowingEvents = isFollowingEvents,
+        isFollowingNewestEvent = isFollowingNewestEvent,
         agentNowEpochMillis = agentNowEpochMillis,
         timeOfDayFormatter = timeOfDayFormatter,
         listSplitPaneState = rememberPersistedSplitPaneState("entryList.splitPosition", LIST_FRACTION),
@@ -76,7 +76,7 @@ internal fun SoilInspectorScreenRoot(browser: SoilCacheBrowser, timeOfDayFormatt
         actions = browser,
         onListSettingsChange = { listSettings = it },
         onTimelineSettingsChange = { timelineSettings = it },
-        onFollowingEventsChange = { isFollowingEvents = it },
+        onFollowingNewestEventChange = { isFollowingNewestEvent = it },
         modifier = modifier,
     )
 }
@@ -105,14 +105,14 @@ internal fun SoilInspectorScreen(
     coverage: SoilCacheCoverage?,
     listedEntries: List<ListedSoilEntry>,
     selectedEntry: ListedSoilEntry?,
-    selectedValue: SoilValueLoad?,
-    status: SoilBrowserStatus?,
+    selectedValueLoad: SoilValueLoad?,
+    browserStatus: SoilBrowserStatus?,
     events: List<SoilEvent>,
     selectedEventSequence: Long?,
     lastActivityEpochMillisByHandle: Map<String, Long>,
     listSettings: SoilEntryListSettings,
     timelineSettings: SoilTimelineSettings,
-    isFollowingEvents: Boolean,
+    isFollowingNewestEvent: Boolean,
     agentNowEpochMillis: Long,
     timeOfDayFormatter: TimeOfDayFormatter,
     listSplitPaneState: JwSplitPaneState,
@@ -120,16 +120,16 @@ internal fun SoilInspectorScreen(
     actions: SoilInspectorActions,
     onListSettingsChange: (SoilEntryListSettings) -> Unit,
     onTimelineSettingsChange: (SoilTimelineSettings) -> Unit,
-    onFollowingEventsChange: (Boolean) -> Unit,
+    onFollowingNewestEventChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listFilter = SoilEntryListFilter(agentNowEpochMillis, lastActivityEpochMillisByHandle)
     Column(modifier.fillMaxSize()) {
         JwToolbar(
             title = "Soil Inspector",
-            actions = { JwButton(text = "Reload from app", onClick = actions::refresh, style = JwButtonStyle.Text) },
+            actions = { JwButton(text = "Reload from app", onClick = actions::reloadSnapshot, style = JwButtonStyle.Text) },
         )
-        status?.let { JwBanner(text = it.message, dismissLabel = "Dismiss", onDismiss = actions::dismissStatus, tone = if (it.isError) JwTone.Error else JwTone.Neutral) }
+        browserStatus?.let { JwBanner(text = it.message, dismissLabel = "Dismiss", onDismiss = actions::dismissBrowserStatus, tone = if (it.isError) JwTone.Error else JwTone.Neutral) }
         when {
             coverage == null -> JwEmptyState(title = "Waiting for the app", description = "The Soil cache shows up once the app's agent answers.")
 
@@ -158,7 +158,7 @@ internal fun SoilInspectorScreen(
                                     listFilter = listFilter,
                                     agentNowEpochSeconds = agentNowEpochMillis / 1000,
                                     onSettingsChange = onListSettingsChange,
-                                    onSelect = actions::select,
+                                    onSelect = actions::selectEntry,
                                 )
                             },
                             second = {
@@ -172,7 +172,7 @@ internal fun SoilInspectorScreen(
                                             notes = explainer.notesOn(selectedEntry),
                                             recentEvents = explainer.recentEventsOf(selectedEntry.entry.handle, RECENT_EVENT_COUNT),
                                             followUps = explainer.followUpsOf(selectedEntry.entry.handle),
-                                            value = selectedValue,
+                                            valueLoad = selectedValueLoad,
                                             agentNowEpochSeconds = agentNowEpochMillis / 1000,
                                             timeOfDayFormatter = timeOfDayFormatter,
                                             onRunAction = actions::runActionOnSelected,
@@ -190,10 +190,10 @@ internal fun SoilInspectorScreen(
                             selectedEventSequence = selectedEventSequence,
                             selectedHandle = selectedEntry?.entry?.handle,
                             settings = timelineSettings,
-                            isFollowing = isFollowingEvents,
+                            isFollowingNewestEvent = isFollowingNewestEvent,
                             timeOfDayFormatter = timeOfDayFormatter,
                             onSettingsChange = onTimelineSettingsChange,
-                            onFollowingChange = onFollowingEventsChange,
+                            onFollowingNewestEventChange = onFollowingNewestEventChange,
                             onSelectEvent = actions::selectEvent,
                             onClear = actions::clearEvents,
                         )

@@ -146,7 +146,7 @@ internal class GetSoilEntryCommand(
 
     override suspend fun execute(arguments: JetWhaleMcpArguments): String {
         val listed = browser.listedEntryOf(arguments[handle])
-        val value = if (listed.isGone) null else browser.readValue(listed.entry.handle)
+        val valueLoad = if (listed.isGone) null else browser.readValue(listed.entry.handle)
         val agentNowEpochMillis = browser.agentNowEpochMillis()
         val explainer = SoilEntryExplainer(agentNowEpochMillis, browser.events, timeOfDayFormatter)
         return buildJsonObject {
@@ -155,14 +155,14 @@ internal class GetSoilEntryCommand(
             putJsonArray("recentEvents") { explainer.recentEventsOf(listed.entry.handle, ENTRY_EVENT_LIMIT).forEach { add(McpJson.encodeToJsonElement(SoilEvent.serializer(), it)) } }
             explainer.followUpsOf(listed.entry.handle)?.let { followUps ->
                 putJsonObject("followUps") {
-                    put("runEndSequence", followUps.runEnd.sequence)
+                    put("runEndSequence", followUps.runEndEvent.sequence)
                     putJsonArray("events") { followUps.events.forEach { add(McpJson.encodeToJsonElement(SoilEvent.serializer(), it)) } }
                 }
             }
-            when (value) {
+            when (valueLoad) {
                 null -> put("value", McpJson.encodeToJsonElement(SoilEntryValue.serializer(), SoilEntryValue.EntryGone))
-                is SoilValueLoad.Loaded -> put("value", McpJson.encodeToJsonElement(SoilEntryValue.serializer(), value.value))
-                is SoilValueLoad.Failed -> put("valueError", value.message)
+                is SoilValueLoad.Loaded -> put("value", McpJson.encodeToJsonElement(SoilEntryValue.serializer(), valueLoad.value))
+                is SoilValueLoad.Failed -> put("valueError", valueLoad.message)
                 is SoilValueLoad.Loading -> Unit
             }
             putJsonObject("actions") {

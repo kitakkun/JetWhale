@@ -123,22 +123,22 @@ class SoilInspectorScreenTest {
                 coverage = coverage,
                 listedEntries = listOf(profile, failedSettingsQuery, renameMutation),
                 selectedEntry = selectedEntry,
-                selectedValue = SoilValueLoad.Loaded(SoilEntryValue.NoReply),
-                status = null,
+                selectedValueLoad = SoilValueLoad.Loaded(SoilEntryValue.NoReply),
+                browserStatus = null,
                 events = events,
                 selectedEventSequence = null,
                 lastActivityEpochMillisByHandle = emptyMap(),
                 listSettings = listSettings,
                 timelineSettings = SoilTimelineSettings.Initial,
-                isFollowingEvents = true,
+                isFollowingNewestEvent = true,
                 agentNowEpochMillis = HOST_NOW * 1000,
                 timeOfDayFormatter = TimeOfDayFormatter(ZoneOffset.UTC),
                 listSplitPaneState = rememberJwSplitPaneState(0.42f),
                 timelineSplitPaneState = rememberJwSplitPaneState(0.62f),
                 actions = object : SoilInspectorActions {
-                    override fun refresh() = Unit
+                    override fun reloadSnapshot() = Unit
 
-                    override fun select(handle: String) {
+                    override fun selectEntry(handle: String) {
                         selectedHandles += handle
                     }
 
@@ -154,11 +154,11 @@ class SoilInspectorScreenTest {
 
                     override fun clearEvents() = Unit
 
-                    override fun dismissStatus() = Unit
+                    override fun dismissBrowserStatus() = Unit
                 },
                 onListSettingsChange = { listSettings = it },
                 onTimelineSettingsChange = {},
-                onFollowingEventsChange = {},
+                onFollowingNewestEventChange = {},
             )
         }
     }
