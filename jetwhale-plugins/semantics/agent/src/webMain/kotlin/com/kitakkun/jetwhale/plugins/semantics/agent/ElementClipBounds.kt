@@ -3,6 +3,7 @@ package com.kitakkun.jetwhale.plugins.semantics.agent
 import com.kitakkun.jetwhale.plugins.semantics.protocol.NodeBounds
 import kotlinx.browser.document
 import kotlinx.browser.window
+import org.w3c.dom.DOMRect
 import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.ShadowRoot
@@ -39,11 +40,8 @@ internal fun NodeBounds.clippedByOverflowOf(element: Element): NodeBounds {
     val clipsY = computedStyle.getPropertyValue("overflow-y") != "visible"
     if (!clipsX && !clipsY) return this
     val rect = element.getBoundingClientRect()
-    // The rectangle is measured after every CSS transform on the element and its ancestors, while
-    // the client lengths are in the element's own untransformed pixels, so they are scaled to
-    // match.
-    val scaleX = (element as? HTMLElement)?.offsetWidth?.takeIf { it > 0 }?.let { rect.width / it } ?: 1.0
-    val scaleY = (element as? HTMLElement)?.offsetHeight?.takeIf { it > 0 }?.let { rect.height / it } ?: 1.0
+    val scaleX = element.renderedScaleX(rect)
+    val scaleY = element.renderedScaleY(rect)
     val paddingBoxLeft = (rect.left + element.clientLeft * scaleX).toFloat()
     val paddingBoxTop = (rect.top + element.clientTop * scaleY).toFloat()
     return intersect(
@@ -55,5 +53,16 @@ internal fun NodeBounds.clippedByOverflowOf(element: Element): NodeBounds {
         ),
     )
 }
+
+/**
+ * How many of the browser viewport's CSS pixels one of this element's own spans across, which the
+ * scale transforms on it and its ancestors set: [rect], its bounding rectangle, is measured after
+ * them, while its own lengths, such as `clientWidth` or a `clip-path` inset, are not. `1` for an
+ * element with no layout box to compare against.
+ */
+internal fun Element.renderedScaleX(rect: DOMRect): Double = (this as? HTMLElement)?.offsetWidth?.takeIf { it > 0 }?.let { rect.width / it } ?: 1.0
+
+/** See [renderedScaleX]. */
+internal fun Element.renderedScaleY(rect: DOMRect): Double = (this as? HTMLElement)?.offsetHeight?.takeIf { it > 0 }?.let { rect.height / it } ?: 1.0
 
 private fun Element.parentElementOrShadowHost(): Element? = parentElement ?: (parentNode as? ShadowRoot)?.host

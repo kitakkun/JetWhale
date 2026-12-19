@@ -25,7 +25,11 @@ import kotlin.time.TimeSource
  * Nothing here reads a field's content. A field's text is replaced by selecting all of its input,
  * not by measuring what it holds.
  */
-internal class FieldTextInput(private val accessibilityDom: AccessibilityDom, private val changeWatcher: AccessibilityDomChangeWatcher) {
+internal class FieldTextInput(
+    private val viewportCanvas: ViewportCanvas,
+    private val accessibilityDom: AccessibilityDom,
+    private val changeWatcher: AccessibilityDomChangeWatcher,
+) {
     /** Replaces the content of [element]'s field with [text]. */
     suspend fun replaceText(element: HTMLElement, text: String): NodeActionResult {
         if (!element.isEditableNode) return NOT_A_FIELD
@@ -62,7 +66,7 @@ internal class FieldTextInput(private val accessibilityDom: AccessibilityDom, pr
         while (started.elapsedNow() < FIELD_INPUT_WAIT) {
             val input = focusedFieldInput()
             val inputBounds = focusedFieldInputBounds()
-            val nodeBounds = accessibilityDom.boundsOf(element)
+            val nodeBounds = accessibilityDom.boundsOf(element, viewportCanvas.measurePlacement())
             // The input's left edge is the caret, and Compose makes the input at least a pixel
             // wide, so for a caret at the field's right edge the rest of the input lies past the
             // field.
@@ -81,10 +85,10 @@ internal class FieldTextInput(private val accessibilityDom: AccessibilityDom, pr
     private fun focusedFieldInput(): HTMLElement? = accessibilityDom.canvasContainer?.children?.asList()?.firstOrNull { it.hasAttribute("inputmode") } as? HTMLElement
 
     /**
-     * Where Compose places its input, from the composition's origin, as it sets it on the canvas's
-     * container, or `null` while the input has no area, as before Compose first places it. The
-     * input's own rectangle is no substitute: its CSS keeps it inside the browser's viewport,
-     * wherever the field is.
+     * Where Compose places its input, in the composition's pixels from its origin, as it sets it on
+     * the canvas's container, or `null` while the input has no area, as before Compose first places
+     * it. The input's own rectangle is no substitute: its CSS keeps it inside the browser's
+     * viewport, wherever the field is.
      */
     private fun focusedFieldInputBounds(): NodeBounds? {
         val style = (accessibilityDom.canvasContainer as? HTMLElement)?.style ?: return null

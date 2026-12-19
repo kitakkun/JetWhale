@@ -21,8 +21,8 @@ import org.w3c.dom.asList
  * Compose field does. The page does not say which fields are read-only or disabled, so those list
  * them too, and typing into one comes back not performed.
  *
- * @param canvasPlacement where the canvas is now, which turns a node's bounds in the composition
- *   into its bounds on screen.
+ * @param canvasPlacement where the canvas is drawn now, which turns a node's bounds in the
+ *   composition into its bounds on screen.
  */
 internal class AccessibilityDomCapture(
     private val options: NodeTreeCaptureOptions,
@@ -45,7 +45,7 @@ internal class AccessibilityDomCapture(
             element.childSemanticsNodeElements().mapNotNull { composeNodeOf(it, depth + 1) }
         }
 
-        val bounds = accessibilityDom.boundsOf(element) ?: return null
+        val bounds = accessibilityDom.boundsOf(element, canvasPlacement) ?: return null
         val boundsInScreen = canvasPlacement.boundsInScreenOf(bounds)
         val visible = !boundsInScreen.isEmpty
         if (!options.keepsNode(isVisible = visible, hasKeptChildren = children.isNotEmpty())) return null

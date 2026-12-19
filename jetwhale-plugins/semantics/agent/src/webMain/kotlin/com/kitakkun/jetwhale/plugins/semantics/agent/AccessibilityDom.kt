@@ -16,6 +16,12 @@ import org.w3c.dom.events.MouseEventInit
  * wrote the DOM, so an element's rectangle goes stale as soon as the page scrolls. The root node's
  * element was placed at the same moment at the composition's origin, so a rectangle measured from
  * it is where the node sits in the composition however the page has moved since.
+ *
+ * Under a scale transform on the viewport or an element around it, the elements are drawn neither
+ * where the canvas is nor at the composition's size: Compose writes the canvas's corner in the
+ * browser viewport's pixels as their `left` and `top`, which the transform then scales again. Their
+ * distances from the root's element are scaled as the canvas is, so they come back to the
+ * composition's pixels through the canvas's scale.
  */
 internal class AccessibilityDom(private val accessibilityRoot: HTMLElement) {
     /** `false` once the viewport has left the page. */
@@ -48,15 +54,22 @@ internal class AccessibilityDom(private val accessibilityRoot: HTMLElement) {
         element.dispatchEvent(MouseEvent("click", MouseEventInit(bubbles = false, cancelable = true)))
     }
 
-    /** Where [element]'s node sits in the composition, in CSS pixels, or `null` when the DOM has no root element. */
-    fun boundsOf(element: HTMLElement): NodeBounds? {
+    /**
+     * Where [element]'s node sits in the composition, in its CSS pixels, or `null` when the DOM has
+     * no root element.
+     *
+     * @param canvasPlacement where the canvas is drawn now, whose scale the elements are drawn at.
+     */
+    fun boundsOf(element: HTMLElement, canvasPlacement: CanvasPlacement): NodeBounds? {
         val origin = semanticsRootElement?.getBoundingClientRect() ?: return null
         val rect = element.getBoundingClientRect()
-        return NodeBounds(
-            left = (rect.left - origin.left).toFloat(),
-            top = (rect.top - origin.top).toFloat(),
-            right = (rect.right - origin.left).toFloat(),
-            bottom = (rect.bottom - origin.top).toFloat(),
+        return canvasPlacement.boundsInCompositionOf(
+            NodeBounds(
+                left = canvasPlacement.left + (rect.left - origin.left).toFloat(),
+                top = canvasPlacement.top + (rect.top - origin.top).toFloat(),
+                right = canvasPlacement.left + (rect.right - origin.left).toFloat(),
+                bottom = canvasPlacement.top + (rect.bottom - origin.top).toFloat(),
+            ),
         )
     }
 }
