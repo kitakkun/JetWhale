@@ -9,7 +9,8 @@ internal class ViewportCanvas(private val canvasElement: HTMLElement) {
     /**
      * Where the canvas is drawn now. Its scale is its drawn size over its laid-out one, which is the
      * composition's size: a scale transform on the canvas or any element around it changes the
-     * first alone. A rotation or a skew leaves no such ratio, and is not accounted for.
+     * first alone. A size has no direction, so a mirroring scale reads as an unmirrored one, and a
+     * rotation or a skew leaves no such ratio: none of them is accounted for.
      */
     fun measurePlacement(): CanvasPlacement {
         val canvasRect = canvasElement.getBoundingClientRect()

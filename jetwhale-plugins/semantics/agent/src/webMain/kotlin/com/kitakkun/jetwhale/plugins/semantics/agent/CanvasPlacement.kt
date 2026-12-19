@@ -22,13 +22,20 @@ internal data class CanvasPlacement(val left: Float, val top: Float, val scaleX:
         bottom = screenYOf(boundsInComposition.bottom),
     ).intersect(clipBounds)
 
-    /** [boundsInScreen], a rectangle in the browser's viewport, measured in the composition from its origin. */
-    fun boundsInCompositionOf(boundsInScreen: NodeBounds): NodeBounds = NodeBounds(
-        left = (boundsInScreen.left - left) / scaleX,
-        top = (boundsInScreen.top - top) / scaleY,
-        right = (boundsInScreen.right - left) / scaleX,
-        bottom = (boundsInScreen.bottom - top) / scaleY,
-    )
+    /**
+     * [boundsInScreen], a rectangle in the browser's viewport, measured in the composition from its
+     * origin. Empty while a scale collapses the canvas to no width or height, which leaves nothing
+     * drawn to measure from.
+     */
+    fun boundsInCompositionOf(boundsInScreen: NodeBounds): NodeBounds {
+        if (scaleX == 0f || scaleY == 0f) return NodeBounds(left = 0f, top = 0f, right = 0f, bottom = 0f)
+        return NodeBounds(
+            left = (boundsInScreen.left - left) / scaleX,
+            top = (boundsInScreen.top - top) / scaleY,
+            right = (boundsInScreen.right - left) / scaleX,
+            bottom = (boundsInScreen.bottom - top) / scaleY,
+        )
+    }
 
     /** Where the composition's [xInComposition] is drawn in the browser's viewport. */
     fun screenXOf(xInComposition: Float): Float = left + xInComposition * scaleX

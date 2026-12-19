@@ -187,8 +187,9 @@ A `transform: scale(...)` on the viewport or any element around it changes only 
 `bounds` stay in the composition's own pixels, the dp Compose lays out in, while `boundsInScreen` and
 `windowOffset` are where the page draws the node, so a 40 dp node under `scale(2)` reports a width of
 40 in `bounds` and 80 on screen. The pointer and text actions and the highlight go through the same
-scale. A rotation, a skew or a perspective around the viewport is not supported: its screen bounds
-would be the rectangle around the turned node, and its actions may land beside it. Nor is CSS `zoom`
+scale. A rotation, a skew, a perspective or a mirroring scale (a negative factor) around the viewport
+is not supported: the agent measures a scale from sizes alone, so it reads a mirrored viewport as
+unmirrored and a turned one by the rectangle around it, and its actions may land beside the node. Nor is CSS `zoom`
 around the viewport: Compose for Web 1.11 itself maps a click on a zoomed viewport to the wrong point.
 
 That is all Compose 1.11 writes, so everything else reads as its default: as far as a capture can

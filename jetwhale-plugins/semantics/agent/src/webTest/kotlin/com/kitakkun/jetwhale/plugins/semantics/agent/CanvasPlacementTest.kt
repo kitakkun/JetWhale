@@ -43,6 +43,7 @@ import org.w3c.dom.asList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Duration
@@ -79,6 +80,23 @@ class CanvasPlacementTest {
         val second = root.nodeWithTag("second")
         assertEquals(NodeBounds(left = 0f, top = 20f, right = 40f, bottom = 50f), second.bounds)
         assertEquals(NodeBounds(left = VIEWPORT_LEFT, top = VIEWPORT_TOP + 30f, right = VIEWPORT_LEFT + 80f, bottom = VIEWPORT_TOP + 75f), second.boundsInScreen)
+    }
+
+    @Test
+    fun `a node of a viewport a scale collapses to no width is captured not visible with empty bounds`() = runTestInRealTime {
+        renderScaledViewport(scaleTransform = "scale(0, 1)") {
+            Column {
+                Box(Modifier.size(20.dp))
+                Box(Modifier.size(40.dp, 30.dp).testTag("second"))
+            }
+        }
+        captureOnceTaggedNodeWritten(testTag = "second")
+
+        val second = viewportSource().capture(NodeTreeCaptureOptions(includeInvisible = true)).nodeWithTag("second")
+
+        assertFalse(second.isVisible)
+        assertTrue(second.bounds.isEmpty, "bounds ${second.bounds}")
+        assertTrue(second.boundsInScreen.isEmpty, "screen bounds ${second.boundsInScreen}")
     }
 
     @Test
