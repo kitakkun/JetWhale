@@ -43,6 +43,7 @@ internal fun JsonObject.withDescription(description: String): JsonObject = JsonO
 /**
  * Widens a schema so that JSON `null` validates against it, in the form each shape supports: `type`
  * gains `"null"`, an `enum` gains the `null` entry, and a `oneOf` or `anyOf` gains a null variant.
+ * A schema that already admits `null` comes back unchanged.
  */
 internal fun JsonObject.allowingNull(): JsonObject {
     val type = this["type"]
@@ -58,7 +59,11 @@ internal fun JsonObject.allowingNull(): JsonObject {
             },
         )
 
-        variantsKeyword != null -> JsonObject(this + (variantsKeyword to JsonArray(getValue(variantsKeyword) as JsonArray + typeOnlySchema("null"))))
+        variantsKeyword != null -> {
+            val variants = getValue(variantsKeyword) as JsonArray
+            val nullVariant = typeOnlySchema("null")
+            if (nullVariant in variants) this else JsonObject(this + (variantsKeyword to JsonArray(variants + nullVariant)))
+        }
 
         else -> this
     }

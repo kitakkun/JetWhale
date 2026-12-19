@@ -88,6 +88,12 @@ class McpJsonSchemaTest {
     }
 
     @Test
+    fun `a nullable value class around a nullable sealed value gains one null variant`() {
+        val variants = schemaOf<HasNullableShapeHolder>().property("holder").variants()
+        assertEquals(1, variants.count { it["type"] == JsonPrimitive("null") })
+    }
+
+    @Test
     fun `an output of a format that writes the discriminator on every object pins it on every class`() {
         val json = Json(from = DefaultArgumentJson) { classDiscriminatorMode = ClassDiscriminatorMode.ALL_JSON_OBJECTS }
         val schema = outputSchemaOf<Optionality>(json)
@@ -266,6 +272,13 @@ class McpJsonSchemaTest {
 
     @Serializable
     private data class HasValueClass(val id: RuleId)
+
+    @Serializable
+    @JvmInline
+    private value class ShapeHolder(val shape: Shape?)
+
+    @Serializable
+    private data class HasNullableShapeHolder(val holder: ShapeHolder?)
 
     @Serializable
     private data class Nested(val counts: Map<String, Int>, val rows: List<List<String>>)
