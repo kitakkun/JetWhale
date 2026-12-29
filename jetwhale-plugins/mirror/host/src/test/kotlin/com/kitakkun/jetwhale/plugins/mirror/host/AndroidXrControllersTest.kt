@@ -78,6 +78,26 @@ class AndroidXrControllersTest {
     }
 
     @Test
+    fun `an endpoint that asks for no token is called without one`() = runBlocking {
+        File(runningDirectory, "pid_1.ini").writeText("port.serial=5554\ngrpc.port=${server.port}\n")
+        server.enqueue(grpcReply(ByteArray(0)))
+
+        emulator.tap(10, 10)
+
+        assertNull(server.takeRequest().getHeader("authorization"))
+    }
+
+    @Test
+    fun `an endpoint that takes only signed tokens is not called, and the failure says how to start the emulator instead`() {
+        File(runningDirectory, "pid_1.ini").writeText("port.serial=5554\ngrpc.port=${server.port}\ngrpc.jwks=/run/avd/jwks\n")
+
+        val failure = assertFailsWith<DeviceControlException> { runBlocking { emulator.tap(10, 10) } }
+
+        assertTrue("-grpc <free port> -grpc-use-token instead" in failure.message.orEmpty(), failure.message)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
     fun `a tap sent while another is under way waits for it, so the hand makes one gesture at a time`() = runBlocking {
         val secondGestureArrived = CountDownLatch(1)
         val secondGestureArrivedBeforeFirstAnswer = AtomicBoolean()

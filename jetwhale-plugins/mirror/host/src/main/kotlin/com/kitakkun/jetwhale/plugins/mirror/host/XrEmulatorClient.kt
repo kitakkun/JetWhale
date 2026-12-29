@@ -26,12 +26,8 @@ import kotlin.coroutines.resumeWithException
 internal class XrEmulatorClients(private val grpcEndpoints: EmulatorGrpcEndpoints) {
     private val httpClient = OkHttpClient.Builder().protocols(listOf(Protocol.H2_PRIOR_KNOWLEDGE)).build()
 
-    /**
-     * Whether the XR emulator with [serial] left a discovery file with a gRPC port and token, which
-     * every call its client makes needs; the emulator writes both when started with
-     * `-grpc <port> -grpc-use-token`.
-     */
-    suspend fun hasToken(serial: String): Boolean = withContext(Dispatchers.IO) { grpcEndpoints.findEndpoint(serial)?.token != null }
+    /** Why the XR emulator with [serial] takes no input over gRPC as it was started, with how to start it instead, or null when it does. */
+    suspend fun inputRefusalOf(serial: String): String? = refusalOfXrInput(withContext(Dispatchers.IO) { grpcEndpoints.findEndpoint(serial) })
 
     fun clientFor(serial: String): XrEmulatorClient = XrEmulatorClient(serial, grpcEndpoints, httpClient)
 }
@@ -132,9 +128,9 @@ internal class XrEmulatorClient(
     }
 
     private suspend fun callGrpcMethod(grpcMethod: String, body: RequestBody): ByteArray {
-        val endpoint = withContext(Dispatchers.IO) { grpcEndpoints.findEndpoint(serial) }?.takeIf { it.token != null }
-            ?: throw deviceControlError("$serial left no discovery file with a gRPC port and token; start it with -grpc <free port> -grpc-use-token")
-        val request = grpcEndpoints.buildRequest(endpoint, grpcMethod, body)
+        val endpoint = withContext(Dispatchers.IO) { grpcEndpoints.findEndpoint(serial) }
+        refusalOfXrInput(endpoint)?.let { throw deviceControlError(it) }
+        val request = grpcEndpoints.buildRequest(checkNotNull(endpoint), grpcMethod, body)
         return suspendCancellableCoroutine { continuation ->
             val call = httpClient.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
@@ -142,6 +138,14 @@ internal class XrEmulatorClient(
         }
     }
 }
+
+private fun refusalOfXrInput(endpoint: EmulatorGrpcEndpoint?): String? = when {
+    endpoint == null -> "Mirror drives an XR emulator through its gRPC endpoint, but this emulator left no discovery file with a gRPC port; start it with $GRPC_EMULATOR_OPTIONS"
+    endpoint.takesOnlySignedTokens -> "Mirror drives an XR emulator through its gRPC endpoint, but this emulator was started with -grpc-use-jwt, so its endpoint takes only tokens signed for it; start it with $GRPC_EMULATOR_OPTIONS instead"
+    else -> null
+}
+
+private const val GRPC_EMULATOR_OPTIONS = "-grpc <free port> -grpc-use-token"
 
 /** The head turns asked for and not sent yet; turns are each relative to the one before, so they add up. */
 private class PendingHeadTurns {
