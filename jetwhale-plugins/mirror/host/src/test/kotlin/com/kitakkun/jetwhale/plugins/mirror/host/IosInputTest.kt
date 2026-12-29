@@ -77,6 +77,7 @@ class IosInputTest {
         assertEquals(listOf(DeviceButton.Home, DeviceButton.Recents, DeviceButton.Power), simulator.capabilities.buttons)
 
         simulator.tap(x = 603, y = 1311)
+        simulator.longPress(x = 603, y = 1311, durationMillis = 800)
         simulator.swipe(fromX = 300, fromY = 2400, toX = 300, toY = 1200, durationMillis = 250)
         simulator.inputText("hello")
         simulator.pressButton(DeviceButton.Home)
@@ -84,7 +85,7 @@ class IosInputTest {
         simulator.pressButton(DeviceButton.Power)
 
         assertEquals(
-            listOf("tap 201.0,437.0 in interface points", "swipe 100.0,800.0 -> 100.0,400.0 in 250 in interface points", "type hello", "press Home", "open app switcher", "press Lock"),
+            listOf("tap 201.0,437.0 in interface points", "long press 201.0,437.0 for 800 in interface points", "swipe 100.0,800.0 -> 100.0,400.0 in 250 in interface points", "type hello", "press Home", "open app switcher", "press Lock"),
             runners.runner.calls,
         )
         assertEquals(setOf("SIM-1"), runners.askedFor.map(XcTestRunnerTarget::udid).toSet())
@@ -294,8 +295,9 @@ class IosInputTest {
         helpersFailWith = IphoneCaptureHelperExit.PermissionDenied
 
         iphone(ffmpegPath = null).tap(x = 30, y = 60)
+        iphone(ffmpegPath = null).longPress(x = 30, y = 60, durationMillis = 800)
 
-        assertEquals(listOf("tap 10.0,20.0"), runners.runner.calls)
+        assertEquals(listOf("tap 10.0,20.0", "long press 10.0,20.0 for 800"), runners.runner.calls)
     }
 
     @Test

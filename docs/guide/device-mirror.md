@@ -141,8 +141,10 @@ simulators most, since they encode their video on the Mac.
 
 ### Live view and input
 
-The mirrored screen fills the pane at its own aspect ratio. A click is a tap and a drag is a swipe, at
-the matching point on the device, and the field under the screen types into whatever has focus. When
+The mirrored screen fills the pane at its own aspect ratio. A click is a tap, a press held still for
+half a second or more is a long press that lasts as long, and a drag is a swipe that takes the time
+the drag took, up to a second, each at the matching point on the device. The device gets a long press
+or a swipe once you let go. The field under the screen types into whatever has focus. When
 an Android device rotates or a foldable folds, the view follows within a couple of seconds. Switching
 back to a device shows its last frame at once, dimmed, until its stream reconnects.
 
@@ -181,8 +183,8 @@ all and hide every app. So the plugin drives the XR emulator through the emulato
 instead:
 
 - **A click is a pinch.** The emulator's hand points at the clicked spot of the view and pinches, as
-  a click on the emulator's own window does, and a drag pinches, moves and lets go, which scrolls the
-  app under it. Text and the buttons go through adb as on any Android device.
+  a click on the emulator's own window does. A press held still holds the pinch, and a drag pinches,
+  moves and lets go, which scrolls the app under it. Text and the buttons go through adb as on any Android device.
 - **Home hides every app**, as the launcher's own Home button does, and **All apps** opens the
   launcher, or closes it when it is open, as the emulator's own All apps button does.
 - **Look around** (the four arrows) makes a drag on the screen turn the view instead, so the scene
@@ -306,6 +308,7 @@ their `sessionId`. The `deviceId` can be left out to use the device selected in 
 | `com.kitakkun.jetwhale.mirror.listDevices` | The devices, with their ids, platform, kind, and what they accept: input, buttons, recording. A device that takes no input says why in `inputUnavailableReason`. An iOS device or simulator also reports `osVersion`, and `runnerKeptAliveUntil` while a lease holds its runner; an Android device reports `screenOn` and `locked`, and the Android XR emulator (kind `XR emulator`) `passthrough` |
 | `com.kitakkun.jetwhale.mirror.captureScreenshot` | Saves a screenshot among the device's captures; returns its path and size in pixels |
 | `com.kitakkun.jetwhale.mirror.tap` | Taps at a point, in the pixels of a screenshot |
+| `com.kitakkun.jetwhale.mirror.longPress` | Presses at a point and holds still for `durationMillis`, 800 ms unless given, before letting go |
 | `com.kitakkun.jetwhale.mirror.swipe` | Swipes between two points over a duration |
 | `com.kitakkun.jetwhale.mirror.pressButton` | Presses a hardware button the device has. On the Android XR emulator, `Home` hides every app and `AllApps` opens or closes the launcher |
 | `com.kitakkun.jetwhale.mirror.inputText` | Types text into the focused field |
@@ -321,7 +324,7 @@ their `sessionId`. The `deviceId` can be left out to use the device selected in 
 An agent can read a returned path to look at the capture.
 
 While an agent runs a tool, the single view rings the control that does the same: the device picker
-for `listDevices`, the live view for a tap or a swipe, the pressed button for `pressButton`, the
+for `listDevices`, the live view for a tap, a long press or a swipe, the pressed button for `pressButton`, the
 text field for typed text, the screen button for `setScreen`, Look around, Recenter and Passthrough
 for the XR view tools, the record and screenshot buttons for captures, and the Captures panel's list
 for `listCaptures`. The ring marks the control, not the device: a tool that names another device

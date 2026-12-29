@@ -272,6 +272,8 @@ private class FakeScreen(private val gate: CompletableDeferred<Unit>? = null) : 
 
     override suspend fun tap(x: Int, y: Int) = Unit
 
+    override suspend fun longPress(x: Int, y: Int, durationMillis: Int) = Unit
+
     override suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = Unit
 
     override suspend fun pressButton(button: DeviceButton) = Unit

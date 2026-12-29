@@ -57,6 +57,9 @@ internal class AndroidDeviceController(
         runCommandChecked(ADB_COMMAND_TIMEOUT, adbPath, "-s", serial, "shell", "input", *displayArguments(display()), "tap", "$x", "$y")
     }
 
+    // `input` has no long press of its own: a swipe that ends where it starts stays down for its duration.
+    override suspend fun longPress(x: Int, y: Int, durationMillis: Int) = swipe(fromX = x, fromY = y, toX = x, toY = y, durationMillis = durationMillis)
+
     override suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) {
         runCommandChecked(ADB_COMMAND_TIMEOUT + durationMillis.milliseconds, adbPath, "-s", serial, "shell", "input", *displayArguments(display()), "swipe", "$fromX", "$fromY", "$toX", "$toY", "$durationMillis")
     }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -15,6 +16,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
@@ -37,10 +39,9 @@ class MirrorVideoTest {
             switchTo(MirrorDeviceId("xr"))
             startStream().writeFrame(width = FRAME_WIDTH, height = FRAME_HEIGHT, colorType = ColorType.BGRA_8888) { true }
         }
-        var taps = 0
-        val dragParts = mutableListOf<Pair<Offset, Offset>>()
+        val actions = GestureRecordingActions()
         setContent {
-            MirrorVideo(surface, deviceId = MirrorDeviceId("xr"), interactive = true, onTap = { _, _ -> taps++ }, onSwipe = { _, _, _, _ -> }, onLookAround = { from, to -> dragParts += from to to }, modifier = Modifier.size(SCENE_WIDTH.dp, SCENE_HEIGHT.dp).testTag(VIDEO_TAG))
+            MirrorVideo(surface, deviceId = MirrorDeviceId("xr"), interactive = true, actions = actions, lookingAround = true, modifier = Modifier.size(SCENE_WIDTH.dp, SCENE_HEIGHT.dp).testTag(VIDEO_TAG))
         }
 
         onNodeWithTag(VIDEO_TAG).performTouchInput {
@@ -50,12 +51,46 @@ class MirrorVideoTest {
             up()
         }
 
+        val dragParts = actions.dragParts
         assertTrue(dragParts.size > 1)
         assertEquals(Offset.Zero, dragParts.first().first)
         assertTrue(dragParts.zipWithNext().all { (part, next) -> part.second == next.first }, dragParts.toString())
         assertEquals(Offset.Zero, dragParts.last().second)
-        assertEquals(0, taps)
+        assertEquals(emptyList(), actions.gestures)
         surface.close()
+    }
+
+    @Test
+    fun `a press held still long-presses for as long, at least as long as a device needs, and does not tap`() = runComposeUiTest {
+        val actions = GestureRecordingActions()
+        setLiveVideoContent(actions)
+
+        listOf(600L, 3_000L).forEach { heldMillis ->
+            onNodeWithTag(VIDEO_TAG).performTouchInput {
+                down(center)
+                advanceEventTime(heldMillis)
+                up()
+            }
+        }
+
+        assertEquals(listOf("long press 800", "long press 3000"), actions.gestures)
+    }
+
+    @Test
+    fun `a drag swipes in the time it took, but keeps the user waiting for no more than a second`() = runComposeUiTest {
+        val actions = GestureRecordingActions()
+        setLiveVideoContent(actions)
+
+        listOf(16L, 400L, 5_000L).forEach { dragMillis ->
+            onNodeWithTag(VIDEO_TAG).performTouchInput {
+                down(center)
+                moveBy(Offset(60f, 0f), delayMillis = dragMillis)
+                advanceEventTime(0)
+                up()
+            }
+        }
+
+        assertEquals(listOf("swipe 50", "swipe 400", "swipe 1000"), actions.gestures)
     }
 
     @Test
@@ -77,6 +112,41 @@ class MirrorVideoTest {
     }
 }
 
+/** Shows a live [MirrorVideo] tagged [VIDEO_TAG], whose gestures go to [actions]. */
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.setLiveVideoContent(actions: MirrorActions) {
+    val surface = MirrorSurface().apply {
+        switchTo(MirrorDeviceId("pixel"))
+        startStream().writeFrame(width = FRAME_WIDTH, height = FRAME_HEIGHT, colorType = ColorType.BGRA_8888) { true }
+    }
+    setContent {
+        DisposableEffect(Unit) { onDispose(surface::close) }
+        MirrorVideo(surface, deviceId = MirrorDeviceId("pixel"), interactive = true, actions = actions, lookingAround = false, modifier = Modifier.size(SCENE_WIDTH.dp, SCENE_HEIGHT.dp).testTag(VIDEO_TAG))
+    }
+}
+
+/** Records the gestures the video sends the device, with how long each lasts, and the parts of its look-around drags. */
+private class GestureRecordingActions : MirrorActions by NoMirrorActions {
+    val gestures = mutableListOf<String>()
+    val dragParts = mutableListOf<Pair<Offset, Offset>>()
+
+    override fun tap(x: Int, y: Int) {
+        gestures += "tap"
+    }
+
+    override fun longPress(x: Int, y: Int, durationMillis: Int) {
+        gestures += "long press $durationMillis"
+    }
+
+    override fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) {
+        gestures += "swipe $durationMillis"
+    }
+
+    override fun turnXrViewWithDrag(dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset) {
+        dragParts += dragFromInScreenWidths to dragToInScreenWidths
+    }
+}
+
 /**
  * [MirrorVideo] under a sibling that counts its draws, inside a clip, which gives the content a
  * layer of its own as the plugin's surface does in the host.
@@ -89,7 +159,7 @@ private class VideoScene : AutoCloseable {
         Box(Modifier.fillMaxSize().clip(RectangleShape)) {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxWidth().height(SIBLING_HEIGHT.dp).drawBehind { siblingDraws++ })
-                MirrorVideo(surface, deviceId = MirrorDeviceId("pixel"), interactive = false, onTap = { _, _ -> }, onSwipe = { _, _, _, _ -> }, onLookAround = null, modifier = Modifier.fillMaxSize())
+                MirrorVideo(surface, deviceId = MirrorDeviceId("pixel"), interactive = false, actions = NoMirrorActions, lookingAround = false, modifier = Modifier.fillMaxSize())
             }
         }
     }

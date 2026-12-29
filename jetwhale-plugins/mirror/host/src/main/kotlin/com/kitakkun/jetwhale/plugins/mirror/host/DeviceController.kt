@@ -18,6 +18,9 @@ internal interface DeviceController {
 
     suspend fun tap(x: Int, y: Int)
 
+    /** Presses ([x], [y]), holds still for [durationMillis] and lets go. */
+    suspend fun longPress(x: Int, y: Int, durationMillis: Int)
+
     suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int)
 
     suspend fun pressButton(button: DeviceButton)

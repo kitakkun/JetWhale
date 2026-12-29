@@ -172,6 +172,27 @@ class MirrorMcpCommandsTest {
     }
 
     @Test
+    fun `a long press holds for the duration given, or long enough for a context menu when none is`() {
+        LongPressCommand(mirror).run(longPress(x = 10, durationMillis = null))
+        LongPressCommand(mirror).run(longPress(x = 10, durationMillis = 2_000))
+
+        assertEquals(listOf("long press 10,20 for 800", "long press 10,20 for 2000"), emulator.calls)
+    }
+
+    @Test
+    fun `a long press off the screen, without a duration or longer than any test needs never reaches the device`() {
+        val refused = listOf(
+            longPress(x = -1, durationMillis = null),
+            longPress(x = 1080, durationMillis = null),
+            longPress(x = 10, durationMillis = 0),
+            longPress(x = 10, durationMillis = 10_001),
+        ).map { arguments -> runCatching { LongPressCommand(mirror).run(arguments) }.exceptionOrNull() }
+
+        assertTrue(refused.all { it is JetWhaleMcpArgumentException }, refused.toString())
+        assertEquals(emptyList(), emulator.calls)
+    }
+
+    @Test
     fun `a swipe passes both ends and the duration in order`() {
         SwipeCommand(mirror).run(
             buildJsonObject {
@@ -366,7 +387,7 @@ class MirrorMcpCommandsTest {
     }
 
     @Test
-    fun `a tap and a swipe mark the live view`() {
+    fun `a tap, a long press and a swipe mark the live view`() {
         val tapMarked = TapCommand(mirror).markedTargets(
             buildJsonObject {
                 put("x", 10)
@@ -374,8 +395,10 @@ class MirrorMcpCommandsTest {
             },
         )
         val swipeMarked = SwipeCommand(mirror).markedTargets(swipe(fromX = 540, toY = 600, durationMillis = null))
+        val longPressMarked = LongPressCommand(mirror).markedTargets(longPress(x = 10, durationMillis = null))
 
         assertEquals(listOf<Any>(MirrorUiTarget.LiveView), tapMarked)
+        assertEquals(listOf<Any>(MirrorUiTarget.LiveView), longPressMarked)
         assertEquals(listOf<Any>(MirrorUiTarget.LiveView), swipeMarked)
     }
 
@@ -393,6 +416,12 @@ class MirrorMcpCommandsTest {
         assertEquals(listOf<Any>(MirrorUiTarget.XrPassthroughButton), SetXrPassthroughCommand(mirror).markedTargets(buildJsonObject { put("on", true) }))
         assertEquals(emptyList(), KeepRunnerAliveCommand(mirror).markedTargets(buildJsonObject { put("minutes", 10) }))
     }
+}
+
+private fun longPress(x: Int, durationMillis: Int?) = buildJsonObject {
+    put("x", x)
+    put("y", 20)
+    durationMillis?.let { put("durationMillis", it) }
 }
 
 private fun swipe(fromX: Int, toY: Int, durationMillis: Int?) = buildJsonObject {
@@ -495,6 +524,8 @@ private class FakeController(
     }
 
     override suspend fun tap(x: Int, y: Int) = record("tap $x,$y")
+
+    override suspend fun longPress(x: Int, y: Int, durationMillis: Int) = record("long press $x,$y for $durationMillis")
 
     override suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = record("swipe $fromX,$fromY -> $toX,$toY in $durationMillis")
 
