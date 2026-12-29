@@ -194,6 +194,7 @@ private class MirrorHostPlugin :
             SetScreenCommand(mirror),
             InputTextCommand(mirror),
             TurnXrViewCommand(mirror),
+            MoveXrViewCommand(mirror),
             RecenterXrViewCommand(mirror),
             SetXrPassthroughCommand(mirror),
             KeepRunnerAliveCommand(mirror),

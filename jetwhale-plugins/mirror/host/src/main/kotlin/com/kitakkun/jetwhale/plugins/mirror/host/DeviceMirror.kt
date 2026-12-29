@@ -130,6 +130,9 @@ internal interface MirrorActions {
     /** Turns the selected XR emulator's view as [XrViewController.turnViewWithDrag] does. */
     fun turnXrViewWithDrag(dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset)
 
+    /** Moves the selected XR emulator's view [meters] forward, or back when negative. */
+    fun moveXrViewForward(meters: Double)
+
     fun recenterXrView()
 
     fun setXrPassthrough(on: Boolean)
@@ -652,6 +655,8 @@ internal class DeviceMirror(
     override fun turnXrViewWithDrag(dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset) = controlXrView {
         it.turnViewWithDrag(dragFromInScreenWidths = dragFromInScreenWidths, dragToInScreenWidths = dragToInScreenWidths)
     }
+
+    override fun moveXrViewForward(meters: Double) = controlXrView { it.moveView(rightMeters = 0.0, upMeters = 0.0, forwardMeters = meters) }
 
     override fun recenterXrView() = controlXrView(XrViewController::recenterView)
 

@@ -162,6 +162,8 @@ private object NoMirrorActions : MirrorActions {
 
     override fun turnXrViewWithDrag(dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset) = Unit
 
+    override fun moveXrViewForward(meters: Double) = Unit
+
     override fun recenterXrView() = Unit
 
     override fun setXrPassthrough(on: Boolean) = Unit

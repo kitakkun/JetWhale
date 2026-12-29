@@ -342,9 +342,27 @@ class MirrorMcpCommandsTest {
     }
 
     @Test
+    fun `moveXrView moves an XR emulator's view by the centimeters given, and refuses a move out of the scene`() {
+        val xrEmulator = FakeXrController()
+        val xrMirror = FakeMirrorDevices(listOf(MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5556"), "Android XR", DeviceKind.AndroidXrEmulator, osVersion = null), xrEmulator)))
+
+        MoveXrViewCommand(xrMirror).run(
+            buildJsonObject {
+                put("forwardCentimeters", 50)
+                put("rightCentimeters", -25)
+            },
+        )
+        val outOfTheScene = assertFailsWith<JetWhaleMcpArgumentException> { MoveXrViewCommand(xrMirror).run(buildJsonObject { put("upCentimeters", 501) }) }
+
+        assertEquals(listOf("move right -0.25 up 0.0 forward 0.5"), xrEmulator.calls)
+        assertEquals("upCentimeters must be from -500 to 500 (got 501)", outOfTheScene.message)
+    }
+
+    @Test
     fun `the XR view tools refuse a device without an XR view, naming the one that has it`() {
         val refused = listOf(
             TurnXrViewCommand(mirror) to buildJsonObject { put("rightDegrees", 30) },
+            MoveXrViewCommand(mirror) to buildJsonObject { put("forwardCentimeters", 50) },
             RecenterXrViewCommand(mirror) to buildJsonObject { },
             SetXrPassthroughCommand(mirror) to buildJsonObject { put("on", true) },
         ).map { (command, arguments) -> assertFailsWith<JetWhaleMcpArgumentException> { command.run(arguments) }.message }
@@ -412,6 +430,7 @@ class MirrorMcpCommandsTest {
         assertEquals(listOf<Any>(MirrorUiTarget.RecordingButton), StopRecordingCommand(mirror).markedTargets(buildJsonObject { put("all", true) }))
         assertEquals(listOf<Any>(MirrorUiTarget.CaptureList), ListCapturesCommand(mirror).markedTargets(buildJsonObject { }))
         assertEquals(listOf<Any>(MirrorUiTarget.XrLookAroundButton), TurnXrViewCommand(mirror).markedTargets(buildJsonObject { put("rightDegrees", 30) }))
+        assertEquals(listOf<Any>(MirrorUiTarget.XrLookAroundButton), MoveXrViewCommand(mirror).markedTargets(buildJsonObject { put("forwardCentimeters", 50) }))
         assertEquals(listOf<Any>(MirrorUiTarget.XrRecenterButton), RecenterXrViewCommand(mirror).markedTargets(buildJsonObject { }))
         assertEquals(listOf<Any>(MirrorUiTarget.XrPassthroughButton), SetXrPassthroughCommand(mirror).markedTargets(buildJsonObject { put("on", true) }))
         assertEquals(emptyList(), KeepRunnerAliveCommand(mirror).markedTargets(buildJsonObject { put("minutes", 10) }))
@@ -579,6 +598,10 @@ private class FakeXrController :
 
     override suspend fun turnViewWithDrag(dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset) {
         calls += "drag $dragFromInScreenWidths -> $dragToInScreenWidths"
+    }
+
+    override suspend fun moveView(rightMeters: Double, upMeters: Double, forwardMeters: Double) {
+        calls += "move right $rightMeters up $upMeters forward $forwardMeters"
     }
 
     override suspend fun recenterView() {

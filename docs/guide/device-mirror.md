@@ -4,7 +4,7 @@ The Device Mirror shows the live screen of an Android emulator or device, an iOS
 physical iPhone inside the host window. On Android devices and iOS simulators you can tap, swipe,
 type and press hardware buttons on the mirrored screen; a physical iPhone takes input too once you
 set your development team, which is experimental. On the Android XR emulator you can also turn the
-view around the scene and switch passthrough. Every device can take screenshots and recordings,
+view around the scene, move through it and switch passthrough. Every device can take screenshots and recordings,
 kept per device so the ones from a test run are easy to find again. An AI agent can do the same over
 MCP.
 
@@ -188,8 +188,9 @@ instead:
 - **Home hides every app**, as the launcher's own Home button does, and **All apps** opens the
   launcher, or closes it when it is open, as the emulator's own All apps button does.
 - **Look around** (the four arrows) makes a drag on the screen turn the view instead, so the scene
-  follows the pointer; a click still taps, so you can bring an app off to the side into view and use
-  it without leaving the mode. **Recenter** faces forward again, and **Passthrough** shows the
+  follows the pointer, and the mouse wheel moves the view forward or back, 10 cm a step. A click
+  still taps, so you can bring an app off to the side into view, go closer and use it without leaving
+  the mode. **Recenter** goes back to where the view started, facing forward, and **Passthrough** shows the
   emulator's simulated room in place of the virtual environment; the room can take a few seconds to
   appear the first time.
 - **Screenshots** come from the same picture as the live view, so a point in one is the same point
@@ -313,7 +314,8 @@ their `sessionId`. The `deviceId` can be left out to use the device selected in 
 | `com.kitakkun.jetwhale.mirror.pressButton` | Presses a hardware button the device has. On the Android XR emulator, `Home` hides every app and `AllApps` opens or closes the launcher |
 | `com.kitakkun.jetwhale.mirror.inputText` | Types text into the focused field |
 | `com.kitakkun.jetwhale.mirror.turnXrView` | Turns the Android XR emulator's view `rightDegrees` to the right and `upDegrees` up from where it faces; negative values turn left or down. Screenshots and taps follow the view |
-| `com.kitakkun.jetwhale.mirror.recenterXrView` | Turns the Android XR emulator's view back to face forward |
+| `com.kitakkun.jetwhale.mirror.moveXrView` | Moves the Android XR emulator's view `forwardCentimeters`, `rightCentimeters` and `upCentimeters` from where it is; negative values move back, left or down |
+| `com.kitakkun.jetwhale.mirror.recenterXrView` | Puts the Android XR emulator's view back where it started, facing forward |
 | `com.kitakkun.jetwhale.mirror.setXrPassthrough` | Shows the Android XR emulator's simulated room (`on: true`) or its virtual environment; returns `passthrough` afterwards |
 | `com.kitakkun.jetwhale.mirror.keepRunnerAlive` | Keeps an iOS device's XCTest runner from stopping after five idle minutes, for the given `minutes`, at most 120; returns at once, with the time the lease ends. Call it again to renew the lease, or with `0` to end it. A lease nobody renews ends on its own |
 | `com.kitakkun.jetwhale.mirror.setScreen` | Turns an Android device's screen on (`on: true`, also lifting a lock screen without a credential) or off; returns `screenOn` and `locked` afterwards, where `locked: true` means the device still needs unlocking |

@@ -40,6 +40,8 @@ internal class AndroidXrEmulatorDeviceController(
         turnView(rightDegrees = -dragRightDegrees, upDegrees = dragDownDegrees)
     }
 
+    override suspend fun moveView(rightMeters: Double, upMeters: Double, forwardMeters: Double) = xrEmulatorClient.moveHead(rightMeters = rightMeters.toFloat(), upMeters = upMeters.toFloat(), backMeters = -forwardMeters.toFloat())
+
     override suspend fun recenterView() = xrEmulatorClient.recenterHead()
 
     // The emulator may round the coefficient to an integer before applying it, so the room shows
