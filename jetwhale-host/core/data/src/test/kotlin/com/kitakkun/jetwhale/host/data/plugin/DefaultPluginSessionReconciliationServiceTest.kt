@@ -11,6 +11,7 @@ import com.kitakkun.jetwhale.host.model.LoadedPluginInstance
 import com.kitakkun.jetwhale.host.model.PluginFactoryRepository
 import com.kitakkun.jetwhale.host.model.PluginInstanceEvent
 import com.kitakkun.jetwhale.host.model.PluginInstanceService
+import com.kitakkun.jetwhale.host.model.PluginReconciliationEvent
 import com.kitakkun.jetwhale.host.model.SessionTransportSecurity
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPlugin
 import com.kitakkun.jetwhale.host.sdk.JetWhaleHostPluginFactory
@@ -99,6 +100,30 @@ class DefaultPluginSessionReconciliationServiceTest {
     }
 
     @Test
+    fun `a plugin enabled again before its disable is handled ends up activated on new instances`() = runBlocking {
+        val factoryRepository = FakePluginFactoryRepository().apply { load(loadedPlugin) }
+        val enabledPluginsRepository = FakeEnabledPluginsRepository(setOf(pluginId))
+        val service = DefaultPluginSessionReconciliationService(
+            sessionRepository = FakeDebugSessionRepository(MutableStateFlow(persistentListOf(activeSession))),
+            enabledPluginsRepository = enabledPluginsRepository,
+            pluginFactoryRepository = factoryRepository,
+            pluginInstanceService = FakePluginInstanceService(factoryRepository),
+        )
+        val events = Channel<PluginReconciliationEvent>(Channel.UNLIMITED)
+        val collectJob = launch { service.reconciliationEvents().collect(events::send) }
+        val activated = PluginReconciliationEvent.Activated(pluginId, setOf(sessionId))
+        assertEquals(activated, withTimeout(TIMEOUT_MILLIS) { events.receive() })
+
+        enabledPluginsRepository.setPluginEnabled(pluginId, false)
+        enabledPluginsRepository.setPluginEnabled(pluginId, true)
+
+        assertEquals(PluginReconciliationEvent.Deactivated(pluginId), withTimeout(TIMEOUT_MILLIS) { events.receive() })
+        assertEquals(activated, withTimeout(TIMEOUT_MILLIS) { events.receive() })
+
+        collectJob.cancel()
+    }
+
+    @Test
     fun `a plugin that needs no app is instantiated in the host session with no app connected`() = runBlocking {
         val factoryRepository = FakePluginFactoryRepository().apply { load(hostOnlyPlugin) }
         val instanceService = FakePluginInstanceService(factoryRepository)
@@ -152,7 +177,7 @@ class DefaultPluginSessionReconciliationServiceTest {
 
     private class FakeEnabledPluginsRepository(enabled: Set<String>) : EnabledPluginsRepository {
         override val enabledPluginIdsFlow: MutableStateFlow<Set<String>> = MutableStateFlow(enabled)
-        override val disabledPluginIdFlow: MutableSharedFlow<String> = MutableSharedFlow()
+        override val disabledPluginIdFlow: MutableSharedFlow<String> = MutableSharedFlow(extraBufferCapacity = 1)
 
         override suspend fun setPluginEnabled(pluginId: String, enabled: Boolean) {
             enabledPluginIdsFlow.value = if (enabled) {
@@ -160,6 +185,7 @@ class DefaultPluginSessionReconciliationServiceTest {
             } else {
                 enabledPluginIdsFlow.value - pluginId
             }
+            if (!enabled) disabledPluginIdFlow.emit(pluginId)
         }
 
         override suspend fun isPluginEnabled(pluginId: String): Boolean = pluginId in enabledPluginIdsFlow.value
@@ -209,7 +235,7 @@ class DefaultPluginSessionReconciliationServiceTest {
         override fun getLoadedPluginInstances(): List<LoadedPluginInstance> = emptyList()
         override fun unloadPluginInstanceForSession(sessionId: String) = Unit
         override fun getPluginInstanceForSession(pluginId: String, sessionId: String): JetWhaleHostPlugin? = null
-        override fun unloadPluginInstancesForPlugin(pluginId: String) = Unit
+        override fun unloadPluginInstancesForPlugin(pluginId: String) = initializedSessionIds.clear()
         override fun clearAppSessionPluginInstances() = Unit
         override suspend fun routeFrame(sessionId: String, frame: PluginFrame) = Unit
     }
