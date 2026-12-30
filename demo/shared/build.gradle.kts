@@ -57,6 +57,7 @@ kotlin {
             implementation(projects.jetwhalePlugins.storage.agent)
             implementation(projects.jetwhalePlugins.actions.agentCompose)
             implementation(projects.jetwhalePlugins.customViews.agent)
+            implementation(projects.jetwhalePlugins.mainthread.agent)
             implementation(libs.ktorClientCio)
         }
 
