@@ -60,7 +60,7 @@ class DefaultPluginSessionReconciliationService(
             ) { enabledPluginIds, activeSessions, _ -> enabledPluginIds to activeSessions }
                 .collect { (enabledPluginIds, activeSessions) ->
                     instanceChangeLock.withLock {
-                        enabledPluginIds.forEach { pluginId -> activatePlugin(pluginId, activeSessions) }
+                        enabledPluginIds.forEach { pluginId -> activatePluginIfEnabled(pluginId, activeSessions) }
                     }
                 }
         }
@@ -74,9 +74,7 @@ class DefaultPluginSessionReconciliationService(
                     pluginInstanceService.unloadPluginInstancesForPlugin(pluginId)
                     // When the plugin was enabled again before this unload, the collector above may
                     // already have found the old instances and activated nothing.
-                    if (enabledPluginsRepository.isPluginEnabled(pluginId)) {
-                        activatePlugin(pluginId, activeSessionsFlow.first())
-                    }
+                    activatePluginIfEnabled(pluginId, activeSessionsFlow.first())
                 }
             }
         }
@@ -84,8 +82,12 @@ class DefaultPluginSessionReconciliationService(
         awaitClose { }
     }
 
-    /** Creates the instances [pluginId] lacks for [activeSessions], and reports the sessions that got one when it has an agent. */
-    private suspend fun ProducerScope<PluginReconciliationEvent>.activatePlugin(pluginId: String, activeSessions: List<DebugSession>) {
+    /**
+     * Creates the instances [pluginId] lacks for [activeSessions], and reports the sessions that got one when it has an agent.
+     * Does nothing when the plugin is disabled by now: the caller may have waited behind the disable that unloaded it.
+     */
+    private suspend fun ProducerScope<PluginReconciliationEvent>.activatePluginIfEnabled(pluginId: String, activeSessions: List<DebugSession>) {
+        if (!enabledPluginsRepository.isPluginEnabled(pluginId)) return
         val activatedSessionIds = pluginInstanceService.initializePluginInstancesForSessionsIfNeeded(
             pluginId = pluginId,
             sessionIds = targetSessionIds(pluginId, activeSessions),

@@ -21,14 +21,19 @@ import com.kitakkun.jetwhale.protocol.negotiation.JetWhaleAppMetadata
 import com.kitakkun.jetwhale.protocol.negotiation.JetWhalePluginInfo
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -45,17 +50,7 @@ class DefaultPluginSessionReconciliationServiceTest {
         installedPlugins = persistentListOf(JetWhalePluginInfo(pluginId, "1.0.0")),
     )
 
-    private val loadedPlugin = LoadedHostPlugin(
-        manifest = JetWhaleHostPluginManifest(
-            pluginId = pluginId,
-            pluginName = "Test",
-            version = "1.0.0",
-            factoryClass = "com.example.TestFactory",
-        ),
-        factory = object : JetWhaleHostPluginFactory {
-            override fun createPlugin(): JetWhaleHostPlugin = object : JetWhaleHostPlugin() {}
-        },
-    )
+    private val loadedPlugin = appPlugin(pluginId)
 
     private val hostOnlyPluginId = "com.example.device"
 
@@ -123,6 +118,52 @@ class DefaultPluginSessionReconciliationServiceTest {
         collectJob.cancel()
     }
 
+    /**
+     * The slow collector holds the first pass, and with it the lock, on its second event. The two
+     * plugins loaded meanwhile make the next pass start from the enabled set of before the disable,
+     * and that pass gets the lock only after the disable has unloaded the plugin.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a pass that waited behind a disable does not activate the disabled plugin again`() = runTest {
+        val lateIds = listOf("com.example.late1", "com.example.late2")
+        val otherId = "com.example.other"
+        val session = activeSession.copy(
+            installedPlugins = (lateIds + otherId + pluginId).map { JetWhalePluginInfo(it, "1.0.0") }.toImmutableList(),
+        )
+        val factoryRepository = FakePluginFactoryRepository().apply {
+            load(loadedPlugin)
+            load(appPlugin(otherId))
+        }
+        val enabledPluginsRepository = FakeEnabledPluginsRepository(lateIds.toSet() + pluginId + otherId)
+        val service = DefaultPluginSessionReconciliationService(
+            sessionRepository = FakeDebugSessionRepository(MutableStateFlow(persistentListOf(session))),
+            enabledPluginsRepository = enabledPluginsRepository,
+            pluginFactoryRepository = factoryRepository,
+            pluginInstanceService = FakePluginInstanceService(factoryRepository),
+        )
+        val events = Channel<PluginReconciliationEvent>(Channel.RENDEZVOUS)
+        backgroundScope.launch { service.reconciliationEvents().buffer(Channel.RENDEZVOUS).collect(events::send) }
+        runCurrent()
+
+        lateIds.forEach { id ->
+            factoryRepository.load(appPlugin(id))
+            runCurrent()
+        }
+        enabledPluginsRepository.setPluginEnabled(pluginId, false)
+        runCurrent()
+
+        val received = List(5) { events.receive() }
+        runCurrent()
+        val expected = listOf(
+            PluginReconciliationEvent.Activated(pluginId, setOf(sessionId)),
+            PluginReconciliationEvent.Activated(otherId, setOf(sessionId)),
+            PluginReconciliationEvent.Deactivated(pluginId),
+        ) + lateIds.map { PluginReconciliationEvent.Activated(it, setOf(sessionId)) }
+        assertEquals(expected, received)
+        assertEquals(null, events.tryReceive().getOrNull())
+    }
+
     @Test
     fun `a plugin that needs no app is instantiated in the host session with no app connected`() = runBlocking {
         val factoryRepository = FakePluginFactoryRepository().apply { load(hostOnlyPlugin) }
@@ -158,6 +199,18 @@ class DefaultPluginSessionReconciliationServiceTest {
         assertEquals(setOf(sessionId), service.targetSessionIds(pluginId, listOf(activeSession)))
         assertEquals(emptySet(), service.targetSessionIds(pluginId, emptyList()))
     }
+
+    private fun appPlugin(pluginId: String) = LoadedHostPlugin(
+        manifest = JetWhaleHostPluginManifest(
+            pluginId = pluginId,
+            pluginName = "Test",
+            version = "1.0.0",
+            factoryClass = "com.example.TestFactory",
+        ),
+        factory = object : JetWhaleHostPluginFactory {
+            override fun createPlugin(): JetWhaleHostPlugin = object : JetWhaleHostPlugin() {}
+        },
+    )
 
     private class FakeDebugSessionRepository(
         override val debugSessionsFlow: MutableStateFlow<ImmutableList<DebugSession>>,
@@ -214,7 +267,7 @@ class DefaultPluginSessionReconciliationServiceTest {
         /** The session ids newly initialized by each reconciliation pass, in order. */
         val calls: Channel<Set<String>> = Channel(Channel.UNLIMITED)
 
-        private val initializedSessionIds = mutableSetOf<String>()
+        private val initializedSessionIds = mutableMapOf<String, Set<String>>()
 
         override val pluginInstanceEventFlow: SharedFlow<PluginInstanceEvent> = MutableSharedFlow()
 
@@ -224,9 +277,9 @@ class DefaultPluginSessionReconciliationServiceTest {
             val newSessionIds = if (factoryRepository.loadedPlugins[pluginId] == null) {
                 emptySet()
             } else {
-                sessionIds - initializedSessionIds
+                sessionIds - initializedSessionIds[pluginId].orEmpty()
             }
-            initializedSessionIds += newSessionIds
+            initializedSessionIds[pluginId] = initializedSessionIds[pluginId].orEmpty() + newSessionIds
             calls.trySend(newSessionIds)
             return newSessionIds
         }
@@ -235,7 +288,9 @@ class DefaultPluginSessionReconciliationServiceTest {
         override fun getLoadedPluginInstances(): List<LoadedPluginInstance> = emptyList()
         override fun unloadPluginInstanceForSession(sessionId: String) = Unit
         override fun getPluginInstanceForSession(pluginId: String, sessionId: String): JetWhaleHostPlugin? = null
-        override fun unloadPluginInstancesForPlugin(pluginId: String) = initializedSessionIds.clear()
+        override fun unloadPluginInstancesForPlugin(pluginId: String) {
+            initializedSessionIds.remove(pluginId)
+        }
         override fun clearAppSessionPluginInstances() = Unit
         override suspend fun routeFrame(sessionId: String, frame: PluginFrame) = Unit
     }
