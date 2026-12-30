@@ -29,6 +29,15 @@ class EmulatorScreensTest {
     }
 
     @Test
+    fun `an endpoint takes only signed tokens when its discovery file names a directory of signing keys and no token`() {
+        val takesOnlySignedTokens = listOf("", "grpc.token=secret\n", "grpc.jwks=/run/avd/jwks\n", "grpc.jwks=/run/avd/jwks\ngrpc.token=secret\n").map { credentials ->
+            assertNotNull(parseEmulatorDiscoveryFile("port.serial=5554\ngrpc.port=8554\n$credentials")).second.takesOnlySignedTokens
+        }
+
+        assertEquals(listOf(false, false, true, false), takesOnlySignedTokens)
+    }
+
+    @Test
     fun `a discovery file without a gRPC port names no endpoint`() {
         assertNull(parseEmulatorDiscoveryFile("port.serial=5554\nport.adb=5555\n"))
     }
