@@ -32,6 +32,9 @@ class DefaultPluginSessionReconciliationService(
     private val pluginFactoryRepository: PluginFactoryRepository,
     private val pluginInstanceService: PluginInstanceService,
 ) : PluginSessionReconciliationService {
+    private val activeSessionsFlow: Flow<List<DebugSession>>
+        get() = sessionRepository.debugSessionsFlow.map { sessions -> sessions.filter(DebugSession::isActive) }
+
     override fun requiresAgent(pluginId: String): Boolean = pluginFactoryRepository.loadedPlugins[pluginId]?.manifest?.requiresAgent ?: true
 
     override fun targetSessionIds(pluginId: String, sessions: List<DebugSession>): Set<String> = if (requiresAgent(pluginId)) {
@@ -44,7 +47,6 @@ class DefaultPluginSessionReconciliationService(
     }
 
     override fun reconciliationEvents(): Flow<PluginReconciliationEvent> = channelFlow {
-        val activeSessionsFlow = sessionRepository.debugSessionsFlow.map { sessions -> sessions.filter(DebugSession::isActive) }
         // Held while either collector changes instances and reports it, so the agents hear the
         // changes in the order they were made.
         val instanceChangeLock = Mutex()
@@ -57,10 +59,10 @@ class DefaultPluginSessionReconciliationService(
                 // installing a jar whose pluginId is already enabled changes neither flow above,
                 // and the plugin would never get an instance.
                 pluginFactoryRepository.loadedPluginsFlow,
-            ) { enabledPluginIds, activeSessions, _ -> enabledPluginIds to activeSessions }
-                .collect { (enabledPluginIds, activeSessions) ->
+            ) { enabledPluginIds, _, _ -> enabledPluginIds }
+                .collect { enabledPluginIds ->
                     instanceChangeLock.withLock {
-                        enabledPluginIds.forEach { pluginId -> activatePluginIfEnabled(pluginId, activeSessions) }
+                        enabledPluginIds.forEach { pluginId -> activatePluginIfEnabled(pluginId) }
                     }
                 }
         }
@@ -74,7 +76,7 @@ class DefaultPluginSessionReconciliationService(
                     pluginInstanceService.unloadPluginInstancesForPlugin(pluginId)
                     // When the plugin was enabled again before this unload, the collector above may
                     // already have found the old instances and activated nothing.
-                    activatePluginIfEnabled(pluginId, activeSessionsFlow.first())
+                    activatePluginIfEnabled(pluginId)
                 }
             }
         }
@@ -83,14 +85,14 @@ class DefaultPluginSessionReconciliationService(
     }
 
     /**
-     * Creates the instances [pluginId] lacks for [activeSessions], and reports the sessions that got one when it has an agent.
-     * Does nothing when the plugin is disabled by now: the caller may have waited behind the disable that unloaded it.
+     * Creates the instances [pluginId] lacks for the active sessions, and reports the sessions that got one when it has an agent.
+     * What is enabled and active is read here, because the caller may have waited behind a disable or a disconnect that unloaded instances.
      */
-    private suspend fun ProducerScope<PluginReconciliationEvent>.activatePluginIfEnabled(pluginId: String, activeSessions: List<DebugSession>) {
+    private suspend fun ProducerScope<PluginReconciliationEvent>.activatePluginIfEnabled(pluginId: String) {
         if (!enabledPluginsRepository.isPluginEnabled(pluginId)) return
         val activatedSessionIds = pluginInstanceService.initializePluginInstancesForSessionsIfNeeded(
             pluginId = pluginId,
-            sessionIds = targetSessionIds(pluginId, activeSessions),
+            sessionIds = targetSessionIds(pluginId, activeSessionsFlow.first()),
         )
         if (requiresAgent(pluginId) && activatedSessionIds.isNotEmpty()) {
             send(PluginReconciliationEvent.Activated(pluginId, activatedSessionIds))

@@ -164,6 +164,33 @@ class DefaultPluginSessionReconciliationServiceTest {
         assertEquals(null, events.tryReceive().getOrNull())
     }
 
+    /** The slow collector holds the pass on its second event, so the third plugin's turn comes after the app has disconnected. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a pass does not activate a plugin for a session that ended while it waited`() = runTest {
+        val pluginIds = listOf(pluginId, "com.example.second", "com.example.third")
+        val session = activeSession.copy(installedPlugins = pluginIds.map { JetWhalePluginInfo(it, "1.0.0") }.toImmutableList())
+        val sessions = MutableStateFlow(persistentListOf(session))
+        val factoryRepository = FakePluginFactoryRepository().apply { pluginIds.forEach { load(appPlugin(it)) } }
+        val service = DefaultPluginSessionReconciliationService(
+            sessionRepository = FakeDebugSessionRepository(sessions),
+            enabledPluginsRepository = FakeEnabledPluginsRepository(pluginIds.toSet()),
+            pluginFactoryRepository = factoryRepository,
+            pluginInstanceService = FakePluginInstanceService(factoryRepository),
+        )
+        val events = Channel<PluginReconciliationEvent>(Channel.RENDEZVOUS)
+        backgroundScope.launch { service.reconciliationEvents().buffer(Channel.RENDEZVOUS).collect(events::send) }
+        runCurrent()
+
+        sessions.value = persistentListOf(session.copy(isActive = false))
+        runCurrent()
+
+        val received = List(2) { events.receive() }
+        runCurrent()
+        assertEquals(pluginIds.take(2).map { PluginReconciliationEvent.Activated(it, setOf(sessionId)) }, received)
+        assertEquals(null, events.tryReceive().getOrNull())
+    }
+
     @Test
     fun `a plugin that needs no app is instantiated in the host session with no app connected`() = runBlocking {
         val factoryRepository = FakePluginFactoryRepository().apply { load(hostOnlyPlugin) }
@@ -213,7 +240,7 @@ class DefaultPluginSessionReconciliationServiceTest {
     )
 
     private class FakeDebugSessionRepository(
-        override val debugSessionsFlow: MutableStateFlow<ImmutableList<DebugSession>>,
+        override val debugSessionsFlow: StateFlow<ImmutableList<DebugSession>>,
     ) : DebugSessionRepository {
         override suspend fun registerDebugSession(
             sessionId: String,
