@@ -188,12 +188,15 @@ class DeviceDiscoveryTest {
         val lookedAgain = discovery.discover().devices.single()
         discoveryFile.writeText("port.serial=5554\ngrpc.port=8558\ngrpc.jwks=/run/avd/jwks\n")
         val withSignedTokensOnly = discovery.discover().devices.single()
+        discoveryFile.writeText("port.serial=5554\ngrpc.port=8560\n")
+        val withoutToken = discovery.discover().devices.single()
         discoveryFile.writeText("port.serial=5554\n")
         val withoutEndpointAgain = discovery.discover().devices.single()
 
         assertIs<ViewOnlyAndroidXrDeviceController>(withoutEndpoint.controller)
         assertIs<AndroidXrEmulatorDeviceController>(withToken.controller)
         assertSame(withToken.controller, lookedAgain.controller)
+        assertIs<AndroidXrEmulatorDeviceController>(withoutToken.controller)
         val refusals = listOf(withoutEndpoint, withSignedTokensOnly, withoutEndpointAgain).map { it.controller.capabilities.inputRefusal.orEmpty() }
         assertTrue(refusals.all { "start it with -grpc <free port> -grpc-use-token" in it }, "$refusals")
         assertEquals(listOf(false, true, false), refusals.map { "-grpc-use-jwt" in it })
