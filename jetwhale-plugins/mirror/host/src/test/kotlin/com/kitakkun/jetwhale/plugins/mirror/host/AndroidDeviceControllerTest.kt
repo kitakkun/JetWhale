@@ -84,6 +84,7 @@ class AndroidDeviceControllerTest {
         controller.screenSize()
         controller.captureScreenshot()
         controller.tap(10, 20)
+        controller.longPress(10, 20, durationMillis = 800)
         controller.swipe(fromX = 1, fromY = 2, toX = 3, toY = 4, durationMillis = 250)
         controller.pressButton(DeviceButton.Home)
         controller.inputText("hello")
@@ -94,6 +95,7 @@ class AndroidDeviceControllerTest {
             listOf(
                 "-s device-1 exec-out screencap -p -d $COVER_PANEL",
                 "-s device-1 shell input -d 0 tap 10 20",
+                "-s device-1 shell input -d 0 swipe 10 20 10 20 800",
                 "-s device-1 shell input -d 0 swipe 1 2 3 4 250",
                 "-s device-1 shell input -d 0 keyevent KEYCODE_HOME",
                 "-s device-1 shell input -d 0 text hello",

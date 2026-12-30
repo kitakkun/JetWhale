@@ -7,7 +7,9 @@ internal object NoMirrorActions : MirrorActions {
 
     override fun tap(x: Int, y: Int) = Unit
 
-    override fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int) = Unit
+    override fun longPress(x: Int, y: Int, durationMillis: Int) = Unit
+
+    override fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = Unit
 
     override fun pressButton(button: DeviceButton) = Unit
 

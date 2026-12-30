@@ -52,6 +52,17 @@ internal suspend fun <T> deviceOperation(operation: suspend () -> T): T = try {
     throw JetWhaleMcpArgumentException(e.message.orEmpty())
 }
 
+/** The device [deviceId] names, or the selected one when it is null, refusing one that takes no input and a point ([x], [y]) that is not on its screen. */
+@OptIn(ExperimentalJetWhaleApi::class)
+internal suspend fun MirrorDevices.resolveDeviceToPressAt(deviceId: String?, x: Int, y: Int): MirrorDevice {
+    if (x < 0 || y < 0) throw JetWhaleMcpArgumentException("coordinates must not be negative (got x=$x, y=$y)")
+    val device = deviceOperation { resolve(deviceId?.let(::MirrorDeviceId)) }
+    device.controller.capabilities.inputRefusal?.let { throw JetWhaleMcpArgumentException(it) }
+    val screen = deviceOperation(device.controller::screenSize)
+    if (x >= screen.width || y >= screen.height) throw JetWhaleMcpArgumentException("the point is off the ${screen.width}x${screen.height} screen (got x=$x, y=$y)")
+    return device
+}
+
 /**
  * How long the XR emulator takes to show its view after a turn or a recenter. The XR view tools wait
  * this long before they answer, so that a screenshot taken next shows the new view, and a turn sent

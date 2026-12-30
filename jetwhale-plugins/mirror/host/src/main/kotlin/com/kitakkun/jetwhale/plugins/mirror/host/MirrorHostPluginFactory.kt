@@ -188,6 +188,7 @@ private class MirrorHostPlugin :
             ListDevicesCommand(mirror),
             CaptureScreenshotCommand(mirror),
             TapCommand(mirror),
+            LongPressCommand(mirror),
             SwipeCommand(mirror),
             PressButtonCommand(mirror),
             SetScreenCommand(mirror),

@@ -30,6 +30,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
+import kotlin.system.measureTimeMillis
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -132,6 +133,21 @@ class AndroidXrControllersTest {
         assertTrue(pinchIndex > 0)
         assertTrue(events.take(pinchIndex).all { it.contentEquals(encodeXrHandEvent(840, 1472, pinching = false)) })
         assertContentEquals(encodeXrHandEvent(840, 1472, pinching = false), events.last())
+    }
+
+    @Test
+    fun `a long press holds the pinch where it started for its duration, and lets go there`() = runBlocking {
+        server.enqueue(grpcReply(ByteArray(0)))
+
+        val pressedMillis = measureTimeMillis { emulator.longPress(840, 1472, durationMillis = 300) }
+
+        val events = grpcMessagesOf(server.takeRequest())
+        val pinching = encodeXrHandEvent(840, 1472, pinching = true)
+        val lettingGo = encodeXrHandEvent(840, 1472, pinching = false)
+        val firstPinchIndex = events.indexOfFirst { it.contentEquals(pinching) }
+        assertTrue(events.subList(firstPinchIndex, events.lastIndex).all { it.contentEquals(pinching) })
+        assertContentEquals(lettingGo, events.last())
+        assertTrue(pressedMillis >= 300, "let go $pressedMillis ms after the first event")
     }
 
     @Test
@@ -396,7 +412,7 @@ class AndroidXrControllersTest {
         assertNull(emulator.capabilities.inputRefusal)
         assertEquals("no way in", viewOnlyController.capabilities.inputRefusal)
         assertEquals(emptyList(), viewOnlyController.capabilities.buttons)
-        listOf<suspend () -> Unit>({ viewOnlyController.tap(1, 1) }, { viewOnlyController.swipe(fromX = 1, fromY = 1, toX = 2, toY = 2, durationMillis = 100) }, { viewOnlyController.pressButton(DeviceButton.Back) }, { viewOnlyController.inputText("a") }).forEach { input ->
+        listOf<suspend () -> Unit>({ viewOnlyController.tap(1, 1) }, { viewOnlyController.longPress(1, 1, durationMillis = 800) }, { viewOnlyController.swipe(fromX = 1, fromY = 1, toX = 2, toY = 2, durationMillis = 100) }, { viewOnlyController.pressButton(DeviceButton.Back) }, { viewOnlyController.inputText("a") }).forEach { input ->
             assertEquals("no way in", assertFailsWith<DeviceControlException> { runBlocking { input() } }.message)
         }
     }

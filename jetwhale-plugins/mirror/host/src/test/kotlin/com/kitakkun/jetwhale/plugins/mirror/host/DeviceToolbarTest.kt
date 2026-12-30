@@ -275,7 +275,7 @@ private class CountingMirrorActions : MirrorActions by NoMirrorActions {
     var swipes = 0
     var dragTurns = 0
 
-    override fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int) {
+    override fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) {
         swipes++
     }
 

@@ -31,33 +31,30 @@ import java.awt.Cursor
 /**
  * The device's screen, fitted to the space it is given. Only this element redraws for a new frame:
  * it reads [MirrorSurface.frameCounter] in its draw phase, so a frame costs a draw and never a
- * recomposition of what surrounds it. When [interactive], a click on a live frame taps the device
- * and a drag swipes it; while [onLookAround] is set, a drag instead reports each move as it happens,
- * from where the pointer was to where it is, both measured from where the drag started in widths of
- * the screen across and down, and a click still taps.
+ * recomposition of what surrounds it. When [interactive], [actions] taps the device for a click on a
+ * live frame, presses it for as long as a press held still, and swipes it in the time a drag took;
+ * while [lookingAround], a drag turns the XR view instead, as it moves.
  */
 @Composable
 internal fun MirrorVideo(
     surface: MirrorSurface,
     deviceId: MirrorDeviceId,
     interactive: Boolean,
-    onTap: (x: Int, y: Int) -> Unit,
-    onSwipe: (fromX: Int, fromY: Int, toX: Int, toY: Int) -> Unit,
-    onLookAround: ((dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset) -> Unit)?,
+    actions: MirrorActions,
+    lookingAround: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val drawn = remember { DrawnFrame() }
     val live = surface.deviceId == deviceId && !surface.showingKeptFrame
-    val currentOnLookAround by rememberUpdatedState(onLookAround)
+    val currentLookingAround by rememberUpdatedState(lookingAround)
     val input = if (interactive && live) {
         Modifier
-            .pointerInput(Unit) {
+            .pointerInput(actions) {
                 awaitEachGesture {
-                    val down = awaitFirstDown().position
-                    followGesture(down, drawn, surface, onTap, onSwipe, currentOnLookAround)
+                    followGesture(awaitFirstDown(), drawn, surface, actions, currentLookingAround)
                 }
             }
-            .then(if (onLookAround != null) Modifier.pointerHoverIcon(LOOK_AROUND_POINTER_ICON) else Modifier)
+            .then(if (lookingAround) Modifier.pointerHoverIcon(LOOK_AROUND_POINTER_ICON) else Modifier)
     } else {
         Modifier
     }
@@ -95,57 +92,62 @@ internal fun MirrorVideo(
 }
 
 /**
- * Follows the press that went [down] on a live frame to its release: a click taps, and a drag swipes
- * once it ends, or, with [onLookAround], reports each move as it happens instead.
+ * Follows the press that went [down] on a live frame to its release: a click taps, a press held still
+ * long-presses, and a drag swipes once it ends, or, while [lookingAround], turns the XR view as it moves.
  */
-private suspend fun AwaitPointerEventScope.followGesture(
-    down: Offset,
-    drawn: DrawnFrame,
-    surface: MirrorSurface,
-    onTap: (x: Int, y: Int) -> Unit,
-    onSwipe: (fromX: Int, fromY: Int, toX: Int, toY: Int) -> Unit,
-    onLookAround: ((dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset) -> Unit)?,
-) {
+private suspend fun AwaitPointerEventScope.followGesture(down: PointerInputChange, drawn: DrawnFrame, surface: MirrorSurface, actions: MirrorActions, lookingAround: Boolean) {
     val fitted = drawn.fitted ?: return
     val device = surface.deviceSize ?: drawn.frameSize
-    val start = fitted.toDevicePixel(down, device) ?: return
-    if (onLookAround != null) {
-        if (!lookAroundUntilRelease(down, fitted.bounds.width, onLookAround)) onTap(start.x, start.y)
-    } else {
-        val last = awaitReleasePosition(down)
-        val end = fitted.toDevicePixel(last, device) ?: start
-        if ((last - down).getDistance() < viewConfiguration.touchSlop) onTap(start.x, start.y) else onSwipe(start.x, start.y, end.x, end.y)
+    val start = fitted.toDevicePixel(down.position, device) ?: return
+    val release = (if (lookingAround) lookAroundUntilRelease(down, fitted.bounds.width, actions) else awaitRelease(down)) ?: return
+    val pressedMillis = release.uptimeMillis - down.uptimeMillis
+    when {
+        isOutOfTouchSlop(release, down) -> {
+            val end = fitted.toDevicePixel(release.position, device) ?: start
+            actions.swipe(fromX = start.x, fromY = start.y, toX = end.x, toY = end.y, durationMillis = pressedMillis.coerceIn(SWIPE_MILLIS).toInt())
+        }
+
+        pressedMillis >= viewConfiguration.longPressTimeoutMillis -> actions.longPress(x = start.x, y = start.y, durationMillis = pressedMillis.coerceIn(LONG_PRESS_MILLIS).toInt())
+
+        else -> actions.tap(start.x, start.y)
     }
 }
 
-/** Waits for the press that went down at [down] to end, and returns where the pointer was last. */
-private suspend fun AwaitPointerEventScope.awaitReleasePosition(down: Offset): Offset {
+/**
+ * Waits for the press that went [down] to end, and returns the pointer's last change, or null when it
+ * was dragged and came back to where it started, which is no gesture to send.
+ */
+private suspend fun AwaitPointerEventScope.awaitRelease(down: PointerInputChange): PointerInputChange? {
     var last = down
+    var dragged = false
     do {
         val event = awaitPointerEvent()
-        event.changes.firstOrNull()?.let { last = it.position }
+        event.changes.firstOrNull()?.let { last = it }
+        dragged = dragged || isOutOfTouchSlop(last, down)
     } while (event.changes.any(PointerInputChange::pressed))
-    return last
+    return last.takeIf { !dragged || isOutOfTouchSlop(it, down) }
 }
 
+private fun AwaitPointerEventScope.isOutOfTouchSlop(change: PointerInputChange, down: PointerInputChange): Boolean = (change.position - down.position).getDistance() >= viewConfiguration.touchSlop
+
 /**
- * Reports each move of the press that went down at [down], once it has left the touch slop, as where
- * it moved from and to, measured from [down] in widths of the [frameWidth], until it ends; returns
- * whether it reported any.
+ * Turns the XR view with each move of the press that went [down], once it has left the touch slop, from
+ * where it moved from to where it moved to, measured from [down] in widths of the [frameWidth], until
+ * it ends; returns the pointer's last change, or null when it turned the view.
  */
-private suspend fun AwaitPointerEventScope.lookAroundUntilRelease(down: Offset, frameWidth: Float, onLookAround: (dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset) -> Unit): Boolean {
+private suspend fun AwaitPointerEventScope.lookAroundUntilRelease(down: PointerInputChange, frameWidth: Float, actions: MirrorActions): PointerInputChange? {
     var last = down
-    var reportedTo: Offset? = null
+    var turnedTo: Offset? = null
     do {
         val event = awaitPointerEvent()
-        event.changes.firstOrNull()?.let { last = it.position }
-        val from = reportedTo ?: down.takeIf { (last - it).getDistance() >= viewConfiguration.touchSlop }
-        if (from != null && last != from) {
-            onLookAround((from - down) / frameWidth, (last - down) / frameWidth)
-            reportedTo = last
+        event.changes.firstOrNull()?.let { last = it }
+        val from = turnedTo ?: down.position.takeIf { isOutOfTouchSlop(last, down) }
+        if (from != null && last.position != from) {
+            actions.turnXrViewWithDrag(dragFromInScreenWidths = (from - down.position) / frameWidth, dragToInScreenWidths = (last.position - down.position) / frameWidth)
+            turnedTo = last.position
         }
     } while (event.changes.any(PointerInputChange::pressed))
-    return reportedTo != null
+    return last.takeIf { turnedTo == null }
 }
 
 private class DrawnFrame {
@@ -154,5 +156,17 @@ private class DrawnFrame {
 }
 
 private val SHRINKING = FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR)
+
+/**
+ * How long a drag's swipe may take: at least a few display frames, so the device sees it move, and at
+ * most a second, since it starts only once the drag has ended and the user waits for it.
+ */
+private val SWIPE_MILLIS = 50L..1_000L
+
+/**
+ * How long a held press may last on the device: at least long enough for any device to take it as a
+ * long press, which Android and iOS do after about half a second.
+ */
+private val LONG_PRESS_MILLIS = 800L..10_000L
 
 private val LOOK_AROUND_POINTER_ICON = PointerIcon(Cursor(Cursor.MOVE_CURSOR))
