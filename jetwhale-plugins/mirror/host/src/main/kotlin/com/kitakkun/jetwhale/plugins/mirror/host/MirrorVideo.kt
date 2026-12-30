@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -33,7 +34,8 @@ import java.awt.Cursor
  * it reads [MirrorSurface.frameCounter] in its draw phase, so a frame costs a draw and never a
  * recomposition of what surrounds it. When [interactive], [actions] taps the device for a click on a
  * live frame, presses it for as long as a press held still, and swipes it in the time a drag took;
- * while [lookingAround], a drag turns the XR view instead, as it moves.
+ * while [lookingAround], a drag turns the XR view instead, as it moves, and the mouse wheel moves it
+ * forward and back.
  */
 @Composable
 internal fun MirrorVideo(
@@ -52,6 +54,15 @@ internal fun MirrorVideo(
             .pointerInput(actions) {
                 awaitEachGesture {
                     followGesture(awaitFirstDown(), drawn, surface, actions, currentLookingAround)
+                }
+            }
+            .pointerInput(actions) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        // Turning the wheel away from the user scrolls up, which is negative, and goes forward.
+                        if (event.type == PointerEventType.Scroll && currentLookingAround) actions.moveXrViewForward(-event.changes.first().scrollDelta.y * METERS_PER_WHEEL_STEP)
+                    }
                 }
             }
             .then(if (lookingAround) Modifier.pointerHoverIcon(LOOK_AROUND_POINTER_ICON) else Modifier)
@@ -168,5 +179,8 @@ private val SWIPE_MILLIS = 50L..1_000L
  * long press, which Android and iOS do after about half a second.
  */
 private val LONG_PRESS_MILLIS = 800L..10_000L
+
+/** Small enough to stop where a panel reads well; the steps of a wheel turned fast add up. */
+private const val METERS_PER_WHEEL_STEP = 0.1
 
 private val LOOK_AROUND_POINTER_ICON = PointerIcon(Cursor(Cursor.MOVE_CURSOR))

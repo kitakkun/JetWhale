@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -19,6 +22,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
@@ -58,6 +62,23 @@ class MirrorVideoTest {
         assertEquals(Offset.Zero, dragParts.last().second)
         assertEquals(emptyList(), actions.gestures)
         surface.close()
+    }
+
+    @Test
+    fun `turning the wheel away goes forward and toward the user goes back, only while looking around`() = runComposeUiTest {
+        val actions = GestureRecordingActions()
+        var lookingAround by mutableStateOf(true)
+        setLiveVideoContent(actions, lookingAround = { lookingAround })
+
+        onNodeWithTag(VIDEO_TAG).performMouseInput {
+            scroll(-2f)
+            scroll(1f)
+        }
+        lookingAround = false
+        waitForIdle()
+        onNodeWithTag(VIDEO_TAG).performMouseInput { scroll(1f) }
+
+        assertEquals(listOf(0.2, -0.1), actions.movedForwardMeters)
     }
 
     @Test
@@ -131,21 +152,22 @@ class MirrorVideoTest {
 
 /** Shows a live [MirrorVideo] tagged [VIDEO_TAG], whose gestures go to [actions]. */
 @OptIn(ExperimentalTestApi::class)
-private fun ComposeUiTest.setLiveVideoContent(actions: MirrorActions) {
+private fun ComposeUiTest.setLiveVideoContent(actions: MirrorActions, lookingAround: () -> Boolean = { false }) {
     val surface = MirrorSurface().apply {
         switchTo(MirrorDeviceId("pixel"))
         startStream().writeFrame(width = FRAME_WIDTH, height = FRAME_HEIGHT, colorType = ColorType.BGRA_8888) { true }
     }
     setContent {
         DisposableEffect(Unit) { onDispose(surface::close) }
-        MirrorVideo(surface, deviceId = MirrorDeviceId("pixel"), interactive = true, actions = actions, lookingAround = false, modifier = Modifier.size(SCENE_WIDTH.dp, SCENE_HEIGHT.dp).testTag(VIDEO_TAG))
+        MirrorVideo(surface, deviceId = MirrorDeviceId("pixel"), interactive = true, actions = actions, lookingAround = lookingAround(), modifier = Modifier.size(SCENE_WIDTH.dp, SCENE_HEIGHT.dp).testTag(VIDEO_TAG))
     }
 }
 
-/** Records the gestures the video sends the device, with how long each lasts, and the parts of its look-around drags. */
+/** Records the gestures the video sends the device, with how long each lasts, the parts of its look-around drags, and how far its wheel goes. */
 private class GestureRecordingActions : MirrorActions by NoMirrorActions {
     val gestures = mutableListOf<String>()
     val dragParts = mutableListOf<Pair<Offset, Offset>>()
+    val movedForwardMeters = mutableListOf<Double>()
 
     override fun tap(x: Int, y: Int) {
         gestures += "tap"
@@ -161,6 +183,10 @@ private class GestureRecordingActions : MirrorActions by NoMirrorActions {
 
     override fun turnXrViewWithDrag(dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset) {
         dragParts += dragFromInScreenWidths to dragToInScreenWidths
+    }
+
+    override fun moveXrViewForward(meters: Double) {
+        movedForwardMeters += meters
     }
 }
 
