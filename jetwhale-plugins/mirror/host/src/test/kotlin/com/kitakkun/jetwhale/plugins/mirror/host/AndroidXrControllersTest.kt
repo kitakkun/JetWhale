@@ -425,6 +425,41 @@ class AndroidXrControllersTest {
     }
 
     @Test
+    fun `turns, moves and recenters that wait for one being sent go in the order they were asked for, and only neighbors of one kind are added up`() = runBlocking {
+        val firstAnswerHoldingDispatcher = FirstAnswerHoldingDispatcher()
+        server.dispatcher = firstAnswerHoldingDispatcher
+        val firstTurn = launch(Dispatchers.IO) { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.5f) }
+        assertTrue(firstAnswerHoldingDispatcher.awaitFirstCall())
+        val waitingMotions = listOf<suspend () -> Unit>(
+            { xrEmulatorClient.moveHead(rightMeters = 0f, upMeters = 0f, backMeters = 1f) },
+            xrEmulatorClient::recenterHead,
+            { xrEmulatorClient.moveHead(rightMeters = 0f, upMeters = 0f, backMeters = 2f) },
+            { xrEmulatorClient.moveHead(rightMeters = 0f, upMeters = 0f, backMeters = 2f) },
+            { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.25f) },
+            { xrEmulatorClient.moveHead(rightMeters = 0f, upMeters = 0f, backMeters = 8f) },
+            xrEmulatorClient::recenterHead,
+            { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.125f) },
+        ).map { askForMotion -> launch { askForMotion() } }
+        yield()
+
+        firstAnswerHoldingDispatcher.releaseFirstAnswer()
+        (waitingMotions + firstTurn).joinAll()
+
+        val expectedMessages = listOf(
+            encodeXrHeadRotation(upRadians = 0f, leftRadians = 0.5f),
+            encodeXrHeadMovement(rightMeters = 0f, upMeters = 0f, backMeters = 1f),
+            encodeXrRecenter(),
+            encodeXrHeadMovement(rightMeters = 0f, upMeters = 0f, backMeters = 4f),
+            encodeXrHeadRotation(upRadians = 0f, leftRadians = 0.25f),
+            encodeXrHeadMovement(rightMeters = 0f, upMeters = 0f, backMeters = 8f),
+            encodeXrRecenter(),
+            encodeXrHeadRotation(upRadians = 0f, leftRadians = 0.125f),
+        )
+        val sentMessages = List(server.requestCount) { grpcMessagesOf(server.takeRequest()).single() }
+        assertEquals(expectedMessages.map(ByteArray::toList), sentMessages.map(ByteArray::toList))
+    }
+
+    @Test
     fun `a drag turns the view by the angle it spans at the middle of the view`() {
         assertEquals(0.0, xrEmulatorDegreesAcross(0f))
         assertTrue(abs(xrEmulatorDegreesAcross(0.5f) - 40.0) < 1e-9)

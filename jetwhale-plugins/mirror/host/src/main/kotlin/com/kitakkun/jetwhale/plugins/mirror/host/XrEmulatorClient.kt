@@ -47,19 +47,7 @@ internal class XrEmulatorClient(
     /** Held for a whole tap or swipe: the emulator has one hand, and two gestures sent at once would mix their points and pinches. */
     private val handGestureLock = Mutex()
 
-    /**
-     * Held while a head turn, a move or a recenter is sent, so that one is sent at a time, and a move or
-     * a recenter goes after the turns asked for before it.
-     */
-    private val headMotionLock = Mutex()
-
-    private val headTurns = AddedUpMotions(sendingLock = headMotionLock, add = HeadTurn::plus) { turn ->
-        if (turn.upRadians != 0f || turn.leftRadians != 0f) sendInputEvent(encodeXrHeadRotation(upRadians = turn.upRadians, leftRadians = turn.leftRadians))
-    }
-
-    private val headMoves = AddedUpMotions(sendingLock = headMotionLock, add = HeadMove::plus) { move ->
-        sendInputEvent(encodeXrHeadMovement(rightMeters = move.rightMeters, upMeters = move.upMeters, backMeters = move.backMeters))
-    }
+    private val headMotions = AddedUpMotions { motion -> motion.encode()?.let { sendInputEvent(it) } }
 
     /** Points at ([x], [y]), pinches and lets go, as a click on the emulator's own window does. */
     suspend fun tap(x: Int, y: Int) = handGestureLock.withLock { sendHandEvents(xrHandDragEvents(fromX = x, fromY = y, toX = x, toY = y, durationMillis = TAP_PINCH_MILLIS)) }
@@ -67,14 +55,14 @@ internal class XrEmulatorClient(
     /** Pinches at the start, moves the pinch to the end over [durationMillis], and lets go there. */
     suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = handGestureLock.withLock { sendHandEvents(xrHandDragEvents(fromX = fromX, fromY = fromY, toX = toX, toY = toY, durationMillis = durationMillis)) }
 
-    /** Turns the head from where it faces now: [upRadians] up and [leftRadians] to the left. A refused turn is not sent again. */
-    suspend fun turnHead(upRadians: Float, leftRadians: Float) = headTurns.send(HeadTurn(upRadians = upRadians, leftRadians = leftRadians))
+    /** Turns the head from where it faces now, after the moves and recenters asked for before it are sent: [upRadians] up and [leftRadians] to the left. A refused turn is not sent again. */
+    suspend fun turnHead(upRadians: Float, leftRadians: Float) = headMotions.send(HeadMotion.Turn(upRadians = upRadians, leftRadians = leftRadians))
 
-    /** Moves the head from where it is now, after the turns asked for before it are sent. A refused move is not sent again. */
-    suspend fun moveHead(rightMeters: Float, upMeters: Float, backMeters: Float) = headMoves.send(HeadMove(rightMeters = rightMeters, upMeters = upMeters, backMeters = backMeters))
+    /** Moves the head from where it is now, after the turns and recenters asked for before it are sent. A refused move is not sent again. */
+    suspend fun moveHead(rightMeters: Float, upMeters: Float, backMeters: Float) = headMotions.send(HeadMotion.Move(rightMeters = rightMeters, upMeters = upMeters, backMeters = backMeters))
 
     /** Puts the head back where it started, facing forward, after the turns and moves asked for before it are sent. */
-    suspend fun recenterHead() = headMotionLock.withLock { sendInputEvent(encodeXrRecenter()) }
+    suspend fun recenterHead() = headMotions.send(HeadMotion.Recenter)
 
     suspend fun readXrOptions(): XrOptions = parseXrOptions(callGrpcMethod("getXrOptions", grpcMessage(ByteArray(0)).toRequestBody(GRPC_MEDIA_TYPE)))
 
@@ -117,37 +105,53 @@ private fun refusalOfXrInput(endpoint: EmulatorGrpcEndpoint?): String? = when {
 
 private const val GRPC_EMULATOR_OPTIONS = "-grpc <free port> -grpc-use-token"
 
-private class HeadTurn(val upRadians: Float, val leftRadians: Float) {
-    operator fun plus(next: HeadTurn) = HeadTurn(upRadians = upRadians + next.upRadians, leftRadians = leftRadians + next.leftRadians)
-}
+/** A motion of the head, relative to where the motions before it left it. */
+private sealed interface HeadMotion {
+    /** This motion and [next], asked for right after it, as one motion; null when they have to be sent one after the other. */
+    fun addNextOrNull(next: HeadMotion): HeadMotion?
 
-private class HeadMove(val rightMeters: Float, val upMeters: Float, val backMeters: Float) {
-    operator fun plus(next: HeadMove) = HeadMove(rightMeters = rightMeters + next.rightMeters, upMeters = upMeters + next.upMeters, backMeters = backMeters + next.backMeters)
+    /** The input event that makes this motion, or null when it moves nothing. */
+    fun encode(): ByteArray?
+
+    class Turn(val upRadians: Float, val leftRadians: Float) : HeadMotion {
+        override fun addNextOrNull(next: HeadMotion) = (next as? Turn)?.let { Turn(upRadians = upRadians + it.upRadians, leftRadians = leftRadians + it.leftRadians) }
+
+        override fun encode() = if (upRadians != 0f || leftRadians != 0f) encodeXrHeadRotation(upRadians = upRadians, leftRadians = leftRadians) else null
+    }
+
+    class Move(val rightMeters: Float, val upMeters: Float, val backMeters: Float) : HeadMotion {
+        override fun addNextOrNull(next: HeadMotion) = (next as? Move)?.let { Move(rightMeters = rightMeters + it.rightMeters, upMeters = upMeters + it.upMeters, backMeters = backMeters + it.backMeters) }
+
+        override fun encode() = encodeXrHeadMovement(rightMeters = rightMeters, upMeters = upMeters, backMeters = backMeters)
+    }
+
+    data object Recenter : HeadMotion {
+        override fun addNextOrNull(next: HeadMotion) = null
+
+        override fun encode() = encodeXrRecenter()
+    }
 }
 
 /**
- * Sends head motions that are each relative to the one before, one at a time under [sendingLock]. The
- * motions asked for while one is being sent are added up with [add] and sent as one after it, so a fast
- * drag or wheel never queues calls the emulator is slow to answer.
+ * Sends head motions with [sendMotion], one at a time and in the order they were asked for. The turns,
+ * or the moves, that wait next to each other are added up and sent as one, so a fast drag or wheel
+ * never queues calls the emulator is slow to answer.
  */
-private class AddedUpMotions<T>(
-    private val sendingLock: Mutex,
-    private val add: (T, T) -> T,
-    private val sendMotion: suspend (T) -> Unit,
-) {
-    private val pending = mutableListOf<PendingMotion<T>>()
+private class AddedUpMotions(private val sendMotion: suspend (HeadMotion) -> Unit) {
+    private val sendingLock = Mutex()
+    private val pending = mutableListOf<PendingHeadMotion>()
 
     /**
      * Returns once the call that carries [motion] is answered, and fails as that call fails, whichever
-     * caller sent it. A caller whose motion another caller sent does not send the motions asked for
-     * after it: their own callers do. A motion cancelled before it is sent is never sent.
+     * caller sent it. A caller sends what waits before its own motion too, and never a motion that has
+     * to go after it: that one's own caller does. A motion cancelled before it is sent is never sent.
      */
-    suspend fun send(motion: T) {
-        val pendingMotion = PendingMotion(motion)
+    suspend fun send(motion: HeadMotion) {
+        val pendingMotion = PendingHeadMotion(motion)
         synchronized(pending) { pending += pendingMotion }
         try {
             sendingLock.withLock {
-                if (!pendingMotion.sendOutcome.isCompleted) sendAsOne(synchronized(pending) { pending.toList().also { pending.clear() } })
+                while (!pendingMotion.sendOutcome.isCompleted) sendAsOne(takeNextMotions())
             }
         } finally {
             synchronized(pending) { pending.remove(pendingMotion) }
@@ -155,13 +159,20 @@ private class AddedUpMotions<T>(
         pendingMotion.sendOutcome.await()
     }
 
+    /** Takes the motion that waits first, with those after it that can be added to it. */
+    private fun takeNextMotions(): List<PendingHeadMotion> = synchronized(pending) {
+        val addedCount = pending.zipWithNext().takeWhile { (earlier, next) -> earlier.motion.addNextOrNull(next.motion) != null }.size
+        val nextMotions = pending.subList(0, 1 + addedCount)
+        nextMotions.toList().also { nextMotions.clear() }
+    }
+
     /**
      * Sends [motions] added up as one and completes each with how that call went. When the caller
      * sending them is cancelled, the motions fail instead: their own callers were not cancelled.
      */
-    private suspend fun sendAsOne(motions: List<PendingMotion<T>>) {
+    private suspend fun sendAsOne(motions: List<PendingHeadMotion>) {
         try {
-            sendMotion(motions.map(PendingMotion<T>::motion).reduce(add))
+            sendMotion(motions.map(PendingHeadMotion::motion).reduce { sum, next -> checkNotNull(sum.addNextOrNull(next)) })
         } catch (e: CancellationException) {
             val cancelledSendFailure = deviceControlError("the head motion sent with this one was cancelled, so the view may or may not have moved")
             motions.forEach { it.sendOutcome.completeExceptionally(cancelledSendFailure) }
@@ -175,7 +186,7 @@ private class AddedUpMotions<T>(
 }
 
 /** A head motion one caller asked for; [sendOutcome] completes once the call that carries it is answered. */
-private class PendingMotion<T>(val motion: T) {
+private class PendingHeadMotion(val motion: HeadMotion) {
     val sendOutcome = CompletableDeferred<Unit>()
 }
 
