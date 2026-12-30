@@ -94,6 +94,23 @@ class MirrorVideoTest {
     }
 
     @Test
+    fun `a drag that comes back to where it started sends nothing, however long it took`() = runComposeUiTest {
+        val actions = GestureRecordingActions()
+        setLiveVideoContent(actions)
+
+        listOf(50L, 600L).forEach { dragMillis ->
+            onNodeWithTag(VIDEO_TAG).performTouchInput {
+                down(center)
+                moveBy(Offset(60f, 0f), delayMillis = dragMillis)
+                moveBy(Offset(-60f, 0f), delayMillis = dragMillis)
+                up()
+            }
+        }
+
+        assertEquals(emptyList(), actions.gestures)
+    }
+
+    @Test
     fun `a new frame redraws the video and nothing around it`() = runBlocking(MainUIDispatcher) {
         VideoScene().use { video ->
             repeat(FRAMES) { frame -> video.show(colorOf(frame)) }

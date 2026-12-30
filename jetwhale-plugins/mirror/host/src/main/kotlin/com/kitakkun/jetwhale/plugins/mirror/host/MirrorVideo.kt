@@ -102,7 +102,7 @@ private suspend fun AwaitPointerEventScope.followGesture(down: PointerInputChang
     val release = (if (lookingAround) lookAroundUntilRelease(down, fitted.bounds.width, actions) else awaitRelease(down)) ?: return
     val pressedMillis = release.uptimeMillis - down.uptimeMillis
     when {
-        (release.position - down.position).getDistance() >= viewConfiguration.touchSlop -> {
+        isOutOfTouchSlop(release, down) -> {
             val end = fitted.toDevicePixel(release.position, device) ?: start
             actions.swipe(fromX = start.x, fromY = start.y, toX = end.x, toY = end.y, durationMillis = pressedMillis.coerceIn(SWIPE_MILLIS).toInt())
         }
@@ -113,15 +113,22 @@ private suspend fun AwaitPointerEventScope.followGesture(down: PointerInputChang
     }
 }
 
-/** Waits for the press that went [down] to end, and returns the pointer's last change. */
-private suspend fun AwaitPointerEventScope.awaitRelease(down: PointerInputChange): PointerInputChange {
+/**
+ * Waits for the press that went [down] to end, and returns the pointer's last change, or null when it
+ * was dragged and came back to where it started, which is no gesture to send.
+ */
+private suspend fun AwaitPointerEventScope.awaitRelease(down: PointerInputChange): PointerInputChange? {
     var last = down
+    var dragged = false
     do {
         val event = awaitPointerEvent()
         event.changes.firstOrNull()?.let { last = it }
+        dragged = dragged || isOutOfTouchSlop(last, down)
     } while (event.changes.any(PointerInputChange::pressed))
-    return last
+    return last.takeIf { !dragged || isOutOfTouchSlop(it, down) }
 }
+
+private fun AwaitPointerEventScope.isOutOfTouchSlop(change: PointerInputChange, down: PointerInputChange): Boolean = (change.position - down.position).getDistance() >= viewConfiguration.touchSlop
 
 /**
  * Turns the XR view with each move of the press that went [down], once it has left the touch slop, from
@@ -134,7 +141,7 @@ private suspend fun AwaitPointerEventScope.lookAroundUntilRelease(down: PointerI
     do {
         val event = awaitPointerEvent()
         event.changes.firstOrNull()?.let { last = it }
-        val from = turnedTo ?: down.position.takeIf { (last.position - it).getDistance() >= viewConfiguration.touchSlop }
+        val from = turnedTo ?: down.position.takeIf { isOutOfTouchSlop(last, down) }
         if (from != null && last.position != from) {
             actions.turnXrViewWithDrag(dragFromInScreenWidths = (from - down.position) / frameWidth, dragToInScreenWidths = (last.position - down.position) / frameWidth)
             turnedTo = last.position
