@@ -29,7 +29,7 @@ class StorageMcpCommandsTest {
             location("Files") to listOf(directoryEntry("datastore"), fileEntry("notes.txt", sizeBytes = 5)),
             location("Files", "datastore") to listOf(fileEntry("empty.preferences_pb", sizeBytes = 5)),
         ),
-        files = mapOf(
+        files = mutableMapOf(
             location("Files", "notes.txt") to "hello".encodeToByteArray(),
             location("Files", "app.db") to binary,
             location("Files", "datastore", "empty.preferences_pb") to ByteArray(0),
@@ -136,9 +136,55 @@ class StorageMcpCommandsTest {
     }
 
     @Test
+    fun `writeFile writes text as UTF-8`() {
+        WriteFileCommand(client).run(
+            buildJsonObject {
+                put("root", "Files")
+                put("path", "seed.json")
+                put("content", "{\"id\": 1}")
+            },
+        )
+
+        assertEquals("{\"id\": 1}", runBlocking { client.readWholeFileBytes(location("Files", "seed.json")) }.decodeToString())
+    }
+
+    @Test
+    fun `writeFile decodes Base64 content`() {
+        WriteFileCommand(client).run(
+            buildJsonObject {
+                put("root", "Files")
+                put("path", "app.db")
+                put("content", Base64.encode(binary))
+                put("encoding", "base64")
+            },
+        )
+
+        assertEquals(binary.toList(), runBlocking { client.readWholeFileBytes(location("Files", "app.db")) }.toList())
+    }
+
+    @Test
+    fun `writeFile refuses an encoding it does not know`() {
+        assertFailsWith<JetWhaleMcpArgumentException> {
+            WriteFileCommand(client).run(
+                buildJsonObject {
+                    put("root", "Files")
+                    put("path", "seed.json")
+                    put("content", "x")
+                    put("encoding", "latin-1")
+                },
+            )
+        }
+    }
+
+    @Test
     fun `a file or store command marks the entry or store it names, and listLocations both lists`() {
         val notesFileEntry = StorageUiTarget.FileEntry(location("Files", "notes.txt"))
         val settingsStore = StorageUiTarget.KeyValueStore("settings")
+        val writeNotesArguments = buildJsonObject {
+            put("root", "Files")
+            put("path", "notes.txt")
+            put("content", "x")
+        }
         val removeOnboardedArguments = buildJsonObject {
             put("store", "settings")
             put("key", "onboarded")
@@ -150,6 +196,7 @@ class StorageMcpCommandsTest {
         assertEquals(listOf<Any>(notesFileEntry), HashFileCommand(client).markedTargets(file("notes.txt")))
         assertEquals(listOf<Any>(StorageUiTarget.FileEntry(location("Files", "datastore"))), MeasureDirectoryCommand(client).markedTargets(file("datastore")))
         assertEquals(listOf<Any>(notesFileEntry), DeleteFileEntryCommand(client).markedTargets(file("notes.txt")))
+        assertEquals(listOf<Any>(notesFileEntry), WriteFileCommand(client).markedTargets(writeNotesArguments))
         assertEquals(listOf<Any>(settingsStore), ReadKeyValueStoreCommand(client).markedTargets(buildJsonObject { put("store", "settings") }))
         assertEquals(listOf<Any>(settingsStore), RemoveKeyValueCommand(client).markedTargets(removeOnboardedArguments))
     }
