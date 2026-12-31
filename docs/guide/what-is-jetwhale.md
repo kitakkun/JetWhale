@@ -36,6 +36,7 @@ over plain ws on loopback, and physical devices over **wss**; see
 | [Debug Actions](/guide/debug-actions) *(experimental)* | The app's debug menu as typed actions | Yes |
 | [Custom Views](/guide/custom-views) *(experimental)* | Views an AI agent writes in JSON over topics the app answers and sends | Yes |
 | [Storage Inspector](/guide/storage-inspector) | The app's files, caches and key-value stores | Yes |
+| [Permissions](/guide/permissions) | The app's permissions with their state, requesting one, and every change | Yes |
 | [Device Mirror](/guide/device-mirror) *(experimental)* | Live screens of Android devices, iOS simulators and iPhones | No |
 
 The host also embeds an [MCP server](/guide/mcp-server) *(experimental)*, so an AI agent can use the

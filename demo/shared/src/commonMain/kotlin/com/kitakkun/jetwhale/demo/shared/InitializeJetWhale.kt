@@ -44,6 +44,7 @@ fun initializeJetWhale() {
             register(DIModule.storageAgentPlugin)
             register(DIModule.debugActionsAgentPlugin)
             register(DIModule.customViewsAgentPlugin)
+            register(DIModule.permissionsAgentPlugin)
         }
     }
 }
