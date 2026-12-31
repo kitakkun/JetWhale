@@ -3,6 +3,7 @@ package com.kitakkun.jetwhale.plugins.mirror.host
 import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCommand
+import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpResult
 
 @OptIn(ExperimentalJetWhaleApi::class)
 internal class PressButtonCommand(
@@ -16,12 +17,12 @@ internal class PressButtonCommand(
     private val deviceId by stringOrNull(DEVICE_ID_DESCRIPTION)
     private val button by enum("The button to press.", DeviceButton.entries)
 
-    override suspend fun execute(arguments: JetWhaleMcpArguments): String {
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
         val deviceButton = arguments[button]
         return markingAiOperationOn(MirrorUiTarget.HardwareButton(deviceButton)) {
             val device = deviceOperation { mirror.resolve(arguments[deviceId]?.let(::MirrorDeviceId)) }
             deviceOperation { device.controller.pressButton(deviceButton) }
-            okJson()
+            okResult()
         }
     }
 }

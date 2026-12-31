@@ -4,6 +4,7 @@ import com.kitakkun.jetwhale.annotations.ExperimentalJetWhaleApi
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArgumentException
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCommand
+import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpResult
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.time.Duration.Companion.minutes
@@ -24,13 +25,13 @@ internal class KeepRunnerAliveCommand(
     private val deviceId by stringOrNull(DEVICE_ID_DESCRIPTION)
     private val minutes by int("How long to keep the runner alive, from 0 to $MAX_KEEP_ALIVE_MINUTES minutes; 0 ends the lease.")
 
-    override suspend fun execute(arguments: JetWhaleMcpArguments): String {
+    override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult {
         val leaseMinutes = arguments[minutes]
         if (leaseMinutes !in 0..MAX_KEEP_ALIVE_MINUTES) throw JetWhaleMcpArgumentException("minutes must be from 0 to $MAX_KEEP_ALIVE_MINUTES (got $leaseMinutes)")
         val device = deviceOperation { mirror.resolve(arguments[deviceId]?.let(::MirrorDeviceId)) }
         val xcTestRunnerDeviceController = device.controller as? XcTestRunnerDeviceController ?: throw JetWhaleMcpArgumentException("${device.name} is not driven through an XCTest runner; only iOS simulators and devices are")
         xcTestRunnerDeviceController.capabilities.inputRefusal?.let { throw JetWhaleMcpArgumentException(it) }
         val until = deviceOperation { xcTestRunnerDeviceController.keepRunnerAlive(leaseMinutes.minutes) }
-        return buildJsonObject { put("runnerKeptAliveUntil", until.toString()) }.toString()
+        return JetWhaleMcpResult.json(buildJsonObject { put("runnerKeptAliveUntil", until.toString()) })
     }
 }

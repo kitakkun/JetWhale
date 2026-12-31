@@ -6,6 +6,7 @@ import com.kitakkun.jetwhale.host.sdk.AiOperatedUiTargetsReporter
 import com.kitakkun.jetwhale.host.sdk.InternalJetWhaleHostApi
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCommand
+import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -182,9 +183,9 @@ class DefaultAiOperatedUiTargetsServiceTest {
         override val name = "com.example.mark"
         override val description = "Marks its targets while it works."
 
-        override suspend fun execute(arguments: JetWhaleMcpArguments): String = markingAiOperationOn(*targets.toTypedArray()) {
+        override suspend fun execute(arguments: JetWhaleMcpArguments): JetWhaleMcpResult = markingAiOperationOn(*targets.toTypedArray()) {
             work()
-            ""
+            JetWhaleMcpResult.text("")
         }
     }
 
