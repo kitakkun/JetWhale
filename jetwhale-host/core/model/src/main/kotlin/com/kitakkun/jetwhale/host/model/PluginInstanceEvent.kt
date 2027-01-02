@@ -1,6 +1,9 @@
 package com.kitakkun.jetwhale.host.model
 
 sealed interface PluginInstanceEvent {
-    data class Ready(val pluginId: String, val sessionId: String) : PluginInstanceEvent
-    data class Disposed(val pluginId: String, val sessionId: String) : PluginInstanceEvent
+    val pluginId: String
+    val sessionId: String
+
+    data class Ready(override val pluginId: String, override val sessionId: String) : PluginInstanceEvent
+    data class Disposed(override val pluginId: String, override val sessionId: String) : PluginInstanceEvent
 }

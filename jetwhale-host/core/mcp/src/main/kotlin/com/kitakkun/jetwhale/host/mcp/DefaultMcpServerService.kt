@@ -5,7 +5,6 @@ import com.kitakkun.jetwhale.host.model.McpActivityRepository
 import com.kitakkun.jetwhale.host.model.McpCapablePlugins
 import com.kitakkun.jetwhale.host.model.McpPermissionsRepository
 import com.kitakkun.jetwhale.host.model.McpServerStatus
-import com.kitakkun.jetwhale.host.model.PluginInstanceEvent
 import com.kitakkun.jetwhale.host.model.PluginInstanceService
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCapablePlugin
 import dev.zacsweers.metro.AppScope
@@ -84,14 +83,10 @@ class DefaultMcpServerService(
                 // A Disposed for a replaced instance can arrive after its successor's Ready,
                 // because disposal runs the plugin's onDispose before reporting it, so either event
                 // syncs to the instance live now.
-                val (pluginId, sessionId) = when (event) {
-                    is PluginInstanceEvent.Ready -> event.pluginId to event.sessionId
-                    is PluginInstanceEvent.Disposed -> event.pluginId to event.sessionId
-                }
                 toolRegistry.replace(
-                    pluginId = pluginId,
-                    sessionId = sessionId,
-                    plugin = pluginInstanceService.getPluginInstanceForSession(pluginId, sessionId) as? JetWhaleMcpCapablePlugin,
+                    pluginId = event.pluginId,
+                    sessionId = event.sessionId,
+                    plugin = pluginInstanceService.getPluginInstanceForSession(event.pluginId, event.sessionId) as? JetWhaleMcpCapablePlugin,
                 )
             }
         }
