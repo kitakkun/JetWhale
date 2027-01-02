@@ -157,6 +157,8 @@ private val McpHostToolGroup.displayName: String
         McpHostToolGroup.NAVIGATE -> "Navigate"
         McpHostToolGroup.MANAGE_PLUGINS -> "Manage plugins"
         McpHostToolGroup.SETTINGS_AND_SERVERS -> "Settings & servers"
+        McpHostToolGroup.APP_QA -> "App QA"
+        McpHostToolGroup.RUN_PROJECT_COMMANDS -> "Run project commands"
     }
 
 /**

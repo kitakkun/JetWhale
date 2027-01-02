@@ -20,6 +20,18 @@ enum class McpHostToolGroup {
 
     /** Changes settings and restarts the debug server, which disconnects every session. */
     SETTINGS_AND_SERVERS,
+
+    /**
+     * Runs app QA scenarios: drives the app through the tools its plugins already offer, and sends
+     * the HTTP requests the project's app QA config defines to the hosts it allows.
+     */
+    APP_QA,
+
+    /**
+     * Runs commands on the host as the user running it: those a project's app QA config defines, and
+     * adb for app QA's built-in states and preflight fixes on connected Android devices.
+     */
+    RUN_PROJECT_COMMANDS,
 }
 
 /** What a tool needs permission for. Declared per tool; the plugin id is resolved per call. */
@@ -75,7 +87,8 @@ data class McpPermissions(
 
     companion object {
         /**
-         * Observation and navigation are on; managing plugins and touching servers are not.
+         * Observation, navigation and app QA are on; managing plugins, touching servers and running
+         * a project's commands are not.
          * Installing a plugin runs new code in the host, and restarting the debug server drops
          * every session — both are worth a deliberate opt-in, and the MCP port is unauthenticated.
          *
@@ -83,7 +96,7 @@ data class McpPermissions(
          * and can revoke any single tool of it afterwards.
          */
         val Default = McpPermissions(
-            allowedHostGroups = setOf(McpHostToolGroup.OBSERVE, McpHostToolGroup.NAVIGATE),
+            allowedHostGroups = setOf(McpHostToolGroup.OBSERVE, McpHostToolGroup.NAVIGATE, McpHostToolGroup.APP_QA),
             pluginsDeniedInspect = emptySet(),
             pluginsDeniedInteract = emptySet(),
             deniedPluginTools = emptySet(),

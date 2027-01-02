@@ -11,6 +11,9 @@ import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArgumentException
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpArguments
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpCapablePlugin
 import com.kitakkun.jetwhale.host.sdk.JetWhaleMcpToolDescriptor
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -29,6 +32,8 @@ import java.util.concurrent.ConcurrentHashMap
  * invoked, the caller must supply a `sessionId` argument so the registry can route the
  * call to the correct plugin instance.
  */
+@Inject
+@SingleIn(AppScope::class)
 class McpToolRegistry(
     private val pluginInstanceService: PluginInstanceService,
     private val aiOperatedUiTargetsService: AiOperatedUiTargetsService,

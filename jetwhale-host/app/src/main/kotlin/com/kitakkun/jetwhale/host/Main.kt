@@ -22,6 +22,11 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.awaitApplication
 import ch.qos.logback.classic.Level
+import com.kitakkun.jetwhale.host.appqa.record.RUN_JSON_FILE_NAME
+import com.kitakkun.jetwhale.host.appqa.record.RUN_RECORD_JSON
+import com.kitakkun.jetwhale.host.appqa.report.ScenarioReportWriter
+import com.kitakkun.jetwhale.host.appqa.report.overallVerdict
+import com.kitakkun.jetwhale.host.cli.AppQaDiff
 import com.kitakkun.jetwhale.host.cli.CommandLineArgumentsParser
 import com.kitakkun.jetwhale.host.cli.JetWhaleLogLevel
 import com.kitakkun.jetwhale.host.component.InitializingDialog
@@ -49,6 +54,7 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.awt.Desktop
 import java.awt.Taskbar
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Properties
 import javax.imageio.ImageIO
@@ -61,6 +67,7 @@ private val DefaultWindowSize = DpSize(1280.dp, 800.dp)
 fun main(args: Array<String>) = runBlocking {
     defaultToSystemAppearance(System.getProperties())
     val cliOptions = CommandLineArgumentsParser().parse(args)
+    cliOptions.appQaReportDirectory?.let { runDirectory -> exitProcess(writeAppQaReport(runDirectory, cliOptions.appQaDiff)) }
     val hostInstance = claimLauncherInstance()
 
     if (cliOptions.headless) {
@@ -86,7 +93,8 @@ fun main(args: Array<String>) = runBlocking {
     appGraph.applicationLifecycleOwner.initialize()
 
     if (cliOptions.headless) {
-        exitProcess(appGraph.headlessHostRunner.run(onReady = { hostInstance?.publishInstanceJson() }))
+        val appQaTask = cliOptions.appQaRunOptions?.let { options -> suspend { appGraph.headlessAppQaRunner.run(options, cliOptions.appQaDiff).code } }
+        exitProcess(appGraph.headlessHostRunner.run(onReady = { hostInstance?.publishInstanceJson() }, task = appQaTask))
     }
 
     val windowState = appGraph.windowStateRepository.loadWindowState().toWindowState()
@@ -305,4 +313,14 @@ private fun applyLogLevel(level: JetWhaleLogLevel) {
         JetWhaleLogLevel.WARN -> Level.WARN
         JetWhaleLogLevel.ERROR -> Level.ERROR
     }
+}
+
+/** `--app-qa-report`: writes a finished run's report, with coverage when a diff is given, and exits. */
+private fun writeAppQaReport(runDirectory: String, diff: AppQaDiff?): Int {
+    val directory = Path.of(runDirectory).toAbsolutePath().normalize()
+    val record = ScenarioReportWriter.readRunRecord(directory)
+    val writtenReport = ScenarioReportWriter().write(directory, record, diff?.diffFile?.let { Files.readString(Path.of(it)) }, diff?.diffBase)
+    Files.writeString(directory.resolve(RUN_JSON_FILE_NAME), RUN_RECORD_JSON.encodeToString(writtenReport.record))
+    println("JetWhale app QA: verdict: ${writtenReport.record.overallVerdict().label}; report: ${writtenReport.markdownFile}")
+    return 0
 }

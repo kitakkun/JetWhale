@@ -595,7 +595,7 @@ class DefaultMcpServerServiceTest {
         mcpPermissionsRepository = FakeMcpPermissionsRepository(),
         builtInTools = builtInTools,
         statusHolder = McpServerStatusHolder(),
-        aiOperatedUiTargetsService = FakeAiOperatedUiTargetsService(),
+        toolRegistry = McpToolRegistry(pluginInstanceService, FakeAiOperatedUiTargetsService()),
     )
 }
 
