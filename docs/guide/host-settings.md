@@ -207,7 +207,8 @@ Installed plugins live in `~/.jetwhale/plugins/`. There are three ways to instal
   [Nav3 Navigator](/guide/nav3-navigator), the
   [Compose Semantics Inspector](/guide/compose-semantics-inspector), the
   [Storage Inspector](/guide/storage-inspector), [Debug Actions](/guide/debug-actions),
-  [Custom Views](/guide/custom-views) and the [Device Mirror](/guide/device-mirror). The artifact version matching
+  [Custom Views](/guide/custom-views), the [Soil Inspector](/guide/soil-inspector) and the
+  [Device Mirror](/guide/device-mirror). The artifact version matching
   the running host is fetched from Maven Central, falling back to the matching snapshot build when
   the release is not published yet (snapshot hosts fetch their matching snapshot directly).
 - **Install from Maven** — enter the plugin's `group:artifact:version` and pick a repository

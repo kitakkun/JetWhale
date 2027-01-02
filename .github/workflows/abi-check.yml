@@ -23,6 +23,7 @@ on:
       - 'jetwhale-plugins/actions/**'
       - 'jetwhale-plugins/custom-views/**'
       - 'jetwhale-plugins/mirror/**'
+      - 'jetwhale-plugins/soil/**'
       # Adding or removing a target here rewrites the `// Targets: [...]` header of every klib dump,
       # so a change confined to the convention would otherwise slip past unchecked.
       - 'gradle-conventions/**'
@@ -79,4 +80,7 @@ jobs:
             :jetwhale-plugins:custom-views:protocol:checkKotlinAbi \
             :jetwhale-plugins:custom-views:agent:checkKotlinAbi \
             :jetwhale-plugins:custom-views:host:checkKotlinAbi \
-            :jetwhale-plugins:mirror:host:checkKotlinAbi
+            :jetwhale-plugins:mirror:host:checkKotlinAbi \
+            :jetwhale-plugins:soil:protocol:checkKotlinAbi \
+            :jetwhale-plugins:soil:agent:checkKotlinAbi \
+            :jetwhale-plugins:soil:host:checkKotlinAbi

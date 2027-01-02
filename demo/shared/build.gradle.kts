@@ -57,6 +57,8 @@ kotlin {
             implementation(projects.jetwhalePlugins.storage.agent)
             implementation(projects.jetwhalePlugins.actions.agentCompose)
             implementation(projects.jetwhalePlugins.customViews.agent)
+            implementation(projects.jetwhalePlugins.soil.agent)
+            implementation(libs.soilQueryCompose)
             implementation(libs.ktorClientCio)
         }
 
