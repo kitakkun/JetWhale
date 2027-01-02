@@ -43,4 +43,5 @@ dependencies {
     testImplementation(libs.kotlinTest)
     testImplementation(libs.kotlinxCoroutinesTest)
     testImplementation(libs.ktorClientMock)
+    testImplementation(libs.kotlinxCoroutinesTest)
 }

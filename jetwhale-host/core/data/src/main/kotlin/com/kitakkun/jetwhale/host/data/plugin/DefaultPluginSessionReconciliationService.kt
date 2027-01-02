@@ -4,6 +4,7 @@ import com.kitakkun.jetwhale.host.model.DebugSession
 import com.kitakkun.jetwhale.host.model.DebugSessionRepository
 import com.kitakkun.jetwhale.host.model.EnabledPluginsRepository
 import com.kitakkun.jetwhale.host.model.HostSession
+import com.kitakkun.jetwhale.host.model.LoadedPluginInstance
 import com.kitakkun.jetwhale.host.model.PluginFactoryRepository
 import com.kitakkun.jetwhale.host.model.PluginInstanceService
 import com.kitakkun.jetwhale.host.model.PluginReconciliationEvent
@@ -62,6 +63,13 @@ class DefaultPluginSessionReconciliationService(
             ) { enabledPluginIds, _, _ -> enabledPluginIds }
                 .collect { enabledPluginIds ->
                     instanceChangeLock.withLock {
+                        // The disable collector below runs only while this flow is collected, so a
+                        // plugin disabled while the debug server was stopped can still have instances.
+                        pluginInstanceService.getLoadedPluginInstances()
+                            .map(LoadedPluginInstance::pluginId)
+                            .distinct()
+                            .filterNot { pluginId -> enabledPluginsRepository.isPluginEnabled(pluginId) }
+                            .forEach(pluginInstanceService::unloadPluginInstancesForPlugin)
                         enabledPluginIds.forEach { pluginId -> activatePluginIfEnabled(pluginId) }
                     }
                 }
