@@ -167,7 +167,7 @@ class DeviceDiscoveryTest {
     }
 
     @Test
-    fun `an XR emulator gets a controller that takes input once a gRPC token appears, keeps it, and loses input once the token goes`() = runBlocking {
+    fun `an XR emulator gets a controller that takes input once its gRPC endpoint takes calls, keeps it, and loses input with the reason once the endpoint takes none`() = runBlocking {
         assumeShellScriptsLaunch()
         fakeAdb.writeText(
             """
@@ -179,22 +179,27 @@ class DeviceDiscoveryTest {
             """.trimIndent() + "\n",
         )
         val runningDirectory = File(folder, "running").apply { mkdirs() }
-        val discoveryFile = File(runningDirectory, "pid_1.ini").apply { writeText("port.serial=5554\ngrpc.port=8554\n") }
+        val discoveryFile = File(runningDirectory, "pid_1.ini").apply { writeText("port.serial=5554\n") }
         val discovery = testDeviceDiscovery(locatedToolPaths(adbPath = fakeAdb.absolutePath), emulatorRunningDirectories = listOf(runningDirectory))
 
-        val withoutToken = discovery.discover().devices.single()
+        val withoutEndpoint = discovery.discover().devices.single()
         discoveryFile.writeText("port.serial=5554\ngrpc.port=8556\ngrpc.token=secret\n")
         val withToken = discovery.discover().devices.single()
         val lookedAgain = discovery.discover().devices.single()
-        discoveryFile.writeText("port.serial=5554\ngrpc.port=8558\n")
-        val withoutTokenAgain = discovery.discover().devices.single()
+        discoveryFile.writeText("port.serial=5554\ngrpc.port=8558\ngrpc.jwks=/run/avd/jwks\n")
+        val withSignedTokensOnly = discovery.discover().devices.single()
+        discoveryFile.writeText("port.serial=5554\ngrpc.port=8560\n")
+        val withoutToken = discovery.discover().devices.single()
+        discoveryFile.writeText("port.serial=5554\n")
+        val withoutEndpointAgain = discovery.discover().devices.single()
 
-        assertIs<ViewOnlyAndroidXrDeviceController>(withoutToken.controller)
+        assertIs<ViewOnlyAndroidXrDeviceController>(withoutEndpoint.controller)
         assertIs<AndroidXrEmulatorDeviceController>(withToken.controller)
         assertSame(withToken.controller, lookedAgain.controller)
-        assertIs<ViewOnlyAndroidXrDeviceController>(withoutTokenAgain.controller)
-        val refusal = withoutToken.controller.capabilities.inputRefusal.orEmpty()
-        assertTrue("start it with -grpc <free port> -grpc-use-token" in refusal, refusal)
+        assertIs<AndroidXrEmulatorDeviceController>(withoutToken.controller)
+        val refusals = listOf(withoutEndpoint, withSignedTokensOnly, withoutEndpointAgain).map { it.controller.capabilities.inputRefusal.orEmpty() }
+        assertTrue(refusals.all { "start it with -grpc <free port> -grpc-use-token" in it }, "$refusals")
+        assertEquals(listOf(false, true, false), refusals.map { "-grpc-use-jwt" in it })
     }
 
     @Test

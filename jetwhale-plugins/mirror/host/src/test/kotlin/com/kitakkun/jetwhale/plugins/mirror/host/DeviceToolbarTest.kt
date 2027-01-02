@@ -91,7 +91,7 @@ class DeviceToolbarTest {
                 }
             }
         }
-        val lookAroundLabel = "Look around: drag the screen to turn the view"
+        val lookAroundLabel = "Look around: drag the screen to turn the view, and turn the wheel to go closer"
         val recenterLabel = "Recenter the view"
         val passthroughLabel = "Passthrough off: show the room"
         listOf("All apps", lookAroundLabel, recenterLabel, passthroughLabel).forEach { label -> assertEquals(listOf(label), contentDescriptionOf(label)) }
@@ -147,7 +147,7 @@ class DeviceToolbarTest {
             moveBy(Offset(80f, 0f))
             up()
         }
-        onNodeWithContentDescription("Look around: drag the screen to turn the view").performClick()
+        onNodeWithContentDescription("Look around: drag the screen to turn the view, and turn the wheel to go closer").performClick()
         onRoot().performTouchInput(dragAcrossTheScreen)
         assertTrue(actions.dragTurns > 0)
         assertEquals(0, actions.swipes)
@@ -275,7 +275,7 @@ private class CountingMirrorActions : MirrorActions by NoMirrorActions {
     var swipes = 0
     var dragTurns = 0
 
-    override fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int) {
+    override fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) {
         swipes++
     }
 

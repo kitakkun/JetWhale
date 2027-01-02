@@ -28,6 +28,9 @@ internal class XcTestRunnerClient(private val runners: XcTestRunners) {
     /** Taps at [x], [y] in pixels of [space]. */
     suspend fun tap(target: XcTestRunnerTarget, x: Int, y: Int, space: XcTestRunnerPointSpace) = withRunner(target) { it.tap(x / it.screen.scale, y / it.screen.scale, space) }
 
+    /** Presses at [x], [y] in pixels of [space] for [durationMillis]. */
+    suspend fun longPress(target: XcTestRunnerTarget, x: Int, y: Int, durationMillis: Int, space: XcTestRunnerPointSpace) = withRunner(target) { it.longPress(x / it.screen.scale, y / it.screen.scale, durationMillis, space) }
+
     suspend fun swipe(target: XcTestRunnerTarget, fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int, space: XcTestRunnerPointSpace) = withRunner(target) {
         val scale = it.screen.scale
         it.swipe(fromX = fromX / scale, fromY = fromY / scale, toX = toX / scale, toY = toY / scale, durationMillis = durationMillis, space = space)

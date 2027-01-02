@@ -39,6 +39,20 @@ internal fun encodeXrHeadRotation(upRadians: Float, leftRadians: Float): ByteArr
     return Buffer().writeMessageField(fieldNumber = INPUT_EVENT_XR_HEAD_ROTATION, message = rotation).readByteArray()
 }
 
+/**
+ * An `InputEvent` carrying an `xr_head_movement_event`, which moves the head from where it is now, in
+ * meters: [rightMeters] along the x axis, [upMeters] along the y axis, and [backMeters] along the z
+ * axis, which points out of the screen.
+ */
+internal fun encodeXrHeadMovement(rightMeters: Float, upMeters: Float, backMeters: Float): ByteArray {
+    val translation = Buffer().apply {
+        writeFloatField(fieldNumber = 1, value = rightMeters)
+        writeFloatField(fieldNumber = 2, value = upMeters)
+        writeFloatField(fieldNumber = 3, value = backMeters)
+    }
+    return Buffer().writeMessageField(fieldNumber = INPUT_EVENT_XR_HEAD_MOVEMENT, message = translation).readByteArray()
+}
+
 /** An `InputEvent` carrying the `xr_command` that puts the head back where it started, facing forward. */
 internal fun encodeXrRecenter(): ByteArray {
     val command = Buffer().writeVarintField(fieldNumber = 1, value = XR_COMMAND_RECENTER)
@@ -68,6 +82,7 @@ internal fun parseXrOptions(message: ByteArray): XrOptions = BoundedReader(ByteA
 private const val INPUT_EVENT_XR_HAND = 7
 private const val INPUT_EVENT_XR_COMMAND = 9
 private const val INPUT_EVENT_XR_HEAD_ROTATION = 10
+private const val INPUT_EVENT_XR_HEAD_MOVEMENT = 11
 
 private const val MOUSE_PRIMARY_BUTTON = 1L
 

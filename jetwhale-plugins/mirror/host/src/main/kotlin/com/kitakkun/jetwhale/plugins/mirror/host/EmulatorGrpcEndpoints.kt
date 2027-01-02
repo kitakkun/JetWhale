@@ -9,8 +9,15 @@ import okio.Buffer
 import java.io.File
 import java.io.IOException
 
-/** Where a running emulator's gRPC endpoint listens, and the token it accepts. */
-internal class EmulatorGrpcEndpoint(val port: Int, val token: String?)
+/**
+ * Where a running emulator's gRPC endpoint listens, and what it asks of a call.
+ *
+ * @property token the token it takes when started with `-grpc-use-token`; null otherwise.
+ * @property takesOnlySignedTokens whether it was started with `-grpc-use-jwt` alone, and refuses every
+ *   call that carries no JSON Web Token signed for it. An endpoint started with neither option takes
+ *   any call.
+ */
+internal class EmulatorGrpcEndpoint(val port: Int, val token: String?, val takesOnlySignedTokens: Boolean)
 
 /**
  * The gRPC endpoints of the running emulators that leave their discovery files in
@@ -82,7 +89,9 @@ internal fun parseEmulatorDiscoveryFile(text: String): Pair<Int, EmulatorGrpcEnd
     val values = text.lineSequence().mapNotNull { line -> line.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }.toMap()
     val consolePort = values["port.serial"]?.toIntOrNull() ?: return null
     val grpcPort = values["grpc.port"]?.toIntOrNull() ?: return null
-    return consolePort to EmulatorGrpcEndpoint(port = grpcPort, token = values["grpc.token"]?.takeIf(String::isNotEmpty))
+    val token = values["grpc.token"]?.takeIf(String::isNotEmpty)
+    // The emulator names the directory it reads signing keys from only when it checks signed tokens.
+    return consolePort to EmulatorGrpcEndpoint(port = grpcPort, token = token, takesOnlySignedTokens = token == null && "grpc.jwks" in values)
 }
 
 /** [message] with gRPC's five-byte prefix: not compressed, then its length. */

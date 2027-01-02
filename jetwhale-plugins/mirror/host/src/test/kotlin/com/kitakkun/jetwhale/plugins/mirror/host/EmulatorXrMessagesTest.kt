@@ -25,6 +25,14 @@ class EmulatorXrMessagesTest {
     }
 
     @Test
+    fun `a head movement carries the way right, up and back about the x, y and z axes`() {
+        val translation = Buffer().writeByte(0x0d).writeIntLe(0.25f.toRawBits()).writeByte(0x15).writeIntLe((-0.5f).toRawBits()).writeByte(0x1d).writeIntLe(1f.toRawBits()).readByteArray()
+        val expected = Buffer().writeByte(0x5a).writeByte(translation.size).write(translation).readByteArray()
+
+        assertContentEquals(expected, encodeXrHeadMovement(rightMeters = 0.25f, upMeters = -0.5f, backMeters = 1f))
+    }
+
+    @Test
     fun `recentering is the recenter action of an XR command`() {
         assertContentEquals(byteArrayOf(0x4a, 0x02, 0x08, 0x00), encodeXrRecenter())
     }

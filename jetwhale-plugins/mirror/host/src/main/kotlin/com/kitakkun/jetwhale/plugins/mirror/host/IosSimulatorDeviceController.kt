@@ -31,8 +31,8 @@ import kotlin.time.Duration.Companion.seconds
  * the reason, which the mirror shows beside the screenshots it takes instead. A runner that fails to
  * build or start while the stream starts it is not tried again until [forgetRunnerStartFailure].
  *
- * Frames, screenshots, taps and swipes are all in the screen's pixels as the interface turns it: a
- * simulator turned to landscape is mirrored, and tapped, in landscape.
+ * Frames, screenshots, taps, long presses and swipes are all in the screen's pixels as the interface
+ * turns it: a simulator turned to landscape is mirrored, and tapped, in landscape.
  */
 internal class IosSimulatorDeviceController(
     private val udid: String,
@@ -74,6 +74,8 @@ internal class IosSimulatorDeviceController(
         ?: throw deviceControlError("'simctl io enumerate' reported no screen for the simulator")
 
     override suspend fun tap(x: Int, y: Int) = requireXcTestRunnerClient().tap(runnerTarget, x, y, XcTestRunnerPointSpace.Interface)
+
+    override suspend fun longPress(x: Int, y: Int, durationMillis: Int) = requireXcTestRunnerClient().longPress(runnerTarget, x = x, y = y, durationMillis = durationMillis, space = XcTestRunnerPointSpace.Interface)
 
     override suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = requireXcTestRunnerClient().swipe(runnerTarget, fromX = fromX, fromY = fromY, toX = toX, toY = toY, durationMillis = durationMillis, space = XcTestRunnerPointSpace.Interface)
 

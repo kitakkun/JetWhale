@@ -323,9 +323,8 @@ private fun LiveView(pane: DevicePaneState, surface: MirrorSurface, actions: Mir
                 surface = surface,
                 deviceId = pane.device.id,
                 interactive = pane.capabilities.inputRefusal == null && !pane.videoPaused,
-                onTap = actions::tap,
-                onSwipe = actions::swipe,
-                onLookAround = if (lookingAround) actions::turnXrViewWithDrag else null,
+                actions = actions,
+                lookingAround = lookingAround,
                 modifier = Modifier.fillMaxSize(),
             )
             val switching = surface.deviceId != pane.device.id
