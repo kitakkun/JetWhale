@@ -109,7 +109,9 @@ internal interface MirrorActions {
 
     fun tap(x: Int, y: Int)
 
-    fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int)
+    fun longPress(x: Int, y: Int, durationMillis: Int)
+
+    fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int)
 
     fun pressButton(button: DeviceButton)
 
@@ -127,6 +129,9 @@ internal interface MirrorActions {
 
     /** Turns the selected XR emulator's view as [XrViewController.turnViewWithDrag] does. */
     fun turnXrViewWithDrag(dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset)
+
+    /** Moves the selected XR emulator's view [meters] forward, or back when negative. */
+    fun moveXrViewForward(meters: Double)
 
     fun recenterXrView()
 
@@ -551,7 +556,9 @@ internal class DeviceMirror(
 
     override fun tap(x: Int, y: Int) = control { it.tap(x, y) }
 
-    override fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int) = control { it.swipe(fromX = fromX, fromY = fromY, toX = toX, toY = toY, durationMillis = 250) }
+    override fun longPress(x: Int, y: Int, durationMillis: Int) = control { it.longPress(x = x, y = y, durationMillis = durationMillis) }
+
+    override fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = control { it.swipe(fromX = fromX, fromY = fromY, toX = toX, toY = toY, durationMillis = durationMillis) }
 
     override fun pressButton(button: DeviceButton) = control { it.pressButton(button) }
 
@@ -648,6 +655,8 @@ internal class DeviceMirror(
     override fun turnXrViewWithDrag(dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset) = controlXrView {
         it.turnViewWithDrag(dragFromInScreenWidths = dragFromInScreenWidths, dragToInScreenWidths = dragToInScreenWidths)
     }
+
+    override fun moveXrViewForward(meters: Double) = controlXrView { it.moveView(rightMeters = 0.0, upMeters = 0.0, forwardMeters = meters) }
 
     override fun recenterXrView() = controlXrView(XrViewController::recenterView)
 

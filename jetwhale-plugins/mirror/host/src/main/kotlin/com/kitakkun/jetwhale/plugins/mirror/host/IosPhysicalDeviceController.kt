@@ -70,6 +70,8 @@ internal class IosPhysicalDeviceController(
 
     override suspend fun tap(x: Int, y: Int) = sendInput { input, target -> input.tap(target, x, y, XcTestRunnerPointSpace.Fixed) }
 
+    override suspend fun longPress(x: Int, y: Int, durationMillis: Int) = sendInput { input, target -> input.longPress(target, x = x, y = y, durationMillis = durationMillis, space = XcTestRunnerPointSpace.Fixed) }
+
     override suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = sendInput { input, target ->
         input.swipe(target, fromX = fromX, fromY = fromY, toX = toX, toY = toY, durationMillis = durationMillis, space = XcTestRunnerPointSpace.Fixed)
     }

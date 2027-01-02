@@ -172,6 +172,27 @@ class MirrorMcpCommandsTest {
     }
 
     @Test
+    fun `a long press holds for the duration given, or long enough for a context menu when none is`() {
+        LongPressCommand(mirror).run(longPress(x = 10, durationMillis = null))
+        LongPressCommand(mirror).run(longPress(x = 10, durationMillis = 2_000))
+
+        assertEquals(listOf("long press 10,20 for 800", "long press 10,20 for 2000"), emulator.calls)
+    }
+
+    @Test
+    fun `a long press off the screen, without a duration or longer than any test needs never reaches the device`() {
+        val refused = listOf(
+            longPress(x = -1, durationMillis = null),
+            longPress(x = 1080, durationMillis = null),
+            longPress(x = 10, durationMillis = 0),
+            longPress(x = 10, durationMillis = 10_001),
+        ).map { arguments -> runCatching { LongPressCommand(mirror).run(arguments) }.exceptionOrNull() }
+
+        assertTrue(refused.all { it is JetWhaleMcpArgumentException }, refused.toString())
+        assertEquals(emptyList(), emulator.calls)
+    }
+
+    @Test
     fun `a swipe passes both ends and the duration in order`() {
         SwipeCommand(mirror).run(
             buildJsonObject {
@@ -321,9 +342,27 @@ class MirrorMcpCommandsTest {
     }
 
     @Test
+    fun `moveXrView moves an XR emulator's view by the centimeters given, and refuses a move out of the scene`() {
+        val xrEmulator = FakeXrController()
+        val xrMirror = FakeMirrorDevices(listOf(MirrorDevice(DeviceListing(MirrorDeviceId("emulator-5556"), "Android XR", DeviceKind.AndroidXrEmulator, osVersion = null), xrEmulator)))
+
+        MoveXrViewCommand(xrMirror).run(
+            buildJsonObject {
+                put("forwardCentimeters", 50)
+                put("rightCentimeters", -25)
+            },
+        )
+        val outOfTheScene = assertFailsWith<JetWhaleMcpArgumentException> { MoveXrViewCommand(xrMirror).run(buildJsonObject { put("upCentimeters", 501) }) }
+
+        assertEquals(listOf("move right -0.25 up 0.0 forward 0.5"), xrEmulator.calls)
+        assertEquals("upCentimeters must be from -500 to 500 (got 501)", outOfTheScene.message)
+    }
+
+    @Test
     fun `the XR view tools refuse a device without an XR view, naming the one that has it`() {
         val refused = listOf(
             TurnXrViewCommand(mirror) to buildJsonObject { put("rightDegrees", 30) },
+            MoveXrViewCommand(mirror) to buildJsonObject { put("forwardCentimeters", 50) },
             RecenterXrViewCommand(mirror) to buildJsonObject { },
             SetXrPassthroughCommand(mirror) to buildJsonObject { put("on", true) },
         ).map { (command, arguments) -> assertFailsWith<JetWhaleMcpArgumentException> { command.run(arguments) }.message }
@@ -366,7 +405,7 @@ class MirrorMcpCommandsTest {
     }
 
     @Test
-    fun `a tap and a swipe mark the live view`() {
+    fun `a tap, a long press and a swipe mark the live view`() {
         val tapMarked = TapCommand(mirror).markedTargets(
             buildJsonObject {
                 put("x", 10)
@@ -374,8 +413,10 @@ class MirrorMcpCommandsTest {
             },
         )
         val swipeMarked = SwipeCommand(mirror).markedTargets(swipe(fromX = 540, toY = 600, durationMillis = null))
+        val longPressMarked = LongPressCommand(mirror).markedTargets(longPress(x = 10, durationMillis = null))
 
         assertEquals(listOf<Any>(MirrorUiTarget.LiveView), tapMarked)
+        assertEquals(listOf<Any>(MirrorUiTarget.LiveView), longPressMarked)
         assertEquals(listOf<Any>(MirrorUiTarget.LiveView), swipeMarked)
     }
 
@@ -389,10 +430,17 @@ class MirrorMcpCommandsTest {
         assertEquals(listOf<Any>(MirrorUiTarget.RecordingButton), StopRecordingCommand(mirror).markedTargets(buildJsonObject { put("all", true) }))
         assertEquals(listOf<Any>(MirrorUiTarget.CaptureList), ListCapturesCommand(mirror).markedTargets(buildJsonObject { }))
         assertEquals(listOf<Any>(MirrorUiTarget.XrLookAroundButton), TurnXrViewCommand(mirror).markedTargets(buildJsonObject { put("rightDegrees", 30) }))
+        assertEquals(listOf<Any>(MirrorUiTarget.XrLookAroundButton), MoveXrViewCommand(mirror).markedTargets(buildJsonObject { put("forwardCentimeters", 50) }))
         assertEquals(listOf<Any>(MirrorUiTarget.XrRecenterButton), RecenterXrViewCommand(mirror).markedTargets(buildJsonObject { }))
         assertEquals(listOf<Any>(MirrorUiTarget.XrPassthroughButton), SetXrPassthroughCommand(mirror).markedTargets(buildJsonObject { put("on", true) }))
         assertEquals(emptyList(), KeepRunnerAliveCommand(mirror).markedTargets(buildJsonObject { put("minutes", 10) }))
     }
+}
+
+private fun longPress(x: Int, durationMillis: Int?) = buildJsonObject {
+    put("x", x)
+    put("y", 20)
+    durationMillis?.let { put("durationMillis", it) }
 }
 
 private fun swipe(fromX: Int, toY: Int, durationMillis: Int?) = buildJsonObject {
@@ -496,6 +544,8 @@ private class FakeController(
 
     override suspend fun tap(x: Int, y: Int) = record("tap $x,$y")
 
+    override suspend fun longPress(x: Int, y: Int, durationMillis: Int) = record("long press $x,$y for $durationMillis")
+
     override suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = record("swipe $fromX,$fromY -> $toX,$toY in $durationMillis")
 
     override suspend fun pressButton(button: DeviceButton) = record("press $button")
@@ -548,6 +598,10 @@ private class FakeXrController :
 
     override suspend fun turnViewWithDrag(dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset) {
         calls += "drag $dragFromInScreenWidths -> $dragToInScreenWidths"
+    }
+
+    override suspend fun moveView(rightMeters: Double, upMeters: Double, forwardMeters: Double) {
+        calls += "move right $rightMeters up $upMeters forward $forwardMeters"
     }
 
     override suspend fun recenterView() {

@@ -30,6 +30,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
+import kotlin.system.measureTimeMillis
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -78,6 +79,26 @@ class AndroidXrControllersTest {
     }
 
     @Test
+    fun `an endpoint that asks for no token is called without one`() = runBlocking {
+        File(runningDirectory, "pid_1.ini").writeText("port.serial=5554\ngrpc.port=${server.port}\n")
+        server.enqueue(grpcReply(ByteArray(0)))
+
+        emulator.tap(10, 10)
+
+        assertNull(server.takeRequest().getHeader("authorization"))
+    }
+
+    @Test
+    fun `an endpoint that takes only signed tokens is not called, and the failure says how to start the emulator instead`() {
+        File(runningDirectory, "pid_1.ini").writeText("port.serial=5554\ngrpc.port=${server.port}\ngrpc.jwks=/run/avd/jwks\n")
+
+        val failure = assertFailsWith<DeviceControlException> { runBlocking { emulator.tap(10, 10) } }
+
+        assertTrue("-grpc <free port> -grpc-use-token instead" in failure.message.orEmpty(), failure.message)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
     fun `a tap sent while another is under way waits for it, so the hand makes one gesture at a time`() = runBlocking {
         val secondGestureArrived = CountDownLatch(1)
         val secondGestureArrivedBeforeFirstAnswer = AtomicBoolean()
@@ -112,6 +133,21 @@ class AndroidXrControllersTest {
         assertTrue(pinchIndex > 0)
         assertTrue(events.take(pinchIndex).all { it.contentEquals(encodeXrHandEvent(840, 1472, pinching = false)) })
         assertContentEquals(encodeXrHandEvent(840, 1472, pinching = false), events.last())
+    }
+
+    @Test
+    fun `a long press holds the pinch where it started for its duration, and lets go there`() = runBlocking {
+        server.enqueue(grpcReply(ByteArray(0)))
+
+        val pressedMillis = measureTimeMillis { emulator.longPress(840, 1472, durationMillis = 300) }
+
+        val events = grpcMessagesOf(server.takeRequest())
+        val pinching = encodeXrHandEvent(840, 1472, pinching = true)
+        val lettingGo = encodeXrHandEvent(840, 1472, pinching = false)
+        val firstPinchIndex = events.indexOfFirst { it.contentEquals(pinching) }
+        assertTrue(events.subList(firstPinchIndex, events.lastIndex).all { it.contentEquals(pinching) })
+        assertContentEquals(lettingGo, events.last())
+        assertTrue(pressedMillis >= 300, "let go $pressedMillis ms after the first event")
     }
 
     @Test
@@ -353,6 +389,77 @@ class AndroidXrControllersTest {
     }
 
     @Test
+    fun `a move asked for while a turn is being sent goes after it and after the turns waiting for it, so it goes the way the view faces then`() = runBlocking {
+        val firstAnswerHoldingDispatcher = FirstAnswerHoldingDispatcher()
+        server.dispatcher = firstAnswerHoldingDispatcher
+        val firstTurn = launch(Dispatchers.IO) { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.1f) }
+        assertTrue(firstAnswerHoldingDispatcher.awaitFirstCall())
+        val waitingTurn = launch { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.2f) }
+        yield()
+        val move = launch(Dispatchers.IO) { emulator.moveView(rightMeters = 0.25, upMeters = 0.5, forwardMeters = 1.5) }
+
+        assertFalse(firstAnswerHoldingDispatcher.awaitLaterCall(LATER_CALL_WAIT_MILLIS))
+        firstAnswerHoldingDispatcher.releaseFirstAnswer()
+        listOf(firstTurn, waitingTurn, move).joinAll()
+
+        val expectedMove = encodeXrHeadMovement(rightMeters = 0.25f, upMeters = 0.5f, backMeters = -1.5f)
+        val sentMessages = List(server.requestCount) { grpcMessagesOf(server.takeRequest()).single() }
+        assertEquals(listOf(false, false, true), sentMessages.map { it.contentEquals(expectedMove) })
+    }
+
+    @Test
+    fun `moves asked for while one is being sent are added up and sent as one, so the view stops with the wheel`() = runBlocking {
+        val firstAnswerHoldingDispatcher = FirstAnswerHoldingDispatcher()
+        server.dispatcher = firstAnswerHoldingDispatcher
+        val firstMove = launch(Dispatchers.IO) { xrEmulatorClient.moveHead(rightMeters = 0f, upMeters = 0f, backMeters = -0.25f) }
+        assertTrue(firstAnswerHoldingDispatcher.awaitFirstCall())
+        val waitingMoves = List(4) { launch { xrEmulatorClient.moveHead(rightMeters = 0.5f, upMeters = 0.125f, backMeters = -0.25f) } }
+        yield()
+
+        firstAnswerHoldingDispatcher.releaseFirstAnswer()
+        (waitingMoves + firstMove).joinAll()
+
+        val sentMessages = List(server.requestCount) { grpcMessagesOf(server.takeRequest()).single() }
+        assertEquals(2, sentMessages.size)
+        assertContentEquals(encodeXrHeadMovement(rightMeters = 2f, upMeters = 0.5f, backMeters = -1f), sentMessages.last())
+    }
+
+    @Test
+    fun `turns, moves and recenters that wait for one being sent go in the order they were asked for, and only neighbors of one kind are added up`() = runBlocking {
+        val firstAnswerHoldingDispatcher = FirstAnswerHoldingDispatcher()
+        server.dispatcher = firstAnswerHoldingDispatcher
+        val firstTurn = launch(Dispatchers.IO) { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.5f) }
+        assertTrue(firstAnswerHoldingDispatcher.awaitFirstCall())
+        val waitingMotions = listOf<suspend () -> Unit>(
+            { xrEmulatorClient.moveHead(rightMeters = 0f, upMeters = 0f, backMeters = 1f) },
+            xrEmulatorClient::recenterHead,
+            { xrEmulatorClient.moveHead(rightMeters = 0f, upMeters = 0f, backMeters = 2f) },
+            { xrEmulatorClient.moveHead(rightMeters = 0f, upMeters = 0f, backMeters = 2f) },
+            { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.25f) },
+            { xrEmulatorClient.moveHead(rightMeters = 0f, upMeters = 0f, backMeters = 8f) },
+            xrEmulatorClient::recenterHead,
+            { xrEmulatorClient.turnHead(upRadians = 0f, leftRadians = 0.125f) },
+        ).map { askForMotion -> launch { askForMotion() } }
+        yield()
+
+        firstAnswerHoldingDispatcher.releaseFirstAnswer()
+        (waitingMotions + firstTurn).joinAll()
+
+        val expectedMessages = listOf(
+            encodeXrHeadRotation(upRadians = 0f, leftRadians = 0.5f),
+            encodeXrHeadMovement(rightMeters = 0f, upMeters = 0f, backMeters = 1f),
+            encodeXrRecenter(),
+            encodeXrHeadMovement(rightMeters = 0f, upMeters = 0f, backMeters = 4f),
+            encodeXrHeadRotation(upRadians = 0f, leftRadians = 0.25f),
+            encodeXrHeadMovement(rightMeters = 0f, upMeters = 0f, backMeters = 8f),
+            encodeXrRecenter(),
+            encodeXrHeadRotation(upRadians = 0f, leftRadians = 0.125f),
+        )
+        val sentMessages = List(server.requestCount) { grpcMessagesOf(server.takeRequest()).single() }
+        assertEquals(expectedMessages.map(ByteArray::toList), sentMessages.map(ByteArray::toList))
+    }
+
+    @Test
     fun `a drag turns the view by the angle it spans at the middle of the view`() {
         assertEquals(0.0, xrEmulatorDegreesAcross(0f))
         assertTrue(abs(xrEmulatorDegreesAcross(0.5f) - 40.0) < 1e-9)
@@ -376,7 +483,7 @@ class AndroidXrControllersTest {
         assertNull(emulator.capabilities.inputRefusal)
         assertEquals("no way in", viewOnlyController.capabilities.inputRefusal)
         assertEquals(emptyList(), viewOnlyController.capabilities.buttons)
-        listOf<suspend () -> Unit>({ viewOnlyController.tap(1, 1) }, { viewOnlyController.swipe(fromX = 1, fromY = 1, toX = 2, toY = 2, durationMillis = 100) }, { viewOnlyController.pressButton(DeviceButton.Back) }, { viewOnlyController.inputText("a") }).forEach { input ->
+        listOf<suspend () -> Unit>({ viewOnlyController.tap(1, 1) }, { viewOnlyController.longPress(1, 1, durationMillis = 800) }, { viewOnlyController.swipe(fromX = 1, fromY = 1, toX = 2, toY = 2, durationMillis = 100) }, { viewOnlyController.pressButton(DeviceButton.Back) }, { viewOnlyController.inputText("a") }).forEach { input ->
             assertEquals("no way in", assertFailsWith<DeviceControlException> { runBlocking { input() } }.message)
         }
     }

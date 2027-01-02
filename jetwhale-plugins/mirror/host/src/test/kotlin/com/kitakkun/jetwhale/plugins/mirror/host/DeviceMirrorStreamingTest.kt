@@ -430,6 +430,8 @@ private class ClosingStream : DeviceController {
 
     override suspend fun tap(x: Int, y: Int) = Unit
 
+    override suspend fun longPress(x: Int, y: Int, durationMillis: Int) = Unit
+
     override suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = Unit
 
     override suspend fun pressButton(button: DeviceButton) = Unit
@@ -475,6 +477,8 @@ private class WholeImagesSimulator : DeviceController {
 
     override suspend fun tap(x: Int, y: Int) = Unit
 
+    override suspend fun longPress(x: Int, y: Int, durationMillis: Int) = Unit
+
     override suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = Unit
 
     override suspend fun pressButton(button: DeviceButton) = Unit
@@ -505,6 +509,8 @@ private class StillEmulator : DeviceController {
     }
 
     override suspend fun tap(x: Int, y: Int) = Unit
+
+    override suspend fun longPress(x: Int, y: Int, durationMillis: Int) = Unit
 
     override suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = Unit
 
@@ -555,6 +561,8 @@ private class FoldingEmulator(private val stateNow: () -> MirrorState) : DeviceC
     override suspend fun captureScreenshot(): ByteArray = throw deviceControlError("no screenshots in tests")
 
     override suspend fun tap(x: Int, y: Int) = Unit
+
+    override suspend fun longPress(x: Int, y: Int, durationMillis: Int) = Unit
 
     override suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = Unit
 
@@ -625,6 +633,8 @@ private class ScreenrecordDevice(private val ffmpegPath: String, private val sen
 
     override suspend fun tap(x: Int, y: Int) = Unit
 
+    override suspend fun longPress(x: Int, y: Int, durationMillis: Int) = Unit
+
     override suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = Unit
 
     override suspend fun pressButton(button: DeviceButton) = Unit
@@ -667,6 +677,8 @@ private class FlakyStreamDevice(private val stateNow: () -> MirrorState) : Devic
     override suspend fun startRecording(outputFile: File): DeviceRecording = throw deviceControlError("no recording in tests")
 
     override suspend fun tap(x: Int, y: Int) = Unit
+
+    override suspend fun longPress(x: Int, y: Int, durationMillis: Int) = Unit
 
     override suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = Unit
 

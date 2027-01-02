@@ -169,16 +169,17 @@ private fun ScreenPowerButton(screenPower: ScreenPower?, actions: MirrorActions)
 }
 
 /**
- * Where an XR emulator's view faces and what surrounds its scene. While [lookingAround], a drag on the
- * screen turns the view instead of swiping, and a click still taps, so something off to the side can
- * be brought into view and clicked without leaving the mode.
+ * Where an XR emulator's view is and faces, and what surrounds its scene. While [lookingAround], a drag on
+ * the screen turns the view instead of swiping, the mouse wheel moves it forward or back, and a click
+ * still taps, so something off to the side or far away can be brought into view and clicked without
+ * leaving the mode.
  */
 @OptIn(ExperimentalJetWhaleApi::class)
 @Composable
 private fun XrViewGroup(xrPassthrough: Boolean?, lookingAround: Boolean, actions: MirrorActions, onToggleLookingAround: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         JwIconButton(
-            tooltip = if (lookingAround) "Stop looking around" else "Look around: drag the screen to turn the view",
+            tooltip = if (lookingAround) "Stop looking around" else "Look around: drag the screen to turn the view, and turn the wheel to go closer",
             onClick = onToggleLookingAround,
             selected = lookingAround,
             modifier = Modifier.jwAiOperatingRingWhileOperated(MirrorUiTarget.XrLookAroundButton, shape = JwShapes.small),

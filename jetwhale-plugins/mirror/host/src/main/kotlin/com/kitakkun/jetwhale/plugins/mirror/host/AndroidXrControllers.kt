@@ -28,6 +28,8 @@ internal class AndroidXrEmulatorDeviceController(
 
     override suspend fun tap(x: Int, y: Int) = xrEmulatorClient.tap(x, y)
 
+    override suspend fun longPress(x: Int, y: Int, durationMillis: Int) = xrEmulatorClient.swipe(fromX = x, fromY = y, toX = x, toY = y, durationMillis = durationMillis)
+
     override suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = xrEmulatorClient.swipe(fromX = fromX, fromY = fromY, toX = toX, toY = toY, durationMillis = durationMillis)
 
     override suspend fun turnView(rightDegrees: Double, upDegrees: Double) = xrEmulatorClient.turnHead(upRadians = Math.toRadians(upDegrees).toFloat(), leftRadians = -Math.toRadians(rightDegrees).toFloat())
@@ -37,6 +39,8 @@ internal class AndroidXrEmulatorDeviceController(
         val dragDownDegrees = xrEmulatorDegreesAcross(dragToInScreenWidths.y) - xrEmulatorDegreesAcross(dragFromInScreenWidths.y)
         turnView(rightDegrees = -dragRightDegrees, upDegrees = dragDownDegrees)
     }
+
+    override suspend fun moveView(rightMeters: Double, upMeters: Double, forwardMeters: Double) = xrEmulatorClient.moveHead(rightMeters = rightMeters.toFloat(), upMeters = upMeters.toFloat(), backMeters = -forwardMeters.toFloat())
 
     override suspend fun recenterView() = xrEmulatorClient.recenterHead()
 
@@ -74,6 +78,8 @@ internal class ViewOnlyAndroidXrDeviceController(
     override val capabilities = androidDeviceController.capabilities.copy(inputRefusal = inputRefusal, buttons = emptyList())
 
     override suspend fun tap(x: Int, y: Int) = throw deviceControlError(inputRefusal)
+
+    override suspend fun longPress(x: Int, y: Int, durationMillis: Int) = throw deviceControlError(inputRefusal)
 
     override suspend fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = throw deviceControlError(inputRefusal)
 

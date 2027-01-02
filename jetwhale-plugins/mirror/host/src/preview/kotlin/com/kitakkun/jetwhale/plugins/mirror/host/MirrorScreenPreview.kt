@@ -85,7 +85,9 @@ private object NoActions : MirrorActions {
 
     override fun tap(x: Int, y: Int) = Unit
 
-    override fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int) = Unit
+    override fun longPress(x: Int, y: Int, durationMillis: Int) = Unit
+
+    override fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMillis: Int) = Unit
 
     override fun pressButton(button: DeviceButton) = Unit
 
@@ -102,6 +104,8 @@ private object NoActions : MirrorActions {
     override fun sleep() = Unit
 
     override fun turnXrViewWithDrag(dragFromInScreenWidths: Offset, dragToInScreenWidths: Offset) = Unit
+
+    override fun moveXrViewForward(meters: Double) = Unit
 
     override fun recenterXrView() = Unit
 
@@ -316,7 +320,7 @@ private fun CapturesPanelRecordingPreview() {
 @Composable
 private fun MirrorVideoPreview() {
     JwTheme(darkTheme = true) {
-        MirrorVideo(surface = rememberPreviewSurface(), deviceId = MirrorDeviceId("emulator-5554"), interactive = true, onTap = { _, _ -> }, onSwipe = { _, _, _, _ -> }, onLookAround = null, modifier = Modifier.fillMaxSize())
+        MirrorVideo(surface = rememberPreviewSurface(), deviceId = MirrorDeviceId("emulator-5554"), interactive = true, actions = NoActions, lookingAround = false, modifier = Modifier.fillMaxSize())
     }
 }
 
